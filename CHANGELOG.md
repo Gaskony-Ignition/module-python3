@@ -9,6 +9,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ## [4.6.8] - 2026-12-11
 ### Security
+- **Removed the `/shell-interactive/create|exec|close` routes** and `Python3InteractiveShell`.
+  They started a Python REPL as the gateway OS user for any gateway-authenticated session,
+  without the token, HTTPS or IP-whitelist checks `/exec` enforces, and nothing in the web UI or
+  Designer called them.
 - **Admin IP whitelist could be spoofed with `X-Forwarded-For`.** The client address was the
   first `X-Forwarded-For` value whatever the peer, so any caller could claim an allowed address.
   It is now the socket's remote address; the header is read only when that peer is in the new
@@ -20,8 +24,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   executions have no session on the call and are recorded as `no user (gateway script or REST)`
   / `n/a`.
 ### Documentation
-- `/shell-interactive/*` routes added to the README and CLAUDE.md endpoint lists (all 42 routes),
-  and the known issue that they skip the token, HTTPS and IP-whitelist checks `/exec` enforces.
+- README and CLAUDE.md endpoint lists now cover all 39 REST routes.
 - `docs/TESTING.md` action inventory; `docs/CODE_COVERAGE.md` corrected from a real run.
 ### Tests
 - Removed `Python3RestEndpointsTest`, which exercised the process pool, not the REST handlers

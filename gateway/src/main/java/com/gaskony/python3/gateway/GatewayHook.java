@@ -348,13 +348,6 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             readinessFuture.completeExceptionally(new IllegalStateException("Module shutdown before init completed"));
         }
 
-        // v2.5.8: Close all interactive shell sessions
-        try {
-            Python3InteractiveShell.closeAllSessions();
-        } catch (Exception e) {
-            logger.error("Error closing interactive shell sessions", e);
-        }
-
         // v4.5.0: stop the script-repository filesystem watcher thread
         if (scriptRepository != null) {
             try {

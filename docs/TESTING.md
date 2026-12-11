@@ -7,7 +7,7 @@ test that exercises the code behind it; that is extra assurance, not coverage.
 
 ## Unit suites
 
-- **Gateway** (`gateway/src/test/java`, JUnit 5, Mockito, AssertJ): 636 tests in 40 classes. The
+- **Gateway** (`gateway/src/test/java`, JUnit 5, Mockito, AssertJ): 638 tests in 41 classes. The
   handler tests call the handler methods with a mocked request and response and a mocked script
   module; the pool and executor tests start real `python3` subprocesses, so `python3` must be on
   the PATH.
@@ -29,7 +29,7 @@ manual procedure, not an automated suite.
 
 ## Action inventory
 
-179 actions, one row each, enumerated from `Python3RestEndpoints.java` routes, `Python3ScriptModule`
+175 actions, one row each, enumerated from `Python3RestEndpoints.java` routes, `Python3ScriptModule`
 public methods, `Python3Rpc`, `web-ui/src` controls, the Designer's Swing actions and the
 gateway's background threads. A covered row's Test cell starts with the test file in backticks and
 its Suite cell names a suite above.
@@ -38,9 +38,6 @@ its Suite cell names a suite above.
 | --- | --- | --- | --- |
 | POST /auth/session (issue session token) | Gateway REST | uncovered (unit: AuthSessionRoleBindingTest.java) | |
 | POST /api/v1/exec | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/shell-interactive/create | Gateway REST | uncovered | |
-| POST /api/v1/shell-interactive/exec | Gateway REST | uncovered | |
-| POST /api/v1/shell-interactive/close | Gateway REST | uncovered | |
 | POST /api/v1/eval | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
 | POST /api/v1/call-module | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
 | POST /api/v1/call-script | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
@@ -213,5 +210,4 @@ its Suite cell names a suite above.
 | Deferred startup: pool spawn and Jedi auto-install (Python3-DeferredInit, jedi thread) | Background job | uncovered (unit: GatewayHookAsyncStartupTest.java) | |
 | Audit log writer thread and daily file rotation | Background job | uncovered (unit: Python3AuditEventTest.java, event construction only) | |
 | CSRF token expiry cleanup (runs on token issue) | Background job | uncovered (unit: CsrfProtectionTest.java) | |
-| Interactive shell idle-session cleanup (cleanupInactiveSessions has no caller, never runs) | Background job | uncovered | |
 | Executor timeout watchdog thread (Python3Executor-Timeout) | Background job | uncovered (unit: Python3ExecutorTest.java) | |

@@ -156,11 +156,7 @@ of concept.
    `sourceIP="n/a"`; the role gates still enforce, but those calls are not
    attributed to a person. Correlate `python3-audit-*.log` entries with the
    Gateway's own access/session logs by timestamp if that is needed.
-5. **`/shell-interactive/*` is weaker than `/exec`.** Any gateway-authenticated
-   session can start a Python REPL as the gateway OS user; the token, HTTPS
-   and admin IP whitelist checks are not applied. See
-   [KNOWN_ISSUES](docs/KNOWN_ISSUES.md).
-6. **Admin IP whitelist and proxies.** The client address is the socket peer.
+5. **Admin IP whitelist and proxies.** The client address is the socket peer.
    `X-Forwarded-For` is ignored unless that peer is listed in
    `-Dignition.python3.admin.trusted.proxies` (comma-separated IPs or CIDRs),
    and then the right-most entry that is not itself a trusted proxy is used.

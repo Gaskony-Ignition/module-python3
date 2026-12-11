@@ -700,30 +700,6 @@ public final class Python3RestEndpoints {
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
             .mount();
 
-        // POST /data/python3integration/api/v1/shell-interactive/create - Create interactive shell session (v2.5.8)
-        routes.newRoute(ApiEndpoints.ROUTE_SHELL_INTERACTIVE_CREATE)
-            .handler(exec::handleCreateShellSession)
-            .method(HttpMethod.POST)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
-            .mount();
-
-        // POST /data/python3integration/api/v1/shell-interactive/exec - Execute command in interactive shell (v2.5.8)
-        routes.newRoute(ApiEndpoints.ROUTE_SHELL_INTERACTIVE_EXEC)
-            .handler(exec::handleInteractiveShellExec)
-            .method(HttpMethod.POST)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
-            .mount();
-
-        // POST /data/python3integration/api/v1/shell-interactive/close - Close interactive shell session (v2.5.8)
-        routes.newRoute(ApiEndpoints.ROUTE_SHELL_INTERACTIVE_CLOSE)
-            .handler(exec::handleCloseShellSession)
-            .method(HttpMethod.POST)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
-            .mount();
-
         // POST /data/python3integration/api/v1/eval - Evaluate Python expression
         routes.newRoute(ApiEndpoints.ROUTE_EVAL)
             .handler(exec::handleEval)

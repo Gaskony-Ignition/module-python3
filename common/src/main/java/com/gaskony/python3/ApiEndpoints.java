@@ -68,9 +68,6 @@ public final class ApiEndpoints {
     // =========================================================================
 
     public static final String SHELL_EXEC = "/shell-exec";
-    public static final String SHELL_INTERACTIVE_CREATE = "/shell-interactive/create";
-    public static final String SHELL_INTERACTIVE_EXEC = "/shell-interactive/exec";
-    public static final String SHELL_INTERACTIVE_CLOSE = "/shell-interactive/close";
 
     // =========================================================================
     // Status / diagnostic endpoint segments
@@ -157,9 +154,6 @@ public final class ApiEndpoints {
     public static final String ROUTE_CALL_SCRIPT               = API_V1_PREFIX + CALL_SCRIPT;
     public static final String ROUTE_EXAMPLE                   = API_V1_PREFIX + EXAMPLE;
     public static final String ROUTE_SHELL_EXEC                = API_V1_PREFIX + SHELL_EXEC;
-    public static final String ROUTE_SHELL_INTERACTIVE_CREATE  = API_V1_PREFIX + SHELL_INTERACTIVE_CREATE;
-    public static final String ROUTE_SHELL_INTERACTIVE_EXEC    = API_V1_PREFIX + SHELL_INTERACTIVE_EXEC;
-    public static final String ROUTE_SHELL_INTERACTIVE_CLOSE   = API_V1_PREFIX + SHELL_INTERACTIVE_CLOSE;
     public static final String ROUTE_POOL_STATS                = API_V1_PREFIX + POOL_STATS;
     public static final String ROUTE_POOL_SIZE                 = API_V1_PREFIX + POOL_SIZE;
     public static final String ROUTE_HEALTH                    = API_V1_PREFIX + HEALTH;

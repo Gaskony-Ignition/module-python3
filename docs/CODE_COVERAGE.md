@@ -17,14 +17,14 @@ These are unit-test numbers only. No test drives a real gateway, browser or Desi
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 646, all passing: 636 gateway (40 test classes), 10 designer (3 classes), 0 common.
+**Tests run:** 648, all passing: 638 gateway (41 test classes), 10 designer (3 classes), 0 common.
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
 ## What the gateway tests cover
 
 - Handler classes, called directly with a mocked request: `ExecutionHandlersTest`,
   `ScriptAndPackageHandlersTest`, `MonitoringHandlersTest`, `AuthSessionRoleBindingTest`.
-  The `shell-interactive/*` handlers, `handleSearchPyPI`, `handleGetPyPIInfo` and
+  `handleSearchPyPI`, `handleGetPyPIInfo` and
   `handleGetPrometheusMetrics` have no test.
 - Security: `CsrfProtectionTest`, `IpWhitelistTest` (including the `X-Forwarded-For` trusted-proxy
   rules), `Python3SecurityServiceTest`, `Python3SecurityUtilsTest`, `Python3AuditIdentityTest`,

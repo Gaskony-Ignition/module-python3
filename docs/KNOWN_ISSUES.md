@@ -34,21 +34,6 @@ script module, so REST executions are not attributed. A Perspective/Vision sessi
 not available to a gateway-scope script in 8.3 either. Not an authorisation bypass; the role
 gates are separate code. See [SECURITY.md](../SECURITY.md).
 
-### `shell-interactive/*` routes skip the execute-route checks
-
-`POST /shell-interactive/create`, `/exec` and `/close` (mounted in `Python3RestEndpoints.java`,
-handlers in `ExecutionHandlers.java`) start a persistent `python -u -i` process as the gateway
-OS user and feed it whatever `command` the caller sends. Neither the web UI nor the Designer
-calls them. The routes use `checkExecutePermission` (any gateway-authenticated session or
-actor, plus 100 requests a minute), but the handlers do not call `determineSecurityMode`, so
-the Bearer-token or admin-key requirement, the HTTPS requirement for admin mode and the admin
-IP whitelist that `/exec` enforces are not applied; they also skip the 1 MB code limit, the
-process pool and the structured audit event (only a text `SHELL_INTERACTIVE_*` line is logged).
-Sessions are meant to expire after 30 minutes idle, but `cleanupInactiveSessions()` has no
-caller, so an unclosed session lives until the module shuts down. The charter's won't-do list
-does not mention an interactive shell; section 3 puts remote execution on the REST API
-"token-gated", which these routes are not. Left in place pending a decision.
-
 ### Autocomplete fails silently when `jedi` is missing
 
 If a Python distribution's venv has no `jedi` installed,

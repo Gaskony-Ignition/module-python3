@@ -138,7 +138,6 @@ graph TD
         pm["PoolManager<br/>(per-version pools)"]
         pool["Python3ProcessPool"]
         executor["Python3Executor<br/>(1 subprocess)"]
-        shell["Python3InteractiveShell"]
     end
 
     subgraph security["Security"]
@@ -179,7 +178,6 @@ graph TD
 | **`Python3ScriptModule`** | Implements `system.python3.*` (`exec`, `eval`, `callModule`, `callScript`, `getVersion`, `getPoolStats`, `example`, …). Gates every call through `RoleResolver`. |
 | **`Python3RestEndpoints`** | Mounts 42 routes, applies the security pipeline, delegates to the three handler companions. |
 | **`PoolManager` / `Python3ProcessPool` / `Python3Executor`** | The execution engine: a pool per Python version, each pool a set of warm subprocess executors. |
-| **`Python3InteractiveShell`** | Stateful REPL sessions (the IDE "terminal"). |
 | **`PythonDistributionManager`** | Detects/auto-downloads CPython, manages multiple installed versions. |
 | **`Python3PackageManager`** | pip install/uninstall, bundled-wheel + PyPI catalogue, offline wheels. |
 | **`Python3ScriptRepository`** | Saved-script CRUD on disk under the Gateway data dir. |
@@ -378,7 +376,7 @@ security headers + error handling, and an `accessControl` check. Handlers live i
 
 | Group | Routes (representative) | Access check |
 |-------|-------------------------|--------------|
-| **Execution** (`ExecutionHandlers`) | `POST /auth/session`, `/exec`, `/eval`, `/call-module`, `/call-script`, `/check-syntax`, `/completions`, `/shell/*` | `checkExecutePermission` (auth + rate limit) |
+| **Execution** (`ExecutionHandlers`) | `POST /auth/session`, `/exec`, `/eval`, `/call-module`, `/call-script`, `/check-syntax`, `/completions` | `checkExecutePermission` (auth + rate limit) |
 | **Scripts & packages** (`ScriptAndPackageHandlers`) | `/scripts/{save,load,list,delete,available}`, `/packages/{catalog,status,install,uninstall,verify,search-pypi,pypi-info}` | manage = auth; read = auth |
 | **Monitoring** (`MonitoringHandlers`) | `/version`, `/versions`, `/pool-stats`, `/pool-size`, `/health`, `/diagnostics`, `/metrics`, `/gateway-impact`, `/monitoring/{metrics,circuit-breaker,alerts,prometheus}`, `/logs`, `/distributions*` | read/manage = auth |
 
