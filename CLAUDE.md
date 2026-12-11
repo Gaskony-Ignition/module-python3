@@ -88,9 +88,18 @@ Set via `wrapper.java.additional.N=` lines in `ignition.conf`.
 
 Base path `/data/python3integration/api/v1/` (Ignition 8.3 OpenAPI convention;
 appears in `/openapi.json`). Routes are declared with `ApiEndpoints.ROUTE_*`
-constants and mounted in `GatewayHook`. Endpoints: `exec`, `eval`, `call-module`
-(POST); `version`, `pool-stats`, `health`, `diagnostics` (GET). Details:
-`docs/api/REST_API.md`.
+constants (`common/.../ApiEndpoints.java`) and mounted in
+`Python3RestEndpoints.java` (42 routes). Groups: execute (`exec`, `eval`, `call-module`,
+`call-script`, `check-syntax`, `completions`, `example`); `shell-interactive/create|exec|close`;
+scripts (`scripts/save|load|list|delete|available`); packages (`packages/catalog|status|install|
+uninstall|verify|search-pypi|pypi-info`); versions (`versions`, `distributions`,
+`distributions/install|uninstall`); monitoring (`version`, `pool-stats`, `pool-size`, `health`,
+`diagnostics`, `metrics`, `metrics/script-metrics|historical|alerts`, `gateway-impact`,
+`monitoring/metrics|circuit-breaker|alerts|prometheus`, `logs`); and `POST /data/python3integration/auth/session`.
+`shell-interactive/*` starts a Python REPL as the gateway OS user and is gated only by
+`isGatewayAuthenticated` (see `docs/KNOWN_ISSUES.md`). Client IP for the admin whitelist is the
+socket peer; `X-Forwarded-For` counts only from a peer in `-Dignition.python3.admin.trusted.proxies`.
+Details: `docs/api/REST_API.md`.
 
 ## Releases
 

@@ -1,5 +1,9 @@
 package com.gaskony.python3.gateway;
 
+import com.inductiveautomation.ignition.gateway.clientcomm.ClientReqSession;
+import com.inductiveautomation.ignition.gateway.rpc.RpcContext;
+import com.inductiveautomation.ignition.gateway.rpc.RpcDelegate;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -56,28 +60,44 @@ public class Python3SecurityUtils {
         return hexString.toString();
     }
 
+    /** Recorded when the call carries no Designer session: a gateway script or a REST call. */
+    static final String NO_USER = "no user (gateway script or REST)";
+    static final String NO_SOURCE = "n/a";
+
     /**
-     * Extract username from request context.
-     * Returns null if unauthenticated.
-     *
-     * @return Username or null
+     * The Designer session making the current RPC call, or null. Gateway scripts and REST calls
+     * run outside an RPC and have no session on the thread.
      */
-    public static String getCurrentUser() {
-        // TODO: Implement when Ignition context API is integrated
-        // For now, return null (unauthenticated)
-        return null;
+    private static ClientReqSession rpcSession() {
+        RpcContext rpc = RpcDelegate.CURRENT_CONTEXT.get();
+        return rpc == null ? null : rpc.session();
+    }
+
+    private static String sessionAttribute(String key) {
+        ClientReqSession session = rpcSession();
+        if (session == null) {
+            return null;
+        }
+        Object value = session.getAttribute(key);
+        return value == null || value.toString().isBlank() ? null : value.toString();
     }
 
     /**
-     * Extract source IP address from request context.
-     * Returns null if not available (e.g., local Script Console).
-     *
-     * @return IP address or null
+     * The signed-in user of the Designer session behind the current RPC call. A gateway script has
+     * no user in Ignition 8.3 and a REST call's user is not visible here, so both get
+     * {@link #NO_USER}.
+     */
+    public static String getCurrentUser() {
+        String user = sessionAttribute(ClientReqSession.SESSION_USERNAME);
+        return user != null ? user : NO_USER;
+    }
+
+    /**
+     * The Designer's address from its session, or {@link #NO_SOURCE} outside an RPC call.
      */
     public static String getSourceIP() {
-        // TODO: Implement when REST API integration is complete
-        // For now, return null (local execution)
-        return null;
+        String ip = sessionAttribute(ClientReqSession.SESSION_REMOTE_ADDR);
+        return ip != null ? ip : NO_SOURCE;
     }
 
     /**

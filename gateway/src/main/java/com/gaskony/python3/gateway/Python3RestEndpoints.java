@@ -107,7 +107,7 @@ public final class Python3RestEndpoints {
 
     /** @see IpWhitelist#getClientIPAddress(RequestContext) */
     static String getClientIPAddress(RequestContext req) {
-        return IpWhitelist.getClientIPAddress(req);
+        return IP_WHITELIST.getClientIPAddress(req);
     }
 
     /**

@@ -149,15 +149,23 @@ of concept.
 3. **The REST API allows remote code execution** once authenticated; rotate
    session tokens regularly and restrict admin API key access to trusted
    operators.
-4. **The audit log does not capture caller identity.**
-   `Python3SecurityUtils.getCurrentUser()`/`getSourceIP()` are unimplemented
-   stubs that always return `null`, so every audit event is written with
-   `user=UNAUTHENTICATED`, `sourceIP=LOCAL` regardless of who authenticated.
-   This is not an authorisation bypass — the role gates are separate code
-   and still enforce — but per-user attribution is not available from the
-   audit trail alone. Correlate `python3-audit-*.log` entries with the
-   Gateway's own access/session logs by timestamp if per-user attribution is
-   needed for compliance.
+4. **The audit log names the Designer user only.** Script Console runs
+   arrive over module RPC and are audited with the Designer session's
+   username and address. A `system.python3.*` call from a gateway script and
+   a REST call are audited as `user="no user (gateway script or REST)"`,
+   `sourceIP="n/a"`; the role gates still enforce, but those calls are not
+   attributed to a person. Correlate `python3-audit-*.log` entries with the
+   Gateway's own access/session logs by timestamp if that is needed.
+5. **`/shell-interactive/*` is weaker than `/exec`.** Any gateway-authenticated
+   session can start a Python REPL as the gateway OS user; the token, HTTPS
+   and admin IP whitelist checks are not applied. See
+   [KNOWN_ISSUES](docs/KNOWN_ISSUES.md).
+6. **Admin IP whitelist and proxies.** The client address is the socket peer.
+   `X-Forwarded-For` is ignored unless that peer is listed in
+   `-Dignition.python3.admin.trusted.proxies` (comma-separated IPs or CIDRs),
+   and then the right-most entry that is not itself a trusted proxy is used.
+   Behind a reverse proxy, set the property to the proxy's address, otherwise
+   the whitelist sees the proxy for every caller.
 
 ---
 

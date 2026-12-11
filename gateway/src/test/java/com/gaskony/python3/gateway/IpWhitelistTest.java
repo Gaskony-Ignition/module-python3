@@ -170,29 +170,75 @@ class IpWhitelistTest {
     // ===== getClientIPAddress =====
 
     @Test
-    void getClientIPAddress_returnsXForwardedForFirst() {
+    void getClientIPAddress_untrustedPeerSpoofingXForwardedFor_isIgnored() {
         when(req.getRequest()).thenReturn(httpReq);
-        when(httpReq.getHeader("X-Forwarded-For")).thenReturn("1.2.3.4, 5.6.7.8");
+        when(httpReq.getRemoteAddr()).thenReturn("8.8.8.8");
+        lenient().when(httpReq.getHeader("X-Forwarded-For")).thenReturn("192.168.1.50");
 
-        assertThat(IpWhitelist.getClientIPAddress(req)).isEqualTo("1.2.3.4");
+        assertThat(whitelist.getClientIPAddress(req)).isEqualTo("8.8.8.8");
     }
 
     @Test
     void getClientIPAddress_fallsBackToRemoteAddr() {
         when(req.getRequest()).thenReturn(httpReq);
-        when(httpReq.getHeader("X-Forwarded-For")).thenReturn(null);
         when(httpReq.getRemoteAddr()).thenReturn("10.0.0.5");
 
-        assertThat(IpWhitelist.getClientIPAddress(req)).isEqualTo("10.0.0.5");
+        assertThat(whitelist.getClientIPAddress(req)).isEqualTo("10.0.0.5");
     }
 
     @Test
-    void getClientIPAddress_emptyXForwardedFor_fallsBackToRemoteAddr() {
+    void getClientIPAddress_trustedProxy_usesForwardedClient() {
+        whitelist.trustedProxies = java.util.Set.of("10.0.0.5");
         when(req.getRequest()).thenReturn(httpReq);
-        when(httpReq.getHeader("X-Forwarded-For")).thenReturn("  ");
         when(httpReq.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(httpReq.getHeader("X-Forwarded-For")).thenReturn("203.0.113.9");
 
-        assertThat(IpWhitelist.getClientIPAddress(req)).isEqualTo("10.0.0.5");
+        assertThat(whitelist.getClientIPAddress(req)).isEqualTo("203.0.113.9");
+    }
+
+    @Test
+    void getClientIPAddress_trustedProxy_ignoresCallerSuppliedLeftEntries() {
+        // The caller sent "192.168.1.50"; the proxy appended the address it really saw.
+        whitelist.trustedProxies = java.util.Set.of("10.0.0.0/8");
+        when(req.getRequest()).thenReturn(httpReq);
+        when(httpReq.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(httpReq.getHeader("X-Forwarded-For")).thenReturn("192.168.1.50, 203.0.113.9, 10.0.0.7");
+
+        assertThat(whitelist.getClientIPAddress(req)).isEqualTo("203.0.113.9");
+    }
+
+    @Test
+    void getClientIPAddress_trustedProxyWithBlankHeader_fallsBackToPeer() {
+        whitelist.trustedProxies = java.util.Set.of("10.0.0.5");
+        when(req.getRequest()).thenReturn(httpReq);
+        when(httpReq.getRemoteAddr()).thenReturn("10.0.0.5");
+        when(httpReq.getHeader("X-Forwarded-For")).thenReturn("  ");
+
+        assertThat(whitelist.getClientIPAddress(req)).isEqualTo("10.0.0.5");
+    }
+
+    @Test
+    void load_readsTrustedProxiesProperty() {
+        System.setProperty(IpWhitelist.TRUSTED_PROXIES_PROPERTY, "10.0.0.5, 172.16.0.0/12");
+        try {
+            whitelist.load();
+            assertThat(whitelist.trustedProxies).containsExactlyInAnyOrder("10.0.0.5", "172.16.0.0/12");
+        } finally {
+            System.clearProperty(IpWhitelist.TRUSTED_PROXIES_PROPERTY);
+        }
+    }
+
+    @Test
+    void validate_spoofedXForwardedForFromUntrustedPeer_isRejected() {
+        whitelist.enabled = true;
+        whitelist.allowedIPs = java.util.Set.of("192.168.1.50");
+        when(req.getRequest()).thenReturn(httpReq);
+        when(httpReq.getRemoteAddr()).thenReturn("8.8.8.8");
+        lenient().when(httpReq.getHeader("X-Forwarded-For")).thenReturn("192.168.1.50");
+
+        assertThatThrownBy(() -> whitelist.validate(req, SecurityMode.ADMIN))
+            .isInstanceOf(SecurityException.class)
+            .hasMessageContaining("not whitelisted");
     }
 
     // ===== validate =====
@@ -220,7 +266,6 @@ class IpWhitelistTest {
         whitelist.allowedIPs = java.util.Set.of("192.168.1.50");
 
         when(req.getRequest()).thenReturn(httpReq);
-        when(httpReq.getHeader("X-Forwarded-For")).thenReturn(null);
         when(httpReq.getRemoteAddr()).thenReturn("192.168.1.50");
 
         assertThatCode(() -> whitelist.validate(req, SecurityMode.ADMIN)).doesNotThrowAnyException();
@@ -232,8 +277,8 @@ class IpWhitelistTest {
         whitelist.allowedIPs = java.util.Set.of("192.168.1.50");
 
         when(req.getRequest()).thenReturn(httpReq);
-        when(httpReq.getHeader("X-Forwarded-For")).thenReturn(null);
         when(httpReq.getRemoteAddr()).thenReturn("8.8.8.8");
+        lenient().when(httpReq.getHeader("X-Forwarded-For")).thenReturn("192.168.1.50");
 
         assertThatThrownBy(() -> whitelist.validate(req, SecurityMode.ADMIN))
             .isInstanceOf(SecurityException.class)

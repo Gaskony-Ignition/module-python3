@@ -4,7 +4,7 @@ Real Python 3 — `requests`, `pandas`, `numpy`, and the rest of PyPI — callab
 
 > **Not an Inductive Automation product, and not supported by Inductive Automation.** Independent work, largely built with AI tools and tested for one purpose on a limited subset of gateway versions and platforms. Take the ideas; fork and review it before it goes near production. Feedback is welcome in Issues; improvements are made where possible, but no support is guaranteed. [NOTICE.md](NOTICE.md) says more.
 
-![Version](https://img.shields.io/badge/version-4.6.7-blue.svg)
+![Version](https://img.shields.io/badge/version-4.6.8-blue.svg)
 [![Ignition](https://img.shields.io/badge/Ignition-8.3+-red.svg)](https://inductiveautomation.com/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
@@ -81,7 +81,7 @@ level — no need to leave the Designer to see what the module is doing.*
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
 | Multiple installable Python versions | 3.9–3.13 installed side by side; each script picks which one it runs against |
 | Package management | Search and install PyPI packages per Python version, from the gateway UI |
-| REST API | `POST /exec`, `/eval`, `/call-module`; `GET /version`, `/pool-stats`, `/health`, `/diagnostics` — token-gated, HTTPS-required for admin mode |
+| REST API | 42 routes under `/data/python3integration/api/v1/`: execute (`POST /exec`, `/eval`, `/call-module`, `/call-script`, `/check-syntax`, `/completions`; `GET /example`), saved scripts (`/scripts/*`), packages (`/packages/*`), Python versions (`/versions`, `/distributions*`), monitoring (`/health`, `/version`, `/pool-stats`, `/pool-size`, `/diagnostics`, `/metrics*`, `/monitoring/*`, `/logs`), session token (`POST /auth/session`) and the interactive shell (`POST /shell-interactive/create`, `/exec`, `/close`). Execute routes are token-gated and HTTPS-required for admin mode; `/shell-interactive/*` is not, see [Known issues](docs/KNOWN_ISSUES.md) |
 | File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |
 
@@ -95,7 +95,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ```bash
 ./gradlew clean build --no-daemon
-# Install build/Python3-4.6.7.modl via Gateway > Config > System > Modules
+# Install build/Python3-4.6.8.modl via Gateway > Config > System > Modules
 ```
 
 Then, from any Jython scope (Script Console, a tag event, a Perspective binding):

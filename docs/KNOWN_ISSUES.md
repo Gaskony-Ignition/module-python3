@@ -22,14 +22,32 @@ pandas 2.3.3:
 Group-bys, rolling windows, pivots, merges, `concat`, `describe`, CSV/JSON
 round trips, `to_dict`, string methods and matplotlib output behave the same.
 
-### Audit log never records caller identity
+### Audit log records the Designer user, not the REST or gateway-script caller
 
-`Python3SecurityUtils.getCurrentUser()`/`getSourceIP()` are unimplemented
-stubs that always return `null`, so every audit event is written with
-`user=UNAUTHENTICATED`, `sourceIP=LOCAL` regardless of who authenticated. Not
-an authorisation bypass — the role gates are separate code and still enforce
-— but per-user attribution is unavailable from the audit trail alone. See
-[SECURITY.md](../SECURITY.md).
+`Python3SecurityUtils.getCurrentUser()`/`getSourceIP()` read the Designer session behind the
+current module RPC call (`RpcDelegate.CURRENT_CONTEXT`). A Designer Script Console run is
+audited with that session's username and address. Anything else, a `system.python3.*` call
+from a gateway script or Perspective session script, or a REST call, runs with no RPC session
+on the thread and is audited as `user="no user (gateway script or REST)"`, `sourceIP="n/a"`.
+The REST caller's gateway user is known to the route's access check but is not passed to the
+script module, so REST executions are not attributed. A Perspective/Vision session's user is
+not available to a gateway-scope script in 8.3 either. Not an authorisation bypass; the role
+gates are separate code. See [SECURITY.md](../SECURITY.md).
+
+### `shell-interactive/*` routes skip the execute-route checks
+
+`POST /shell-interactive/create`, `/exec` and `/close` (mounted in `Python3RestEndpoints.java`,
+handlers in `ExecutionHandlers.java`) start a persistent `python -u -i` process as the gateway
+OS user and feed it whatever `command` the caller sends. Neither the web UI nor the Designer
+calls them. The routes use `checkExecutePermission` (any gateway-authenticated session or
+actor, plus 100 requests a minute), but the handlers do not call `determineSecurityMode`, so
+the Bearer-token or admin-key requirement, the HTTPS requirement for admin mode and the admin
+IP whitelist that `/exec` enforces are not applied; they also skip the 1 MB code limit, the
+process pool and the structured audit event (only a text `SHELL_INTERACTIVE_*` line is logged).
+Sessions are meant to expire after 30 minutes idle, but `cleanupInactiveSessions()` has no
+caller, so an unclosed session lives until the module shuts down. The charter's won't-do list
+does not mention an interactive shell; section 3 puts remote execution on the REST API
+"token-gated", which these routes are not. Left in place pending a decision.
 
 ### Autocomplete fails silently when `jedi` is missing
 

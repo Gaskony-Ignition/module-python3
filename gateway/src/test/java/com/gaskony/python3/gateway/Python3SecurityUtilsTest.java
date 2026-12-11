@@ -120,19 +120,13 @@ class Python3SecurityUtilsTest {
     }
 
     @Test
-    void testGetCurrentUser_ReturnsNull() {
-        // TODO: Will be implemented when Ignition context API is integrated
-        String user = Python3SecurityUtils.getCurrentUser();
-
-        assertThat(user).isNull();
+    void testGetCurrentUser_OutsideRpcCall_IsNoUser() {
+        assertThat(Python3SecurityUtils.getCurrentUser()).isEqualTo(Python3SecurityUtils.NO_USER);
     }
 
     @Test
-    void testGetSourceIP_ReturnsNull() {
-        // TODO: Will be implemented when REST API integration is complete
-        String ip = Python3SecurityUtils.getSourceIP();
-
-        assertThat(ip).isNull();
+    void testGetSourceIP_OutsideRpcCall_IsNotAvailable() {
+        assertThat(Python3SecurityUtils.getSourceIP()).isEqualTo(Python3SecurityUtils.NO_SOURCE);
     }
 
     @Test

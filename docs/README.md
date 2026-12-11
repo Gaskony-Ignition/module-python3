@@ -53,6 +53,7 @@
 |----------|--------|
 | [PROJECT_CHARTER.md](PROJECT_CHARTER.md) | Purpose, definition of done, maintenance policy, won't-do list |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Unresolved defects |
+| [TESTING.md](TESTING.md) | Action inventory: every route, function and control, and what tests it |
 | [CODE_COVERAGE.md](CODE_COVERAGE.md) | Test coverage |
 | [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Release checklist |
 | [monitoring/README.md](monitoring/README.md) | Grafana/Prometheus monitoring setup |

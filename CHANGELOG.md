@@ -7,6 +7,26 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [4.6.8] - 2026-12-11
+### Security
+- **Admin IP whitelist could be spoofed with `X-Forwarded-For`.** The client address was the
+  first `X-Forwarded-For` value whatever the peer, so any caller could claim an allowed address.
+  It is now the socket's remote address; the header is read only when that peer is in the new
+  `-Dignition.python3.admin.trusted.proxies` list (IPs or CIDRs), using the right-most entry that
+  is not a trusted proxy. Behind a reverse proxy, set that property to the proxy's address.
+### Fixed
+- **Audit events now name the Designer user.** Script Console runs are audited with the Designer
+  session's username and address instead of `UNAUTHENTICATED`/`LOCAL`. Gateway-script and REST
+  executions have no session on the call and are recorded as `no user (gateway script or REST)`
+  / `n/a`.
+### Documentation
+- `/shell-interactive/*` routes added to the README and CLAUDE.md endpoint lists (all 42 routes),
+  and the known issue that they skip the token, HTTPS and IP-whitelist checks `/exec` enforces.
+- `docs/TESTING.md` action inventory; `docs/CODE_COVERAGE.md` corrected from a real run.
+### Tests
+- Removed `Python3RestEndpointsTest`, which exercised the process pool, not the REST handlers
+  (`Python3ProcessPoolTest` and the handler tests already cover what it did).
+
 ## [4.6.7] - 2026-11-26
 ### Fixed
 - **Designer Script Console: run time always read "completed in 0ms".** Neither the Designer RPC

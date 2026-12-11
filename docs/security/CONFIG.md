@@ -24,6 +24,20 @@ required for admin-key auth by default:
 wrapper.java.additional.400=-Dignition.python3.admin.requirehttps=true
 ```
 
+## Admin IP whitelist and reverse proxies
+
+```bash
+# Comma-separated IPs or CIDR blocks; unset means no restriction
+wrapper.java.additional.401=-Dignition.python3.admin.ip.whitelist=192.168.1.0/24,10.0.0.5
+# Only if a reverse proxy sits in front of the gateway: the proxy's address
+wrapper.java.additional.402=-Dignition.python3.admin.trusted.proxies=10.0.0.2
+```
+
+The whitelist checks the socket's remote address. `X-Forwarded-For` is ignored unless that
+address is in `admin.trusted.proxies`; then the right-most entry that is not itself a trusted
+proxy is used (the left-hand entries are whatever the caller sent). Without the second
+property, a proxied gateway sees the proxy's address for every caller.
+
 ## Process pool and resource limits
 
 | Limit | Default | Override |
@@ -45,8 +59,8 @@ daily, and to the Gateway's own SLF4J log (`wrapper.log`).
 ```json
 {
   "timestamp": "2026-01-01T00:00:00Z",
-  "user": "UNAUTHENTICATED",
-  "sourceIP": "LOCAL",
+  "user": "alice",
+  "sourceIP": "10.1.2.3",
   "securityMode": "DESIGNER_ADMIN",
   "codeHash": "a1b2c3d4e5f6...",
   "modulesUsed": "os, sys, requests",
@@ -56,8 +70,10 @@ daily, and to the Gateway's own SLF4J log (`wrapper.log`).
 }
 ```
 
-`user`/`sourceIP` are currently always `UNAUTHENTICATED`/`LOCAL` — see
-"Known security considerations" in [SECURITY.md](../../SECURITY.md). Code
+`user`/`sourceIP` come from the Designer session for Script Console runs. Gateway-script
+and REST executions have no such session and are written as
+`"no user (gateway script or REST)"` / `"n/a"` — see "Known security considerations" in
+[SECURITY.md](../../SECURITY.md). Code
 hash (SHA-256), modules imported, success/failure and duration are real and
 useful for forensics.
 

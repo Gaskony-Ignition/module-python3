@@ -24,8 +24,12 @@ class IpWhitelist {
 
     static final String IP_WHITELIST_PROPERTY = "ignition.python3.admin.ip.whitelist";
 
+    static final String TRUSTED_PROXIES_PROPERTY = "ignition.python3.admin.trusted.proxies";
+
     // Package-private for test access
     Set<String> allowedIPs = Collections.emptySet();
+    // Peers whose X-Forwarded-For header is believed; empty means the header is ignored.
+    Set<String> trustedProxies = Collections.emptySet();
     boolean enabled = false;
 
     /**
@@ -53,6 +57,7 @@ class IpWhitelist {
      * If not set or empty, all IPs are allowed (backward compatible).
      */
     final void load() {
+        trustedProxies = parseList(System.getProperty(TRUSTED_PROXIES_PROPERTY));
         String whitelist = System.getProperty(IP_WHITELIST_PROPERTY);
 
         if (whitelist == null || whitelist.trim().isEmpty()) {
@@ -193,20 +198,56 @@ class IpWhitelist {
         return result;
     }
 
+    private static Set<String> parseList(String value) {
+        Set<String> out = ConcurrentHashMap.newKeySet();
+        if (value != null) {
+            for (String part : value.split(",")) {
+                if (!part.trim().isEmpty()) {
+                    out.add(part.trim());
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean isTrustedProxy(String ip) {
+        if (trustedProxies.contains(ip)) {
+            return true;
+        }
+        for (String entry : trustedProxies) {
+            if (entry.contains("/") && isInCIDR(ip, entry)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Get the client IP address from a request, honouring the {@code X-Forwarded-For} header.
+     * Get the client IP address from a request. The socket's remote address is used unless that
+     * peer is in {@link #TRUSTED_PROXIES_PROPERTY}; only then is {@code X-Forwarded-For} read, from
+     * the right, skipping trusted proxies, because the left-hand entries are whatever the caller sent.
      *
      * @param req The request context
      * @return Client IP address string
      */
-    static String getClientIPAddress(RequestContext req) {
+    String getClientIPAddress(RequestContext req) {
         HttpServletRequest httpReq = req.getRequest();
+        String peer = httpReq.getRemoteAddr();
 
-        String xForwardedFor = httpReq.getHeader("X-Forwarded-For");
-        if (xForwardedFor != null && !xForwardedFor.trim().isEmpty()) {
-            return xForwardedFor.split(",")[0].trim();
+        if (peer == null || !isTrustedProxy(peer)) {
+            return peer;
         }
-
-        return httpReq.getRemoteAddr();
+        String xForwardedFor = httpReq.getHeader("X-Forwarded-For");
+        if (xForwardedFor == null || xForwardedFor.trim().isEmpty()) {
+            return peer;
+        }
+        String[] hops = xForwardedFor.split(",");
+        for (int i = hops.length - 1; i >= 0; i--) {
+            String hop = hops[i].trim();
+            if (!hop.isEmpty() && !isTrustedProxy(hop)) {
+                return hop;
+            }
+        }
+        return peer;
     }
 }
