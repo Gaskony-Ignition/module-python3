@@ -35,6 +35,7 @@ describe('App', () => {
     ['Python Versions', 'Python Versions', 'Python 3.13'],
     ['Packages', 'Packages', 'numpy'],
     ['Diagnostics', 'Diagnostics', 'Python3ProcessPool started with 3 executors'],
+    ['Logs', 'Logs', 'Executor 2 slow to respond'],
   ])('navigates to %s from the sidebar', async (navLabel, heading, content) => {
     mockGateway(defaultRoutes())
     render(<App />)
@@ -54,5 +55,14 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: /New Script/ }))
     expect(await screen.findByRole('button', { name: 'Run script' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Load Script' })).toBeInTheDocument()
+  })
+
+  it('has no Open Terminal quick action (the interactive shell it pointed at is gone)', async () => {
+    mockGateway(defaultRoutes())
+    render(<App />)
+
+    await screen.findByText('Healthy')
+    expect(screen.getByRole('button', { name: /Manage Packages/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Terminal/ })).not.toBeInTheDocument()
   })
 })

@@ -7,6 +7,14 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [4.6.9] - 2026-12-11
+### Fixed
+- **Web UI: dashboard "Open Terminal" button removed.** It navigated to a `terminal` view that
+  never existed, so it only redisplayed the dashboard; the only terminal the module had was the
+  interactive shell removed in 4.6.8.
+- **Web UI: Logs page is reachable.** `LogsView` was built against `GET /api/v1/logs` (still
+  served) but never mounted; it now has a Logs entry in the sidebar.
+
 ## [4.6.8] - 2026-12-11
 ### Security
 - **Removed the `/shell-interactive/create|exec|close` routes** and `Python3InteractiveShell`.

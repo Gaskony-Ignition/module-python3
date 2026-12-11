@@ -118,7 +118,7 @@ its Suite cell names a suite above.
 | Sidebar: collapse / expand | Web page | uncovered | |
 | Dashboard: Refresh | Web page | uncovered (unit: web-ui/src/components/DashboardView.test.tsx) | |
 | Dashboard: Open IDE | Web page | uncovered | |
-| Dashboard: Open Terminal (navigates to a view id App.tsx does not handle, so it shows the dashboard) | Web page | uncovered | |
+| Dashboard: Open Terminal (button removed in 4.6.9; it pointed at the removed interactive shell) | Web page | uncovered (unit: web-ui/src/App.test.tsx, asserts it is absent) | |
 | Dashboard: Manage Packages | Web page | uncovered | |
 | Dashboard: open standalone IDE | Web page | uncovered | |
 | IDE: choose Python version | Web page | uncovered | |
@@ -167,7 +167,8 @@ its Suite cell names a suite above.
 | Diagnostics: pause log | Web page | uncovered | |
 | Diagnostics: auto-scroll log | Web page | uncovered | |
 | Diagnostics: edit pool size | Web page | uncovered (unit: web-ui/src/components/DiagnosticsView.test.tsx) | |
-| Logs view (LogsView.tsx, not mounted by App.tsx, unreachable): level, filter, pause, auto-scroll, refresh, load more | Web page | uncovered | |
+| Sidebar: open Logs | Web page | uncovered (unit: web-ui/src/App.test.tsx) | |
+| Logs view (LogsView.tsx, mounted from the Logs sidebar entry since 4.6.9): level, filter, pause, auto-scroll, refresh, load more | Web page | uncovered | |
 | Toast: close | Web page | uncovered | |
 | Error boundary: reset | Web page | uncovered | |
 | Login prompt when the gateway rejects the session | Web page | uncovered (unit: web-ui/src/App.test.tsx) | |

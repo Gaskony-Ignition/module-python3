@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Activity, Layers, Code2, Terminal, Package, ExternalLink,
+  Activity, Layers, Code2, Package, ExternalLink,
   RefreshCw, AlertCircle, Zap, BarChart2, LayoutDashboard
 } from 'lucide-react'
 import PageHeader from './PageHeader'
@@ -273,10 +273,6 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
           <button className="action-btn action-btn--primary" onClick={() => onNavigate('ide')}>
             <span className="action-btn__icon"><Zap size={14} /></span>
             New Script
-          </button>
-          <button className="action-btn" onClick={() => onNavigate('terminal')}>
-            <span className="action-btn__icon"><Terminal size={14} /></span>
-            Open Terminal
           </button>
           <button className="action-btn" onClick={() => onNavigate('packages')}>
             <span className="action-btn__icon"><Package size={14} /></span>
