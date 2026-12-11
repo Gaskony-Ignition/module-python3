@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import javax.swing.Icon;
 import javax.swing.JMenuItem;
 import javax.swing.JPopupMenu;
-import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.tree.TreePath;
@@ -186,8 +185,12 @@ public class Python3RootNavTreeNode extends AbstractNavTreeNode {
      * Returns true if the lists are equivalent (same scripts, same metadata).
      */
     private boolean isScriptListUnchanged(List<ScriptMetadata> oldList, List<ScriptMetadata> newList) {
-        if (oldList == null || newList == null) return false;
-        if (oldList.size() != newList.size()) return false;
+        if (oldList == null || newList == null) {
+            return false;
+        }
+        if (oldList.size() != newList.size()) {
+            return false;
+        }
 
         // Build a set of script signatures from old list
         java.util.Set<String> oldSignatures = new java.util.HashSet<>();

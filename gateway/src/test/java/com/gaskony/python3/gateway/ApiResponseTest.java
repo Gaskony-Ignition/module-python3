@@ -3,7 +3,7 @@ package com.gaskony.python3.gateway;
 import com.inductiveautomation.ignition.common.gson.JsonObject;
 import org.junit.jupiter.api.Test;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Unit tests for ApiResponse factory class.

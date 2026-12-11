@@ -921,15 +921,23 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
     }
 
     private Color getHealthScoreColor(int score) {
-        if (score >= 80) return ModernTheme.SUCCESS;
-        else if (score >= 60) return ModernTheme.WARNING;
-        else return ModernTheme.ERROR;
+        if (score >= 80) {
+            return ModernTheme.SUCCESS;
+        } else if (score >= 60) {
+            return ModernTheme.WARNING;
+        } else {
+            return ModernTheme.ERROR;
+        }
     }
 
     private Color getSuccessRateColor(double rate) {
-        if (rate >= 95.0) return ModernTheme.SUCCESS;
-        else if (rate >= 85.0) return ModernTheme.WARNING;
-        else return ModernTheme.ERROR;
+        if (rate >= 95.0) {
+            return ModernTheme.SUCCESS;
+        } else if (rate >= 85.0) {
+            return ModernTheme.WARNING;
+        } else {
+            return ModernTheme.ERROR;
+        }
     }
 
     /**
@@ -959,16 +967,36 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
         ));
 
         // Sub-panels
-        if (fieldsPanel != null) fieldsPanel.setBackground(bg);
-        if (topSection != null) topSection.setBackground(bg);
-        if (logsSection != null) logsSection.setBackground(bg);
-        if (filterToolbar != null) filterToolbar.setBackground(bg);
-        if (tabBar != null) tabBar.setBackground(bg);
-        if (tabContentPanel != null) tabContentPanel.setBackground(bg);
-        if (environmentSection != null) environmentSection.setBackground(bg);
-        if (environmentBody != null) environmentBody.setBackground(bg);
-        if (versionsSection != null) versionsSection.setBackground(bg);
-        if (packagesSection != null) packagesSection.setBackground(bg);
+        if (fieldsPanel != null) {
+            fieldsPanel.setBackground(bg);
+        }
+        if (topSection != null) {
+            topSection.setBackground(bg);
+        }
+        if (logsSection != null) {
+            logsSection.setBackground(bg);
+        }
+        if (filterToolbar != null) {
+            filterToolbar.setBackground(bg);
+        }
+        if (tabBar != null) {
+            tabBar.setBackground(bg);
+        }
+        if (tabContentPanel != null) {
+            tabContentPanel.setBackground(bg);
+        }
+        if (environmentSection != null) {
+            environmentSection.setBackground(bg);
+        }
+        if (environmentBody != null) {
+            environmentBody.setBackground(bg);
+        }
+        if (versionsSection != null) {
+            versionsSection.setBackground(bg);
+        }
+        if (packagesSection != null) {
+            packagesSection.setBackground(bg);
+        }
         if (envToolbar != null) {
             envToolbar.setBackground(bg);
             for (Component c : envToolbar.getComponents()) {
@@ -1047,8 +1075,12 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
 
         // Environment tab content (v4.3.1: completes the theming the v4.3.0
         // pass left half-done — tables/labels/buttons were stuck on dark colours)
-        if (envNoteLabel != null) envNoteLabel.setForeground(fgMuted);
-        if (envStatusLabel != null) envStatusLabel.setForeground(fgMuted);
+        if (envNoteLabel != null) {
+            envNoteLabel.setForeground(fgMuted);
+        }
+        if (envStatusLabel != null) {
+            envStatusLabel.setForeground(fgMuted);
+        }
         if (refreshEnvironmentBtn != null) {
             refreshEnvironmentBtn.setNormalBackground(buttonBg);
             refreshEnvironmentBtn.setHoverBackground(buttonHover);

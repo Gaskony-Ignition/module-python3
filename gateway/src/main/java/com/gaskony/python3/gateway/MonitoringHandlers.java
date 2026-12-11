@@ -519,14 +519,20 @@ class MonitoringHandlers {
 
             int lines = 100;
             if (linesParam != null) {
-                try { lines = Math.min(500, Math.max(1, Integer.parseInt(linesParam))); }
-                catch (NumberFormatException ignored) {}
+                try {
+                    lines = Math.min(500, Math.max(1, Integer.parseInt(linesParam)));
+                } catch (NumberFormatException ignored) {
+                    // keep the default
+                }
             }
 
             long after = 0;
             if (afterParam != null) {
-                try { after = Math.max(0, Long.parseLong(afterParam)); }
-                catch (NumberFormatException ignored) {}
+                try {
+                    after = Math.max(0, Long.parseLong(afterParam));
+                } catch (NumberFormatException ignored) {
+                    // keep the default
+                }
             }
 
             return Python3LogsHandler.readLogs(ctx.logsDir, lines, levelParam, filterParam, after);

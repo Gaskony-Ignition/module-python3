@@ -9,9 +9,16 @@ import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Unit tests for Python3ProcessPool.
@@ -138,14 +145,14 @@ public class Python3ProcessPoolTest {
 
         pool = new Python3ProcessPool(TEST_PYTHON_PATH, MEDIUM_POOL_SIZE);
 
-        final int THREAD_COUNT = 10;
+        final int threadCount = 10;
         final CountDownLatch startLatch = new CountDownLatch(1);
-        final CountDownLatch doneLatch = new CountDownLatch(THREAD_COUNT);
+        final CountDownLatch doneLatch = new CountDownLatch(threadCount);
         final List<Exception> exceptions = new CopyOnWriteArrayList<>();
         final List<String> successfulBorrows = new CopyOnWriteArrayList<>();
 
         // Spawn threads that try to borrow executors
-        for (int i = 0; i < THREAD_COUNT; i++) {
+        for (int i = 0; i < threadCount; i++) {
             final int threadId = i;
             new Thread(() -> {
                 try {
@@ -184,7 +191,7 @@ public class Python3ProcessPoolTest {
         assertTrue(exceptions.isEmpty(), "No exceptions should occur during concurrent borrowing");
 
         // Verify all threads successfully borrowed an executor
-        assertEquals(THREAD_COUNT, successfulBorrows.size(), "All threads should successfully borrow");
+        assertEquals(threadCount, successfulBorrows.size(), "All threads should successfully borrow");
 
         // Verify final pool state
         PoolStats stats = pool.getStats();
@@ -361,9 +368,9 @@ public class Python3ProcessPoolTest {
 
         pool = new Python3ProcessPool(TEST_PYTHON_PATH, SMALL_POOL_SIZE);
 
-        final int CYCLES = 20;
+        final int cycles = 20;
 
-        for (int i = 0; i < CYCLES; i++) {
+        for (int i = 0; i < cycles; i++) {
             Python3Executor executor = pool.borrowExecutor(5, TimeUnit.SECONDS);
             assertNotNull(executor, "Cycle " + i + ": Should borrow executor");
             assertTrue(executor.isAlive(), "Cycle " + i + ": Executor should be alive");
@@ -379,7 +386,7 @@ public class Python3ProcessPoolTest {
         assertEquals(SMALL_POOL_SIZE, finalStats.available, "All executors should be available");
         assertEquals(SMALL_POOL_SIZE, finalStats.totalSize, "Pool size should remain constant");
 
-        logger.info("✓ Multiple cycles test passed ({} cycles)", CYCLES);
+        logger.info("✓ Multiple cycles test passed ({} cycles)", cycles);
     }
 
     /** A script that raises was counted as a successful execution, so the error rate never moved. */

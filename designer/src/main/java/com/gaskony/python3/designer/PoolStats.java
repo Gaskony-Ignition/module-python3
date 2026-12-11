@@ -35,10 +35,18 @@ public record PoolStats(
     }
 
     // Legacy getter methods for backward compatibility with existing code
-    public int getTotalSize() { return totalSize; }
-    public int getHealthy() { return healthy; }
-    public int getAvailable() { return available; }
-    public int getInUse() { return inUse; }
+    public int getTotalSize() {
+        return totalSize;
+    }
+    public int getHealthy() {
+        return healthy;
+    }
+    public int getAvailable() {
+        return available;
+    }
+    public int getInUse() {
+        return inUse;
+    }
 
     /**
      * Check if all processes in the pool are healthy.

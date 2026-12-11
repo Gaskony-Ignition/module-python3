@@ -67,11 +67,21 @@ public record ExecutionResult(
     }
 
     // Legacy getter methods for backward compatibility with existing code
-    public boolean isSuccess() { return success; }
-    public String getResult() { return result; }
-    public String getError() { return error; }
-    public Long getExecutionTimeMs() { return executionTimeMs; }
-    public Long getTimestamp() { return timestamp; }
+    public boolean isSuccess() {
+        return success;
+    }
+    public String getResult() {
+        return result;
+    }
+    public String getError() {
+        return error;
+    }
+    public Long getExecutionTimeMs() {
+        return executionTimeMs;
+    }
+    public Long getTimestamp() {
+        return timestamp;
+    }
 
     @Override
     public String toString() {

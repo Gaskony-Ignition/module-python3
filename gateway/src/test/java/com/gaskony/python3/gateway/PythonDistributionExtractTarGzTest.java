@@ -253,25 +253,25 @@ class PythonDistributionExtractTarGzTest {
     @Test
     @DisplayName("Size cap constants are set to sensible production values")
     void sizeCapConstants_areSensible() {
-        assertThat(PythonDistributionManager.MAX_PER_FILE_BYTES)
+        assertThat(PythonDistributionManager.maxPerFileBytes)
             .as("Per-file cap must allow real Python binaries (≥10 MB) but cap zip-bombs (<1 GB)")
             .isBetween(10L * 1024 * 1024, 1024L * 1024 * 1024);
-        assertThat(PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES)
+        assertThat(PythonDistributionManager.maxUncompressedTotalBytes)
             .as("Total cap must accommodate full python-build-standalone tarballs (≥250 MB) but cap DoS (<2 GB)")
             .isBetween(250L * 1024 * 1024, 2L * 1024L * 1024 * 1024);
-        assertThat(PythonDistributionManager.MAX_PER_FILE_BYTES)
-            .isLessThanOrEqualTo(PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES);
+        assertThat(PythonDistributionManager.maxPerFileBytes)
+            .isLessThanOrEqualTo(PythonDistributionManager.maxUncompressedTotalBytes);
     }
 
     @Test
     @DisplayName("Per-file size cap rejects a single oversized declared entry")
     void perFileSizeCap_isEnforced() throws IOException {
-        long savedPerFile = PythonDistributionManager.MAX_PER_FILE_BYTES;
-        long savedTotal = PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES;
+        long savedPerFile = PythonDistributionManager.maxPerFileBytes;
+        long savedTotal = PythonDistributionManager.maxUncompressedTotalBytes;
         try {
             // Lower the cap to 1 KB; the tar entry below will declare 2 KB and be rejected.
-            PythonDistributionManager.MAX_PER_FILE_BYTES = 1024L;
-            PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES = 1024L * 1024L; // 1 MB total cap, irrelevant for this test
+            PythonDistributionManager.maxPerFileBytes = 1024L;
+            PythonDistributionManager.maxUncompressedTotalBytes = 1024L * 1024L; // 1 MB total cap, irrelevant for this test
 
             Path tarball = tempDir.resolve("oversize-file.tar.gz");
             byte[] payload = new byte[2048]; // 2 KB
@@ -282,20 +282,20 @@ class PythonDistributionExtractTarGzTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("per-file size cap");
         } finally {
-            PythonDistributionManager.MAX_PER_FILE_BYTES = savedPerFile;
-            PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES = savedTotal;
+            PythonDistributionManager.maxPerFileBytes = savedPerFile;
+            PythonDistributionManager.maxUncompressedTotalBytes = savedTotal;
         }
     }
 
     @Test
     @DisplayName("Total size cap rejects when sum of declared entries exceeds cap")
     void totalSizeCap_isEnforced_acrossEntries() throws IOException {
-        long savedPerFile = PythonDistributionManager.MAX_PER_FILE_BYTES;
-        long savedTotal = PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES;
+        long savedPerFile = PythonDistributionManager.maxPerFileBytes;
+        long savedTotal = PythonDistributionManager.maxUncompressedTotalBytes;
         try {
             // Generous per-file cap so it doesn't fire first; tight total cap.
-            PythonDistributionManager.MAX_PER_FILE_BYTES = 10L * 1024L; // 10 KB
-            PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES = 5L * 1024L; // 5 KB
+            PythonDistributionManager.maxPerFileBytes = 10L * 1024L; // 10 KB
+            PythonDistributionManager.maxUncompressedTotalBytes = 5L * 1024L; // 5 KB
 
             Path tarball = tempDir.resolve("oversize-total.tar.gz");
             try (var bos = new ByteArrayOutputStream();
@@ -321,8 +321,8 @@ class PythonDistributionExtractTarGzTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("total uncompressed size cap");
         } finally {
-            PythonDistributionManager.MAX_PER_FILE_BYTES = savedPerFile;
-            PythonDistributionManager.MAX_UNCOMPRESSED_TOTAL_BYTES = savedTotal;
+            PythonDistributionManager.maxPerFileBytes = savedPerFile;
+            PythonDistributionManager.maxUncompressedTotalBytes = savedTotal;
         }
     }
 
@@ -416,7 +416,9 @@ class PythonDistributionExtractTarGzTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("No pinned SHA-256");
         } finally {
-            if (previous != null) System.setProperty("ignition.python3.skipChecksum", previous);
+            if (previous != null) {
+                System.setProperty("ignition.python3.skipChecksum", previous);
+            }
         }
     }
 
@@ -432,8 +434,11 @@ class PythonDistributionExtractTarGzTest {
             // No exception expected — skipping is explicitly opted in.
             manager.verifyDownloadedTarball(file, unknownUrl);
         } finally {
-            if (previous != null) System.setProperty("ignition.python3.skipChecksum", previous);
-            else System.clearProperty("ignition.python3.skipChecksum");
+            if (previous != null) {
+                System.setProperty("ignition.python3.skipChecksum", previous);
+            } else {
+                System.clearProperty("ignition.python3.skipChecksum");
+            }
         }
     }
 

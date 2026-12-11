@@ -887,7 +887,7 @@ public class PythonDistributionManager {
      * the size-cap branches without having to construct a 1024 MB+ fixture.
      * Production code never mutates this field.
      */
-    static volatile long MAX_UNCOMPRESSED_TOTAL_BYTES = 1024L * 1024 * 1024; // 1024 MB
+    static volatile long maxUncompressedTotalBytes = 1024L * 1024 * 1024; // 1024 MB
 
     /**
      * Maximum size of any single file inside a tarball.
@@ -896,12 +896,12 @@ public class PythonDistributionManager {
      * the old 100 MB cap rejected it) with headroom for future CPython
      * releases' shared libraries.
      *
-     * <p>Volatile per {@link #MAX_UNCOMPRESSED_TOTAL_BYTES} — same rationale.
+     * <p>Volatile per {@link #maxUncompressedTotalBytes} — same rationale.
      */
-    static volatile long MAX_PER_FILE_BYTES = 512L * 1024 * 1024; // 512 MB
+    static volatile long maxPerFileBytes = 512L * 1024 * 1024; // 512 MB
 
     /** Maximum number of tar entries — refuses tarballs with absurd entry counts. */
-    static volatile int MAX_ENTRY_COUNT = 100_000;
+    static volatile int maxEntryCount = 100_000;
 
     /**
      * Extract a tar.gz archive into {@code destDir} with full security validation.
@@ -917,12 +917,12 @@ public class PythonDistributionManager {
      *       distributions require in-tree symlinks ({@code bin/python3 → python3.11}),
      *       so the previous blanket ban broke clean-gateway self-provisioning.</li>
      *   <li><b>Per-file size cap</b> — any entry whose declared size exceeds
-     *       {@value #MAX_PER_FILE_BYTES} bytes is rejected before any bytes are written.</li>
+     *       {@value #maxPerFileBytes} bytes is rejected before any bytes are written.</li>
      *   <li><b>Total size cap</b> — the running sum of uncompressed bytes is checked
-     *       against {@value #MAX_UNCOMPRESSED_TOTAL_BYTES} after every write; if exceeded
+     *       against {@value #maxUncompressedTotalBytes} after every write; if exceeded
      *       extraction is aborted (and partial files are left for the caller to clean up).</li>
      *   <li><b>Entry-count cap</b> — refuses tarballs declaring more than
-     *       {@value #MAX_ENTRY_COUNT} entries.</li>
+     *       {@value #maxEntryCount} entries.</li>
      * </ol>
      *
      * @throws IOException with a {@code "Tar slip"}, {@code "Symbolic link"},
@@ -947,8 +947,8 @@ public class PythonDistributionManager {
 
             while ((entry = tarIn.getNextTarEntry()) != null) {
                 extractedEntries++;
-                if (extractedEntries > MAX_ENTRY_COUNT) {
-                    throw new IOException("Tarball declares too many entries (>" + MAX_ENTRY_COUNT
+                if (extractedEntries > maxEntryCount) {
+                    throw new IOException("Tarball declares too many entries (>" + maxEntryCount
                         + "); refusing extraction");
                 }
 
@@ -1028,15 +1028,15 @@ public class PythonDistributionManager {
 
                 // (3) Per-file size cap (declared size).
                 long declaredSize = entry.getSize();
-                if (declaredSize > MAX_PER_FILE_BYTES) {
+                if (declaredSize > maxPerFileBytes) {
                     throw new IOException("Entry exceeds per-file size cap (" + declaredSize
-                        + " > " + MAX_PER_FILE_BYTES + " bytes): " + entryName);
+                        + " > " + maxPerFileBytes + " bytes): " + entryName);
                 }
 
                 // (4) Pre-check against total cap based on declared size.
-                if (runningTotal + Math.max(0, declaredSize) > MAX_UNCOMPRESSED_TOTAL_BYTES) {
+                if (runningTotal + Math.max(0, declaredSize) > maxUncompressedTotalBytes) {
                     throw new IOException("Tarball exceeds total uncompressed size cap ("
-                        + MAX_UNCOMPRESSED_TOTAL_BYTES + " bytes); refusing extraction");
+                        + maxUncompressedTotalBytes + " bytes); refusing extraction");
                 }
 
                 // Ensure parent directory exists (and stays inside destDir — implied because
@@ -1054,10 +1054,10 @@ public class PythonDistributionManager {
                     int bytesRead;
                     while ((bytesRead = tarIn.read(buffer)) != -1) {
                         bytesWritten += bytesRead;
-                        if (bytesWritten > MAX_PER_FILE_BYTES) {
+                        if (bytesWritten > maxPerFileBytes) {
                             throw new IOException("Entry " + entryName + " exceeds per-file size cap during streaming");
                         }
-                        if (runningTotal + bytesWritten > MAX_UNCOMPRESSED_TOTAL_BYTES) {
+                        if (runningTotal + bytesWritten > maxUncompressedTotalBytes) {
                             throw new IOException("Tarball exceeds total uncompressed size cap during streaming");
                         }
                         out.write(buffer, 0, bytesRead);
@@ -1123,7 +1123,9 @@ public class PythonDistributionManager {
         StringBuilder hex = new StringBuilder(actualBytes.length * 2);
         for (byte b : actualBytes) {
             String h = Integer.toHexString(b & 0xff);
-            if (h.length() == 1) hex.append('0');
+            if (h.length() == 1) {
+                hex.append('0');
+            }
             hex.append(h);
         }
         String actual = hex.toString();

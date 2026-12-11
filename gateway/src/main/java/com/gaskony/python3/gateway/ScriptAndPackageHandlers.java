@@ -593,7 +593,9 @@ class ScriptAndPackageHandlers {
                         addedNames.add(name.toLowerCase());
                     }
                 }
-                if (results.size() > 1) break;
+                if (results.size() > 1) {
+                    break;
+                }
             }
 
             JsonObject response = new JsonObject();
@@ -684,7 +686,9 @@ class ScriptAndPackageHandlers {
 
             JsonObject pypiData = JsonParser.parseString(httpResponse.body()).getAsJsonObject();
             JsonObject info = pypiData.getAsJsonObject("info");
-            if (info == null) return null;
+            if (info == null) {
+                return null;
+            }
 
             JsonObject pkg = new JsonObject();
             pkg.addProperty("name", info.has("name") ? info.get("name").getAsString() : packageName);

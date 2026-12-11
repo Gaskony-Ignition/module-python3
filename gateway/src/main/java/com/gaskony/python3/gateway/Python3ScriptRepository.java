@@ -542,16 +542,36 @@ public class Python3ScriptRepository {
                     folderPath, version, null);
         }
 
-        public String getId() { return id; }
-        public String getName() { return name; }
-        public String getCode() { return code; }
-        public String getDescription() { return description; }
-        public String getAuthor() { return author; }
-        public String getCreatedDate() { return createdDate; }
-        public String getLastModified() { return lastModified; }
-        public String getFolderPath() { return folderPath; }
-        public String getVersion() { return version; }
-        public String getSignature() { return signature; }
+        public String getId() {
+            return id;
+        }
+        public String getName() {
+            return name;
+        }
+        public String getCode() {
+            return code;
+        }
+        public String getDescription() {
+            return description;
+        }
+        public String getAuthor() {
+            return author;
+        }
+        public String getCreatedDate() {
+            return createdDate;
+        }
+        public String getLastModified() {
+            return lastModified;
+        }
+        public String getFolderPath() {
+            return folderPath;
+        }
+        public String getVersion() {
+            return version;
+        }
+        public String getSignature() {
+            return signature;
+        }
     }
 
     public static class ScriptMetadata {
@@ -577,13 +597,29 @@ public class Python3ScriptRepository {
             this.version = version;
         }
 
-        public String getId() { return id; }
-        public String getName() { return name; }
-        public String getDescription() { return description; }
-        public String getAuthor() { return author; }
-        public String getCreatedDate() { return createdDate; }
-        public String getLastModified() { return lastModified; }
-        public String getFolderPath() { return folderPath; }
-        public String getVersion() { return version; }
+        public String getId() {
+            return id;
+        }
+        public String getName() {
+            return name;
+        }
+        public String getDescription() {
+            return description;
+        }
+        public String getAuthor() {
+            return author;
+        }
+        public String getCreatedDate() {
+            return createdDate;
+        }
+        public String getLastModified() {
+            return lastModified;
+        }
+        public String getFolderPath() {
+            return folderPath;
+        }
+        public String getVersion() {
+            return version;
+        }
     }
 }

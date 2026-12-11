@@ -42,10 +42,18 @@ public record Python3Result(
     }
 
     // Legacy getter methods for backward compatibility with existing code
-    public boolean isSuccess() { return success; }
-    public Object getResult() { return result; }
-    public String getError() { return error; }
-    public String getTraceback() { return traceback; }
+    public boolean isSuccess() {
+        return success;
+    }
+    public Object getResult() {
+        return result;
+    }
+    public String getError() {
+        return error;
+    }
+    public String getTraceback() {
+        return traceback;
+    }
 
     /**
      * Get result or throw exception if failed.

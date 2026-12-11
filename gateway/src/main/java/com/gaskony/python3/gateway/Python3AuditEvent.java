@@ -45,15 +45,33 @@ public record Python3AuditEvent(
     }
 
     // Legacy JavaBeans-style getters for backward compatibility
-    public Instant getTimestamp() { return timestamp; }
-    public String getUser() { return user; }
-    public String getSourceIP() { return sourceIP; }
-    public SecurityMode getSecurityMode() { return securityMode; }
-    public String getCodeHash() { return codeHash; }
-    public boolean isSuccess() { return success; }
-    public long getDurationMs() { return durationMs; }
-    public String getErrorMessage() { return errorMessage; }
-    public String getEndpoint() { return endpoint; }
+    public Instant getTimestamp() {
+        return timestamp;
+    }
+    public String getUser() {
+        return user;
+    }
+    public String getSourceIP() {
+        return sourceIP;
+    }
+    public SecurityMode getSecurityMode() {
+        return securityMode;
+    }
+    public String getCodeHash() {
+        return codeHash;
+    }
+    public boolean isSuccess() {
+        return success;
+    }
+    public long getDurationMs() {
+        return durationMs;
+    }
+    public String getErrorMessage() {
+        return errorMessage;
+    }
+    public String getEndpoint() {
+        return endpoint;
+    }
 
     /**
      * Check if this event represents an admin-level operation.

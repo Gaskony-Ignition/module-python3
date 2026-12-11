@@ -1,6 +1,5 @@
 package com.gaskony.python3.designer;
 
-import javax.swing.JSplitPane;
 import javax.swing.plaf.basic.BasicSplitPaneDivider;
 import javax.swing.plaf.basic.BasicSplitPaneUI;
 import java.awt.Color;

@@ -720,14 +720,18 @@ public class Python3MetricsCollector {
             long currentMin;
             do {
                 currentMin = minExecutionTime.get();
-                if (value >= currentMin) break;
+                if (value >= currentMin) {
+                    break;
+                }
             } while (!minExecutionTime.compareAndSet(currentMin, value));
 
             // Update max
             long currentMax;
             do {
                 currentMax = maxExecutionTime.get();
-                if (value <= currentMax) break;
+                if (value <= currentMax) {
+                    break;
+                }
             } while (!maxExecutionTime.compareAndSet(currentMax, value));
         }
 

@@ -6,7 +6,9 @@ import org.junit.jupiter.api.Test;
 import java.util.HashMap;
 import java.util.Map;
 
-import static org.assertj.core.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Unit tests for package-private utility methods in Python3RestEndpoints.
@@ -268,7 +270,9 @@ class Python3RestEndpointsUtilTest {
     void mapToJson_unknownObjectValue_usesToString() {
         Map<String, Object> m = new HashMap<>();
         m.put("obj", new Object() {
-            @Override public String toString() { return "custom"; }
+            @Override public String toString() {
+                return "custom";
+            }
         });
         JsonObject json = Python3RestEndpoints.mapToJson(m);
         assertThat(json.get("obj").getAsString()).isEqualTo("custom");

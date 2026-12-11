@@ -17,9 +17,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -57,7 +55,7 @@ public final class Python3RestEndpoints {
     // Security: Rate limiting (100 requests per minute per user)
     private static final int RATE_LIMIT_PER_MINUTE = 100;
     private static final int MAX_RATE_LIMITERS = 10_000;  // v2.15.9: Prevent memory leak
-    private static final Map<String, RateLimiter> userRateLimiters = new ConcurrentHashMap<>();
+    private static final Map<String, RateLimiter> USER_RATE_LIMITERS = new ConcurrentHashMap<>();
 
     // Security: Audit logging enabled
     static final boolean AUDIT_LOGGING_ENABLED = true;
@@ -202,13 +200,13 @@ public final class Python3RestEndpoints {
 
         // Rate limiting still applies
         String clientId = getClientId(req);
-        RateLimiter limiter = userRateLimiters.computeIfAbsent(clientId, k -> {
+        RateLimiter limiter = USER_RATE_LIMITERS.computeIfAbsent(clientId, k -> {
             // v2.15.9: Prevent unbounded growth - clear oldest entries if limit reached
-            if (userRateLimiters.size() >= MAX_RATE_LIMITERS) {
+            if (USER_RATE_LIMITERS.size() >= MAX_RATE_LIMITERS) {
                 logger.warn("Rate limiter map size limit reached ({}), clearing half", MAX_RATE_LIMITERS);
                 // Remove first half of entries (oldest in iteration order)
                 int toRemove = MAX_RATE_LIMITERS / 2;
-                userRateLimiters.keySet().stream().limit(toRemove).forEach(userRateLimiters::remove);
+                USER_RATE_LIMITERS.keySet().stream().limit(toRemove).forEach(USER_RATE_LIMITERS::remove);
             }
             return new RateLimiter();
         });

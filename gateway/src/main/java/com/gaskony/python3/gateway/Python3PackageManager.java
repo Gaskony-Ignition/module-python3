@@ -742,7 +742,9 @@ public class Python3PackageManager {
             }
 
             String msg = output.toString().trim();
-            if (msg.length() > 500) msg = msg.substring(msg.length() - 500);
+            if (msg.length() > 500) {
+                msg = msg.substring(msg.length() - 500);
+            }
             return new PipResult(false, msg);
 
         } catch (Exception e) {

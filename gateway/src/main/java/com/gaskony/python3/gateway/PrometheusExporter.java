@@ -1,6 +1,5 @@
 package com.gaskony.python3.gateway;
 
-import java.util.Map;
 
 /**
  * Prometheus Exporter - Converts metrics to Prometheus text format.

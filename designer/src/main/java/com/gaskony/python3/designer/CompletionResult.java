@@ -31,12 +31,24 @@ public record CompletionResult(
     }
 
     // Legacy getter methods for backward compatibility with existing code
-    public String getText() { return text; }
-    public String getType() { return type; }
-    public String getComplete() { return complete; }
-    public String getDescription() { return description; }
-    public String getDocstring() { return docstring; }
-    public String getSignature() { return signature; }
+    public String getText() {
+        return text;
+    }
+    public String getType() {
+        return type;
+    }
+    public String getComplete() {
+        return complete;
+    }
+    public String getDescription() {
+        return description;
+    }
+    public String getDocstring() {
+        return docstring;
+    }
+    public String getSignature() {
+        return signature;
+    }
 
     @Override
     public String toString() {

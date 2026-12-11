@@ -152,7 +152,9 @@ class ExecutionHandlers {
                     StringBuilder hexString = new StringBuilder();
                     for (byte b : hash) {
                         String hex = Integer.toHexString(0xff & b);
-                        if (hex.length() == 1) hexString.append('0');
+                        if (hex.length() == 1) {
+                            hexString.append('0');
+                        }
                         hexString.append(hex);
                     }
                     String codeHash = hexString.toString();
@@ -193,7 +195,9 @@ class ExecutionHandlers {
             return null;
         }
         for (String r : roles) {
-            if (r == null) continue;
+            if (r == null) {
+                continue;
+            }
             if (RoleResolver.ADMIN_ROLE.equalsIgnoreCase(r)
                 || RoleResolver.DESIGNER_ROLE.equalsIgnoreCase(r)) {
                 return SecurityMode.DESIGNER_ADMIN;

@@ -207,13 +207,21 @@ public class UserContext {
 
     @Override
     public boolean equals(Object o) {
-        if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (this == o) {
+            return true;
+        }
+        if (o == null || getClass() != o.getClass()) {
+            return false;
+        }
 
         UserContext that = (UserContext) o;
 
-        if (!username.equals(that.username)) return false;
-        if (userId != null ? !userId.equals(that.userId) : that.userId != null) return false;
+        if (!username.equals(that.username)) {
+            return false;
+        }
+        if (userId != null ? !userId.equals(that.userId) : that.userId != null) {
+            return false;
+        }
         return sessionId != null ? sessionId.equals(that.sessionId) : that.sessionId == null;
     }
 

@@ -442,10 +442,15 @@ public class Python3SecurityService {
         boolean hasSpecial = false;
 
         for (char c : key.toCharArray()) {
-            if (Character.isUpperCase(c)) hasUppercase = true;
-            else if (Character.isLowerCase(c)) hasLowercase = true;
-            else if (Character.isDigit(c)) hasDigit = true;
-            else if (!Character.isLetterOrDigit(c)) hasSpecial = true;
+            if (Character.isUpperCase(c)) {
+                hasUppercase = true;
+            } else if (Character.isLowerCase(c)) {
+                hasLowercase = true;
+            } else if (Character.isDigit(c)) {
+                hasDigit = true;
+            } else if (!Character.isLetterOrDigit(c)) {
+                hasSpecial = true;
+            }
         }
 
         // Require at least 3 of 4 character types
