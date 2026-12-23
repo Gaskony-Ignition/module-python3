@@ -63,12 +63,14 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
     const trimmed = name.trim()
 
     try {
-      await apiPost('/api/v1/scripts/save', {
+      // The gateway refuses empty code, so a new script starts with a comment line (as the Designer's New Script does).
+      const res = await apiPost<{ success?: boolean; error?: string; message?: string }>('/api/v1/scripts/save', {
         name: trimmed,
-        code: '',
+        code: `# ${trimmed}\n# Press Ctrl+Enter to run\n`,
         description: '',
         folderPath: selectedFolder || undefined,
       })
+      if (res && res.success === false) throw new Error(res.error || res.message || 'the gateway refused the script')
       await fetchScripts()
       setSelectedScript(pathOf({ name: trimmed, folderPath: selectedFolder || undefined }))
       showToast('Script created successfully', 'success')

@@ -22,7 +22,7 @@ switching views does not lose it.
 
 The Python selector in the toolbar is saved with the script: it runs on that Python when called without a version.
 
-A script is identified by its **folder and name**: `Reports/Daily` and `Weekly/Daily` are two scripts, and each folder can have its own `__init__`. Names are not case-sensitive within one folder, so saving `report` where `Report` exists is refused with a message (use the exact name to replace it). Moving or renaming a script moves only that script.
+A script is identified by its **folder and name**: `Reports/Daily` and `Weekly/Daily` are two scripts, and each folder can have its own `__init__`. Names are not case-sensitive within one folder, so saving `report` where `Report` exists is refused with a message (use the exact name to replace it). To change a script's own case, rename it (the web page and the Designer do this): `report` becomes `Report` and stays one script. If two files in one folder differ only by case (copied in by hand), one is hidden and the Diagnostics page names both: rename or remove one. Moving or renaming a script moves only that script.
 
 ## 3. Call it from a project
 

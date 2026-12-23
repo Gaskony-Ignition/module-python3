@@ -20,6 +20,7 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,7 @@ public class Python3ScriptRepository {
 
     /** Replaced atomically on each reload; reads always see a consistent snapshot. */
     private volatile Map<String, SavedScript> scriptIndex = new HashMap<>();
+    private volatile List<String> nameCollisions = List.of();
 
     private WatchService watchService;
     private Thread watcherThread;
@@ -132,19 +134,24 @@ public class Python3ScriptRepository {
         String where = cleanFolder.isEmpty() ? "the top level" : "folder '" + cleanFolder + "'";
 
         SavedScript atDest = scriptIndex.get(key(cleanFolder, cleanName));
-        if (atDest != null && !atDest.getName().equals(cleanName)) {
-            throw new ScriptConflictException("A script named '" + atDest.getName() + "' already exists in " + where
-                + ". Script names are not case-sensitive within a folder: use that exact name to replace it, or choose another name.");
-        }
         SavedScript source = null;
         if (previousPath != null && !previousPath.isBlank()) {
             source = scriptIndex.get(key(folderOf(previousPath), nameOf(previousPath)));
             if (source == null) {
                 throw new IllegalArgumentException("The script to move, '" + previousPath + "', was not found.");
             }
-            if (key(source.getFolderPath(), source.getName()).equals(key(cleanFolder, cleanName))) {
-                source = null;   // same place: an ordinary save
-            }
+        }
+        boolean samePlace = source != null && source == atDest;
+        // A caller that names the script it is renaming may change its case: report -> Report. Anyone else naming a
+        // script that differs from an existing one only by case is refused.
+        boolean caseRename = samePlace && !atDest.getName().equals(cleanName);
+        if (atDest != null && !atDest.getName().equals(cleanName) && !caseRename) {
+            throw new ScriptConflictException("A script named '" + atDest.getName() + "' already exists in " + where
+                + ". Script names are not case-sensitive within a folder: use that exact name to replace it, or choose another name"
+                + " (to change the case of this script's own name, rename it from its previous name).");
+        }
+        if (samePlace) {
+            source = null;   // same place: an ordinary save (or a case-only rename, handled below)
         }
         if (source != null && atDest != null) {
             throw new ScriptConflictException("Cannot move '" + previousPath + "': a script named '" + atDest.getName()
@@ -165,6 +172,12 @@ public class Python3ScriptRepository {
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
+        if (caseRename) {
+            // Remove the old-case files before writing: on a case-insensitive file system the new name would otherwise
+            // reuse the old file and keep its old case, and deleting the old name afterwards would delete the new file.
+            Files.deleteIfExists(dir.resolve(fileBase(atDest.getName()) + PY_EXT));
+            Files.deleteIfExists(dir.resolve(fileBase(atDest.getName()) + META_EXT));
+        }
         Files.writeString(pyFile, code == null ? "" : code,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
@@ -326,17 +339,27 @@ public class Python3ScriptRepository {
     /** Rebuilds the in-memory index by scanning every {@code .py} file under the tree. */
     private synchronized void reloadFromDisk() {
         Map<String, SavedScript> rebuilt = new HashMap<>();
+        Map<String, String> fileOf = new HashMap<>();
+        List<String> collisions = new ArrayList<>();
         try {
             if (Files.exists(scriptsDirectory)) {
                 try (var stream = Files.walk(scriptsDirectory)) {
-                    stream.filter(p -> p.toString().endsWith(PY_EXT))
+                    // sorted, so which of two clashing files is kept does not depend on the file system's listing order
+                    stream.filter(p -> p.toString().endsWith(PY_EXT)).sorted()
                           .forEach(py -> {
                               try {
                                   SavedScript s = readScriptFile(py);
                                   if (s != null) {
-                                      SavedScript clash = rebuilt.put(key(s.getFolderPath(), s.getName()), s);
-                                      if (clash != null) {
-                                          logger.warn("Two script files collide in one folder (names are not case-sensitive): {} and {}", clash.getName(), s.getName());
+                                      String k = key(s.getFolderPath(), s.getName());
+                                      String rel = scriptsDirectory.relativize(py).toString().replace('\\', '/');
+                                      if (rebuilt.containsKey(k)) {
+                                          String msg = "Two script files in one folder differ only by case, and names are not case-sensitive: '"
+                                              + fileOf.get(k) + "' is used and '" + rel + "' is hidden. Rename or remove one of them.";
+                                          collisions.add(msg);
+                                          logger.warn(msg);
+                                      } else {
+                                          rebuilt.put(k, s);
+                                          fileOf.put(k, rel);
                                       }
                                   }
                               } catch (Exception e) {
@@ -349,6 +372,12 @@ public class Python3ScriptRepository {
             logger.error("Failed to scan scripts directory {}", scriptsDirectory, e);
         }
         this.scriptIndex = rebuilt;
+        this.nameCollisions = List.copyOf(collisions);
+    }
+
+    /** Files hidden because another file in the same folder differs from them only by case; shown on Diagnostics. */
+    public List<String> getNameCollisions() {
+        return nameCollisions;
     }
 
     /** Reads one {@code .py} file (+ optional {@code .meta.json}) into a SavedScript. */

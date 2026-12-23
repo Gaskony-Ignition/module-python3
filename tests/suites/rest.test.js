@@ -287,6 +287,27 @@ test('scripts: __init__ in two folders, the same name in two folders, case-only 
   r = await call('GET', '/scripts/load/Report'); assert.equal(r.status, 409, r.text); assert.match(r.json.error, /Folder\/Name/);
   r = await call('POST', '/scripts/delete/Report', {}); assert.equal(r.status, 409, r.text);
   assert.ok(onDisk('IdDaily/Report.py'), 'a refused delete removed nothing');
+  // a case-only rename names its source: report -> Report keeps one script, with the new case on disk
+  r = await save({ name: 'CaseOnly', code: 'result = 1', folderPath: 'IdCase' });
+  assert.equal(r.json.success, true, r.text);
+  r = await save({ name: 'caseonly', code: 'result = 1', folderPath: 'IdCase' });
+  assert.equal(r.status, 409, r.text);      // no previousPath: refused, as above
+  assert.match(r.json.error, /rename it from its previous name/);
+  r = await save({ name: 'caseonly', code: 'result = 1', folderPath: 'IdCase', previousPath: 'IdCase/CaseOnly' });
+  assert.equal(r.json.success, true, r.text);
+  const caseFiles = env.exec('ls /usr/local/bin/ignition/data/python3-integration/scripts/IdCase').out.split('\n').filter(Boolean).sort();
+  assert.deepEqual(caseFiles, ['caseonly.meta.json', 'caseonly.py']);
+  assert.equal(await code('IdCase', 'caseonly'), 'result = 1');
+  await call('POST', '/scripts/delete/caseonly?folder=IdCase', {});
+  // a refused request is a 400, not a 200 that hides it
+  r = await call('POST', '/scripts/save', { name: 'empty_code', code: '' });
+  assert.equal(r.status, 400, r.text); assert.equal(r.json.success, false); assert.match(r.json.error, /empty/i);
+  // two files in one folder that differ only by case: both are named in the Diagnostics warning
+  env.exec('mkdir -p /usr/local/bin/ignition/data/python3-integration/scripts/IdTwin && cd /usr/local/bin/ignition/data/python3-integration/scripts/IdTwin && echo "result = 1" > Twin.py && echo "result = 2" > twin.py', 'ignition');
+  r = await env.waitFor(async () => { const d = await call('GET', '/diagnostics'); return (d.json.scriptWarnings || []).length ? d : null; }, 'the case-collision warning');
+  assert.ok(r.json.scriptWarnings.some((w) => /IdTwin\/Twin\.py/.test(w) && /IdTwin\/twin\.py/.test(w)), r.text);
+  env.exec('rm -rf /usr/local/bin/ignition/data/python3-integration/scripts/IdTwin');
+  r = await env.waitFor(async () => { const d = await call('GET', '/diagnostics'); return (d.json.scriptWarnings || []).length === 0 ? d : null; }, 'the warning to clear');
   // a move happens only when the caller names the script being moved
   r = await save({ name: 'Report', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdDaily/Report' });
   assert.equal(r.json.success, true, r.text);

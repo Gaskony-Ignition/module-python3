@@ -127,6 +127,17 @@ test('IDE: autocomplete offers real members from the gateway (Ctrl+Space after o
   await page.locator('.cm-tooltip-autocomplete li', { hasText: 'path' }).first().waitFor({ timeout: 30000 });
 });
 
+test('Scripts view: New Script creates the script on the gateway, seeded with a comment', async () => {
+  await nav('Scripts');
+  page.once('dialog', (d) => d.accept('ui_new_script'));
+  await page.getByRole('button', { name: 'New Script' }).click();
+  // the file on the gateway is the proof; the toast is not
+  await env.waitFor(() => env.readFile(`${SCRIPTS}/ui_new_script.py`), 'the new script file');
+  assert.match(env.readFile(`${SCRIPTS}/ui_new_script.py`), /^# ui_new_script\n/);
+  await page.getByText('ui_new_script').first().waitFor({ timeout: 30000 });
+  env.exec(`rm -f ${SCRIPTS}/ui_new_script.py ${SCRIPTS}/ui_new_script.meta.json`);
+});
+
 test('Scripts view lists saved scripts and deletes one after confirmation', async () => {
   await nav('Scripts');
   await page.getByText('ui_script').first().waitFor({ timeout: 30000 });

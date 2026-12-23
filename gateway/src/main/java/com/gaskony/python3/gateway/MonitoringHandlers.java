@@ -264,6 +264,13 @@ class MonitoringHandlers {
             Map<String, Object> distributionInfo = ctx.scriptModule.getDistributionInfo();
             response.add("distributionInfo", Python3RestEndpoints.mapToJson(distributionInfo));
 
+            // saved-script problems the owner has to fix by hand (two files that differ only by case)
+            JsonArray warnings = new JsonArray();
+            if (ctx.scriptRepository != null) {
+                ctx.scriptRepository.getNameCollisions().forEach(warnings::add);
+            }
+            response.add("scriptWarnings", warnings);
+
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });

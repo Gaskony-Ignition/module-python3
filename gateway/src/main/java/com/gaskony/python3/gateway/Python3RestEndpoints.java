@@ -318,6 +318,11 @@ public final class Python3RestEndpoints {
         } catch (ScriptConflictException e) {
             res.setStatus(409);
             return ApiResponse.error(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            // a request the gateway refuses (bad name, empty code, a script to move that is not there): a 400, not a 200 that
+            // hides the refusal where a caller that checks only the status would read it as success
+            res.setStatus(400);
+            return ApiResponse.error(e.getMessage());
         } catch (SecurityException e) {
             // A refused caller is a 403 the UI can show as written, not a 200 with a hidden flag.
             logger.warn("REST API: /{} refused: {}", endpoint, e.getMessage());

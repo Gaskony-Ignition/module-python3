@@ -100,6 +100,14 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
                 Python3RestClient restClient = rootNavNode.getRestClient();
                 List<ScriptMetadata> allScripts = restClient.listScripts();
 
+                // Look for clashes before moving anything: a rename that stopped part way would leave the folder split.
+                List<String> clashes = com.gaskony.python3.designer.FolderRenameCheck.clashes(allScripts, oldPath, newPath);
+                if (!clashes.isEmpty()) {
+                    throw new java.io.IOException("Cannot rename folder '" + oldPath + "' to '" + newPath + "': "
+                        + String.join(", ", clashes) + " already exist" + (clashes.size() == 1 ? "s" : "")
+                        + ". Nothing was moved. Rename or delete the script that is already there first.");
+                }
+
                 for (ScriptMetadata script : allScripts) {
                     String fp = script.getFolderPath();
                     if (fp != null && (fp.equals(oldPath) || fp.startsWith(oldPath + "/"))) {
@@ -124,6 +132,11 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
                     rootNavNode.refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to rename folder", ex);
+                    // the reason is shown: a refused rename must not look like nothing happened
+                    Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to rename folder: " + cause.getMessage(), "Rename Folder");
+                    rootNavNode.refreshFromGateway();
                 }
             }
         }.execute();

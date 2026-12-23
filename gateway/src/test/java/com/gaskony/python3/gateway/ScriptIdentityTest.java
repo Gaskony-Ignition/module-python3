@@ -104,4 +104,38 @@ class ScriptIdentityTest {
         assertThat(repo.loadScriptByPath("F/old")).isNull();
         assertThat(repo.loadScriptByPath("G/old").getCode()).isEqualTo("result=2");
     }
+
+    @Test
+    void aCaseOnlyRenameThatNamesItsSourceIsAllowedAndLeavesOneScript() throws Exception {
+        save("report", "A", "result=1");
+        repo.saveScript("Report", "result=1", "", "me", "A", "1.0", "", "A/report");
+        assertThat(repo.listScripts()).hasSize(1);
+        assertThat(repo.loadScriptByPath("A/report").getName()).isEqualTo("Report");
+        try (var files = Files.list(dir.resolve("scripts/A"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsExactlyInAnyOrder("Report.py", "Report.meta.json");
+        }
+        // and without naming the source it is still refused
+        assertThatThrownBy(() -> save("REPORT", "A", "x")).isInstanceOf(ScriptConflictException.class)
+            .hasMessageContaining("rename it from its previous name");
+    }
+
+    @Test
+    void twoFilesDifferingOnlyByCaseAreBothNamedInAWarningAndTheFirstIsKept() throws Exception {
+        Files.createDirectories(dir.resolve("scripts/T"));
+        Files.writeString(dir.resolve("scripts/T/Twin.py"), "result=1");
+        try {
+            Files.writeString(dir.resolve("scripts/T/twin.py"), "result=2");
+        } catch (Exception e) {
+            return;
+        }
+        try (var files = Files.list(dir.resolve("scripts/T"))) {
+            if (files.count() != 2) {
+                return;   // a case-insensitive file system cannot hold both; nothing to test there
+            }
+        }
+        repo = new Python3ScriptRepository(dir);
+        assertThat(repo.getNameCollisions()).hasSize(1);
+        assertThat(repo.getNameCollisions().get(0)).contains("T/Twin.py").contains("T/twin.py");
+        assertThat(repo.listScripts()).hasSize(1);
+    }
 }

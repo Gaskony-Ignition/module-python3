@@ -41,7 +41,7 @@ describe('ScriptsView', () => {
     expect(await screen.findByText('Failed to load scripts: Error: HTTP 500')).toBeInTheDocument()
   })
 
-  it('New Script saves an empty script with the prompted name', async () => {
+  it('New Script saves a script, seeded with a comment (the gateway refuses empty code), with the prompted name', async () => {
     vi.spyOn(window, 'prompt').mockReturnValue('  PumpReport  ')
     const fetchMock = mockGateway({
       ...defaultRoutes(),
@@ -56,7 +56,32 @@ describe('ScriptsView', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Script created successfully', 'success'))
     const [call] = callsTo(fetchMock, '/api/v1/scripts/save')
     expect(call[1]?.method).toBe('POST')
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'PumpReport', code: '', description: '' })
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'PumpReport', code: '# PumpReport\n# Press Ctrl+Enter to run\n', description: '' })
+  })
+
+  it('New Script says it failed, never "created", when the gateway refuses the script', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('Bad')
+    mockGateway({
+      ...defaultRoutes(),
+      '/api/v1/scripts/save': () => jsonResponse({ success: false, error: 'Code cannot be empty' }, 400),
+    })
+    const showToast = vi.fn()
+    render(<ScriptsView gatewayUrl={GATEWAY_URL} showToast={showToast} />)
+    await screen.findByText('TankLevels')
+    fireEvent.click(screen.getByTitle('New Script'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Code cannot be empty'), 'error'))
+    expect(showToast).not.toHaveBeenCalledWith('Script created successfully', 'success')
+  })
+
+  it('New Script also reports a refusal that arrives as 200 with success false', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('Bad')
+    mockGateway({ ...defaultRoutes(), '/api/v1/scripts/save': { success: false, error: 'Nope' } })
+    const showToast = vi.fn()
+    render(<ScriptsView gatewayUrl={GATEWAY_URL} showToast={showToast} />)
+    await screen.findByText('TankLevels')
+    fireEvent.click(screen.getByTitle('New Script'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Nope'), 'error'))
+    expect(showToast).not.toHaveBeenCalledWith('Script created successfully', 'success')
   })
 
   it('Delete uses POST, the only method the gateway registers for /scripts/delete', async () => {

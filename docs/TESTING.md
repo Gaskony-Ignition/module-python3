@@ -246,6 +246,9 @@ the Vision module for the client scope (`moduleDependencies` in `build.gradle.kt
    Rename `Weekly/report` in the Project Browser: the top-level `report` stays. Rename the folder `Alpha`: `Beta/__init__.py`
    stays. Delete `Beta/__init__` from the Project Browser: `Alpha/...` stays. Save As `report` at the top level while
    `Report` already exists there: the Console shows a dialog with the refusal (not "Saved").
+   Folder rename: with `Alpha/__init__` and `Beta/__init__` present, rename folder `Alpha` to `Beta`: a dialog names
+   `Beta/__init__` and nothing moved (both folders still hold their scripts). Rename `report` to `Report` in the Project
+   Browser: one script remains, shown as `Report`.
 5. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
 
 **Designer RPC with a real signed-in session: awaiting the Designer run.** The RPC role gate reads the roles from the
