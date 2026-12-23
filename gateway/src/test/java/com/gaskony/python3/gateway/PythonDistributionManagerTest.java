@@ -393,4 +393,33 @@ public class PythonDistributionManagerTest {
 
         logger.info("✓ Detection priority test passed");
     }
+
+    @Test
+    public void armLinuxGetsTheArm64BuildAndEveryOfferedVersionHasOne() {
+        String name = System.getProperty("os.name");
+        String arch = System.getProperty("os.arch");
+        try {
+            System.setProperty("os.name", "Linux");
+            System.setProperty("os.arch", "aarch64");
+            manager = new PythonDistributionManager(tempDir, false);
+            org.junit.jupiter.api.Assertions.assertEquals("linux-arm64", manager.detectOS());
+            for (var d : PythonDistributionManager.AVAILABLE_DISTRIBUTIONS.values()) {
+                String url = d.platformUrls.get("linux-arm64");
+                org.junit.jupiter.api.Assertions.assertNotNull(url, "no ARM Linux build for " + d.version);
+                org.junit.jupiter.api.Assertions.assertTrue(url.contains("aarch64-unknown-linux-gnu"), url);
+            }
+            System.setProperty("os.arch", "amd64");
+            org.junit.jupiter.api.Assertions.assertEquals("linux", manager.detectOS());
+        } finally {
+            System.setProperty("os.name", name);
+            System.setProperty("os.arch", arch);
+        }
+    }
+
+    @Test
+    public void offeredVersionsAreTheSupportedLinesOnly() {
+        org.junit.jupiter.api.Assertions.assertEquals(
+            java.util.List.of("3.11", "3.12", "3.13", "3.14"),
+            new java.util.ArrayList<>(PythonDistributionManager.AVAILABLE_DISTRIBUTIONS.keySet()));
+    }
 }

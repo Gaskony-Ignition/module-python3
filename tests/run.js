@@ -26,7 +26,7 @@ const fixture = require('./fixtures/project');
       g.cpTo(`${scripts}/.`, `${g.HOME}/data/python3-integration/scripts`);
       g.exec(`chown -R ignition:ignition ${g.HOME}/data/python3-integration`, 'root');
       const dir = path.join(__dirname, 'suites');
-      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js') && (!process.env.TEST_FILE || f === process.env.TEST_FILE)).sort();
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js') && (!process.env.TEST_FILE || process.env.TEST_FILE.split(',').includes(f))).sort();
       if (process.env.TEST_FILE && process.env.TEST_FILE.startsWith('offline-')) return;
       const args = ['--test', '--test-concurrency=1', '--test-timeout=600000'];
       if (process.env.TEST_PATTERN) args.push('--test-name-pattern', process.env.TEST_PATTERN);

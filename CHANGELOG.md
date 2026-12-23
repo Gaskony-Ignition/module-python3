@@ -7,6 +7,63 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [5.0.0] - 23/12/2026
+### Removed (breaking)
+- **Execution from outside a gateway login.** The admin API key (`ignition.python3.admin.apikey`), the
+  `X-Python3-Admin-Key` header, the IP allow-list and trusted-proxy settings, and the HTTPS requirement that went
+  with them. The routes the web page uses still work for a signed-in gateway user.
+- **Script signing** (`Python3ScriptSigner`, `ignition.python3.enforce.signatures`). The key came from the path and host
+  name and signatures were recomputed on load, so it detected nothing. `signature` is gone from script data.
+- **Prometheus endpoint, alert rules, circuit breaker and history routes**, and the Grafana dashboard:
+  `/monitoring/prometheus`, `/monitoring/alerts`, `/monitoring/circuit-breaker`, `/metrics/alerts`, `/metrics/historical`.
+  The Diagnostics page, logs and pool health stay. With the breaker gone, a run of failures no longer rejects calls.
+- **The standalone page** (`standalone.html`) and its two "Dedicated Page" buttons.
+- Python 3.9 and 3.10 (end of life) are no longer offered; an installed one keeps working. 35 routes (was 39).
+
+### Added
+- **`system.python3.*` in the Designer Script Console and in Vision client scripts**, with script hints, over module
+  RPC (new `client` scope and hook). The docs told users to try them there; they did not exist.
+- `callScript(path, args)` (two arguments). Jython chooses overloads by argument count and the natural call failed
+  with "expected 1 or 3 args; got 2". `callScript(path, args, kwargs, pythonVersion)` runs on a chosen Python, and a
+  script runs on the Python saved with it. An unavailable version is now an error, not a silent fallback to the default.
+- **Roles.** `/scripts/save`, `/scripts/delete`, `/call-script` and `/pool-size` need roles, not just a login: authors
+  (`Administrator`, `Designer` by default) and, for the pool size, administrators. `ignition.python3.roles.author` and
+  `.admin` name the roles on gateways whose identity provider calls them something else. A refused caller gets a 403
+  naming the roles; the web page shows it in a banner instead of failing quietly.
+- **`GET /status` and a Dashboard card/banner** saying whether a Python was found, where it came from, and when not,
+  why and how to fix it (an offline gateway used to show "Running" with no pool and the reason only in the log).
+- PyPI search through PyPI's supported interfaces (the project list from the Simple API, cached weekly, and the JSON
+  API). `pypi.org/search` answers a plain client with a challenge, so the old scrape returned nothing. A search that
+  cannot run now says so instead of showing no results.
+- Web IDE: Save As is one dialog with a folder; unsaved-changes markers; Clear and Load ask before discarding;
+  Ctrl+S saves; switching views keeps the code; autocomplete from Jedi on the gateway.
+- Live test suites (`node tests/run.js`): REST, permissions, web page, project scripts, restart, offline first hour.
+- The audit log now records `callScript`, and is one JSON object per line as documented.
+
+### Fixed
+- Saving a script loaded from a folder wrote a second copy at the top level and blanked its description.
+- Installing a Python version said "success" but its processes did not start until a restart; uninstalling now stops
+  them. An installed version no longer becomes the default after a restart.
+- `ignition.python3.path` was honoured only when the file was inside a venv; any working interpreter now wins, as documented.
+- ARM Linux gateways were offered the x86-64 build (`linux-arm64` now).
+- The CPU limit (`RLIMIT_CPU`) was set once per warm process, so a worker died after 60 s of CPU spread over many
+  runs; it is now armed for each execution.
+- Packages installed after start (Jedi, on first boot) were invisible to warm processes until a restart, so
+  completions failed on a fresh gateway.
+- A 3.13 interpreter was once labelled 3.11 (the label was read from the first output line, and fell back to 3.11 on anything unexpected); it is now read from the last line that looks like a version.
+
+### Changed
+- CPython builds refreshed to python-build-standalone release 20261215 (looked up on 23/12/2026): 3.11.18, 3.12.16,
+  3.13.18, 3.14.11, each with a pinned SHA-256; the project's address is now `astral-sh/python-build-standalone`.
+- Docs reduced to five pages plus the REST list (INSTALL, FIRST_STEPS, SCRIPT_FUNCTIONS, SECURITY, TROUBLESHOOTING);
+  the 4.x-era guides are deleted. SECURITY.md states plainly that anyone who can edit a project or holds the role
+  runs code as the gateway's OS user, that there is no sandbox, and what is downloaded by default.
+- The page is at **Home → Python 3 → IDE**; the docs said Config.
+
+### Not changed, for the owner to decide
+- Installing packages and Pythons needs the author role, not the administrator role, as before; the charter calls
+  this admin-only.
+
 ## [4.6.9] - 2026-12-11
 ### Fixed
 - **Web UI: dashboard "Open Terminal" button removed.** It navigated to a `terminal` view that
