@@ -188,7 +188,9 @@ test('GET /packages/search-pypi finds packages by name and /packages/pypi-info d
 });
 
 test('a package that one of two Pythons refuses is reported as installed into 1 of 2, naming the other', needNet, async () => {
-  let r = await call('POST', '/distributions/install', { version: '3.12' });
+  let r;
+  try {
+  r = await call('POST', '/distributions/install', { version: '3.12' });
   assert.equal(r.json.success, true, r.text);
   // make the second Python refuse pip: take its pip away
   const prefix = r.json.pythonPath.replace(/\/bin\/python3[^/]*$/, '');
@@ -200,6 +202,11 @@ test('a package that one of two Pythons refuses is reported as installed into 1 
   await call('POST', '/packages/uninstall/six', {});
   r = await call('POST', '/distributions/uninstall', { version: '3.12' });
   assert.equal(r.json.success, true, r.text);
+  } finally {
+    // leave the gateway as found even when an assertion above fails
+    await call('POST', '/packages/uninstall/six', {});
+    await call('POST', '/distributions/uninstall', { version: '3.12' });
+  }
 });
 
 test('GET /distributions lists the supported CPython lines for this platform', async () => {

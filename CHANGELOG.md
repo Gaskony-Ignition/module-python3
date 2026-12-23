@@ -60,7 +60,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - A removed 4.x setting still present is warned about once each at start-up.
 - A Designer save applies the same name, code and folder limits as the web page, and the RPC takes `pythonVersion`. The
   Designer client now sends the loaded script's own author, folder, version and Python (it used to send "Unknown" and
-  "1.0"), and a save into another folder moves the file. Unit-tested on the gateway and in the Designer client's field
+  "1.0"), and a save into another folder saves it there without touching any other script (see the identity entry: a move needs `previousPath`). Unit-tested on the gateway and in the Designer client's field
   logic; the Designer itself has not been run on this build (steps in `docs/TESTING.md`).
 - **Who may use `system.python3.*` over RPC is decided on the gateway.** A Vision client user needs an author role for
   `exec`, `eval` and `callModule` (`ignition.python3.roles.client.exec`); `callScript` of a saved script needs only a

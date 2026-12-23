@@ -27,7 +27,7 @@ The gateway web page and its routes need a signed-in gateway user. Within that:
 | Call `system.python3.*` from the Designer Script Console | a Designer session (the gateway's rule, covered by unit tests with the session supplied; not yet run on a real Designer) |
 | `exec`, `eval`, `callModule` from a Vision client script | one of `ignition.python3.roles.client.exec` (default: the author roles). The gateway checks this on every call (unit-tested; no Vision client has been run) |
 | `callScript` from a Vision client script | one of `ignition.python3.roles.client.script`; default: any signed-in user, so saved scripts that a project calls keep working in a Vision client |
-| Save or delete a script from the Designer | an author role, as for the web page |
+| Save or delete a script from the Designer | an author role, as for the web page (unit-tested with the session supplied; not yet run on a real Designer) |
 | Designer Script Console and Project Browser | a Designer login |
 
 `callModule` is arbitrary code (`callModule("os", "system", [...])`), so unlike `callScript` it is not open to every user.

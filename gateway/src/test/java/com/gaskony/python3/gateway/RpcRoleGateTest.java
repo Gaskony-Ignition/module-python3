@@ -89,13 +89,26 @@ class RpcRoleGateTest {
         Python3ScriptRepository repo = new Python3ScriptRepository(dir);
         when(hook.getScriptRepository()).thenReturn(repo);
         repo.saveScript("keep", "result=1", "a description", "me", "Reports/Daily", "2.0", "3.12");
-        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", null, "me", null, null, "", "");
+        // what the Designer client really sends: it turns nulls into "" but passes the loaded script's own values back
+        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", "a description", "me", "Reports/Daily", "2.0", "3.12", "");
         Python3ScriptRepository.SavedScript s = repo.loadScript("keep");
         assertThat(s.getCode()).isEqualTo("result=2");
         assertThat(s.getFolderPath()).isEqualTo("Reports/Daily");
         assertThat(s.getDescription()).isEqualTo("a description");
         assertThat(s.getVersion()).isEqualTo("2.0");
         assertThat(s.getPythonVersion()).isEqualTo("3.12");
+    }
+
+    @Test
+    void anRpcCallerThatSendsNullKeepsWhatIsSavedThoughTheDesignerClientCannotSendNull() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        repo.saveScript("keep2", "result=1", "d", "me", "Reports/Daily", "2.0", "3.12");
+        handler(true, Set.of("Administrator"), hook).saveScript("keep2", "result=2", null, "me", null, null, "", "");
+        Python3ScriptRepository.SavedScript s = repo.loadScript("keep2");
+        assertThat(s.getFolderPath()).isEqualTo("Reports/Daily");
+        assertThat(s.getDescription()).isEqualTo("d");
     }
 
     @Test

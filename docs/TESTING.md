@@ -13,7 +13,7 @@ response body).
 | Web page unit tests (Vitest) | `cd web-ui && npm test` | Node |
 
 `node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
-and removes both containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
+and removes its containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
 comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gateway trial lasts two hours.
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
@@ -226,7 +226,7 @@ I did not build that. So every Vision row is uncovered and the Vision hook has n
 gateway-side role rule for Vision callers is covered by `RpcRoleGateTest.java` only. The module declares a dependency on
 the Vision module for the client scope (`moduleDependencies` in `build.gradle.kts`).
 
-**Designer: run on the signed build with designer-drive by the reviewer, not by the live suites. Steps (Tools menu, Script Console):**
+**Designer: awaiting the designer-drive run (by the reviewer, on the signed build; the live suites cannot drive a Designer). Every Designer row below is uncovered until then. Steps (Tools menu, Script Console):**
 1. Open **Tools -> Python 3 Script Console**. In the Designer's own Script Console run
    `system.python3.callScript("Fixture/add", [20, 22])` (after saving a script `Fixture/add` with `result = args[0] + args[1]`
    from the web page). Expect `42.0`. Run `system.python3.exec("result = 6 * 7")`, `eval("6 * 7")`, and

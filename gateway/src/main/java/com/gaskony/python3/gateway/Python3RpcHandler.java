@@ -127,7 +127,8 @@ public class Python3RpcHandler implements Python3Rpc {
         }
 
         // null means "keep what is saved"; any other value, an empty one included, is what the caller means (a move to
-        // the top level is folder "", clearing a description is ""). The Designer client sends the loaded script's own values.
+        // the top level is folder "", clearing a description is ""). Note the Designer client cannot send null: Python3RestClient turns
+        // nulls into "" before the call, so null is reachable only from another RPC caller; the client sends the loaded script's own values.
         // With no folder given (null) the script is found by name, and a folder it already has is kept.
         Python3ScriptRepository.SavedScript existing = folderPath == null ? repo.loadScript(name)
             : repo.loadScriptByPath(folderPath.isEmpty() ? name : folderPath + "/" + name);

@@ -217,7 +217,7 @@ const LOADED = {
   'Python Versions': (p) => p.locator('.version-card').first(),
   Packages: (p) => p.locator('.package-card').first(),
   Diagnostics: (p) => p.getByRole('log', { name: 'Module log' }),
-  Logs: (p) => p.getByText('Real-time module log viewer'),
+  Logs: (p) => p.locator('.logs-entry').first(), // a log line, not the static heading: waits for the data
 };
 for (const view of Object.keys(LOADED)) {
   test(`layout at 1366x640: ${view} has no page scroll, no stray scroll bars, nothing cut off`, async () => {
