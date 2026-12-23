@@ -1,3 +1,4 @@
+import { pathOf, nameOf, folderOf, scriptUrl } from '../utils/scriptPaths'
 import { useState } from 'react'
 import {
   FileCode,
@@ -21,6 +22,7 @@ interface ScriptEntry {
 }
 
 interface ScriptLoadData {
+  pythonVersion?: string
   name: string
   code: string
   description: string
@@ -71,7 +73,7 @@ function ScriptTreePanel({
 
   const handleDelete = (e: React.SyntheticEvent, name: string) => {
     e.stopPropagation()
-    if (window.confirm(`Delete script "${name}"?`)) {
+    if (window.confirm(`Delete script "${nameOf(name)}"?`)) {
       onDeleteScript(name)
     }
   }
@@ -93,7 +95,7 @@ function ScriptTreePanel({
     // Guard: if already loading (e.g. onBlur fires after Enter), skip
     if (renameLoading[oldName]) return
     const newName = (renaming[oldName] || '').trim()
-    if (!newName || newName === oldName) {
+    if (!newName || newName === nameOf(oldName)) {
       cancelRename(oldName)
       return
     }
@@ -101,7 +103,7 @@ function ScriptTreePanel({
     setRenameLoading(prev => ({ ...prev, [oldName]: true }))
     try {
       // Load existing script data
-      const raw = await apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(oldName)}`)
+      const raw = await apiGet<Record<string, unknown>>(scriptUrl('load', oldName))
       // Handle both flat and nested response formats
       const scriptData = (raw.script || raw) as ScriptLoadData
       // Save under new name
@@ -109,15 +111,16 @@ function ScriptTreePanel({
         name: newName,
         code: scriptData.code || '',
         description: scriptData.description || '',
-        folderPath: scriptData.folderPath || undefined,
+        folderPath: folderOf(oldName) || undefined,
+        pythonVersion: scriptData.pythonVersion || undefined,
+        // a rename names the script it moves; no other script is touched
+        previousPath: oldName,
       })
-      // Only delete old name if save confirmed successful
       if (saveResult.success === false) {
         throw new Error(String(saveResult.error || saveResult.message || 'Save failed'))
       }
-      await apiPost(`/api/v1/scripts/delete/${encodeURIComponent(oldName)}`)
       cancelRename(oldName)
-      onRenameScript(oldName, newName)
+      onRenameScript(oldName, pathOf({ name: newName, folderPath: folderOf(oldName) }))
       showToast('Script renamed successfully', 'success')
     } catch (err) {
       showToast(`Failed to rename script: ${err}`, 'error')
@@ -151,13 +154,15 @@ function ScriptTreePanel({
     const trimmed = targetFolder || undefined
 
     try {
-      const raw = await apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(name)}`)
+      const raw = await apiGet<Record<string, unknown>>(scriptUrl('load', name))
       const scriptData = (raw.script || raw) as ScriptLoadData
       await apiPost('/api/v1/scripts/save', {
-        name: scriptData.name || name,
+        name: scriptData.name || nameOf(name),
         code: scriptData.code || '',
         description: scriptData.description || '',
         folderPath: trimmed,
+        pythonVersion: scriptData.pythonVersion || undefined,
+        previousPath: name,
       })
       onRefresh()
       showToast('Script moved successfully', 'success')
@@ -177,17 +182,18 @@ function ScriptTreePanel({
   }
 
   const renderScriptItem = (script: ScriptEntry, indented: boolean) => {
-    const isActive = selectedScript === script.name
-    const isRenamingThis = script.name in renaming
-    const isRenameLoading = !!renameLoading[script.name]
+    const key = pathOf(script)
+    const isActive = selectedScript === key
+    const isRenamingThis = key in renaming
+    const isRenameLoading = !!renameLoading[key]
 
     return (
       <div
-        key={script.name}
+        key={key}
         className={`script-tree-item${isActive ? ' active' : ''}${indented ? ' indented' : ''}`}
-        onClick={() => !isRenamingThis && onSelectScript(script.name)}
+        onClick={() => !isRenamingThis && onSelectScript(key)}
         onKeyDown={e => {
-          if (!isRenamingThis && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectScript(script.name) }
+          if (!isRenamingThis && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelectScript(key) }
         }}
         title={isRenamingThis ? undefined : (script.description || script.name)}
         tabIndex={isRenamingThis ? undefined : 0}
@@ -200,12 +206,12 @@ function ScriptTreePanel({
         {isRenamingThis ? (
           <input
             className="script-tree-rename-input"
-            value={renaming[script.name]}
+            value={renaming[key]}
             onChange={e =>
-              setRenaming(prev => ({ ...prev, [script.name]: e.target.value }))
+              setRenaming(prev => ({ ...prev, [key]: e.target.value }))
             }
-            onKeyDown={e => handleRenameKeyDown(e, script.name)}
-            onBlur={() => commitRename(script.name)}
+            onKeyDown={e => handleRenameKeyDown(e, key)}
+            onBlur={() => commitRename(key)}
             onClick={e => e.stopPropagation()}
             autoFocus
             disabled={isRenameLoading}
@@ -222,8 +228,8 @@ function ScriptTreePanel({
               tabIndex={0}
               aria-label={`Rename ${script.name}`}
               title="Rename"
-              onClick={e => startRename(e, script.name)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startRename(e, script.name) } }}
+              onClick={e => startRename(e, key)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startRename(e, key) } }}
             >
               <Edit2 size={11} />
             </span>
@@ -233,8 +239,8 @@ function ScriptTreePanel({
               tabIndex={0}
               aria-label={`Move ${script.name}`}
               title="Move to folder"
-              onClick={e => startMove(e, script.name, script.folderPath)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startMove(e, script.name, script.folderPath) } }}
+              onClick={e => startMove(e, key, script.folderPath)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); startMove(e, key, script.folderPath) } }}
             >
               <FolderInput size={11} />
             </span>
@@ -244,8 +250,8 @@ function ScriptTreePanel({
               tabIndex={0}
               aria-label={`Delete ${script.name}`}
               title={`Delete ${script.name}`}
-              onClick={e => handleDelete(e, script.name)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleDelete(e, script.name) } }}
+              onClick={e => handleDelete(e, key)}
+              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleDelete(e, key) } }}
             >
               <Trash2 size={11} />
             </span>
@@ -341,7 +347,7 @@ function ScriptTreePanel({
       {moveTarget && (
         <div className="script-move-overlay" onClick={() => setMoveTarget(null)}>
           <div className="script-move-modal" onClick={e => e.stopPropagation()}>
-            <div className="script-move-title">Move "{moveTarget.name}" to:</div>
+            <div className="script-move-title">Move "{nameOf(moveTarget.name)}" to:</div>
             <button
               className={`script-move-option${!moveTarget.currentFolder ? ' active' : ''}`}
               onClick={() => executeMove(null)}

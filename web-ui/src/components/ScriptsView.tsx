@@ -1,3 +1,4 @@
+import { pathOf, scriptUrl } from '../utils/scriptPaths'
 import { useState, useEffect, useCallback } from 'react'
 import ScriptTreePanel from './ScriptTreePanel'
 import ScriptDetailPanel from './ScriptDetailPanel'
@@ -69,7 +70,7 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
         folderPath: selectedFolder || undefined,
       })
       await fetchScripts()
-      setSelectedScript(trimmed)
+      setSelectedScript(pathOf({ name: trimmed, folderPath: selectedFolder || undefined }))
       showToast('Script created successfully', 'success')
     } catch (err) {
       showToast(`Failed to create script: ${err}`, 'error')
@@ -94,7 +95,7 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
 
   const handleDeleteScript = async (name: string) => {
     try {
-      await apiPost(`/api/v1/scripts/delete/${encodeURIComponent(name)}`)
+      await apiPost(scriptUrl('delete', name))
       if (selectedScript === name) {
         setSelectedScript(null)
       }

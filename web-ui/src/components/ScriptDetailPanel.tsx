@@ -1,3 +1,4 @@
+import { pathOf, nameOf, scriptUrl } from '../utils/scriptPaths'
 import { useState, useEffect } from 'react'
 import { Edit2, Save, Download, Copy } from 'lucide-react'
 import { apiGet, apiPost } from '../utils/api'
@@ -44,12 +45,12 @@ function ScriptDetailPanel({
     setError('')
     setIsEditing(false)
 
-    apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(scriptName)}`)
+    apiGet<Record<string, unknown>>(scriptUrl('load', scriptName))
       .then(raw => {
         // Handle both flat and nested response formats
         const data = (raw.script || raw) as Record<string, unknown>
         const loaded: ScriptData = {
-          name: (data.name as string) || scriptName,
+          name: (data.name as string) || nameOf(scriptName),
           code: (data.code as string) || '',
           description: (data.description as string) || '',
           folderPath: (data.folderPath as string) || undefined,
@@ -89,16 +90,13 @@ function ScriptDetailPanel({
         code: editCode,
         description: editDescription,
         folderPath: script.folderPath || undefined,
+        // a rename names the script it moves; nothing else is touched
+        ...(nameChanged ? { previousPath: scriptName } : {}),
       })
 
-      // Verify save succeeded before deleting old entry
+      // Verify the save succeeded
       if (saveResult.success === false) {
         throw new Error(String(saveResult.error || saveResult.message || 'Save failed'))
-      }
-
-      // If name changed, delete the old script entry only after confirmed save
-      if (nameChanged) {
-        await apiPost(`/api/v1/scripts/delete/${encodeURIComponent(script.name)}`)
       }
 
       setScript(prev =>
@@ -114,7 +112,7 @@ function ScriptDetailPanel({
       setIsEditing(false)
 
       if (nameChanged && onScriptRenamed) {
-        onScriptRenamed(script.name, newName)
+        onScriptRenamed(scriptName as string, pathOf({ name: newName, folderPath: script.folderPath }))
       } else {
         onScriptSaved()
       }

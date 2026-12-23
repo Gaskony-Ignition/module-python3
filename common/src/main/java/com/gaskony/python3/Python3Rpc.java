@@ -34,9 +34,10 @@ public interface Python3Rpc {
     /** @return JSON {@code {"success":true,"script":{...}}} — see REST GET /scripts/load/:name. */
     String loadScript(String name) throws Exception;
 
-    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. {@code pythonVersion}: blank keeps the script's saved Python. */
+    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. {@code pythonVersion}: blank keeps the script's saved Python. {@code previousPath} ("Folder/Name", or blank): the script being moved or renamed; a save never removes any other script. */
     String saveScript(String name, String code, String description,
-                      String author, String folderPath, String version, String pythonVersion) throws Exception;
+                      String author, String folderPath, String version, String pythonVersion,
+                      String previousPath) throws Exception;
 
     /** @return JSON {@code {"success":...,"message":"..."}} — see REST POST /scripts/delete/:name. */
     String deleteScript(String name) throws Exception;

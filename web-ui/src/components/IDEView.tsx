@@ -1,3 +1,4 @@
+import { pathOf, nameOf, scriptUrl } from '../utils/scriptPaths'
 import { useState, useRef, useCallback, useEffect } from 'react'
 import CodeEditor from './CodeEditor'
 import OutputPanel from './OutputPanel'
@@ -76,14 +77,14 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
   useEffect(() => {
     const lastScript = localStorage.getItem(LAST_SCRIPT_KEY)
     if (lastScript) {
-      apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(lastScript)}`)
+      apiGet<Record<string, unknown>>(scriptUrl('load', lastScript))
         .then(raw => {
           const data = (raw.script || raw) as ScriptLoadData
           if (data.code) {
             setCode(data.code)
             setSavedCode(data.code)
             setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
-            setLoadedScriptName(lastScript)
+            setLoadedScriptName(nameOf(lastScript))
           }
         })
         .catch(() => {
@@ -125,14 +126,14 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
   const handleLoadScript = useCallback(async (name: string) => {
     setShowScriptMenu(false)
     try {
-      const raw = await apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(name)}`)
+      const raw = await apiGet<Record<string, unknown>>(scriptUrl('load', name))
       const data = (raw.script || raw) as ScriptLoadData
       if (dirty && !window.confirm('Loading another script will discard your unsaved changes. Continue?')) return
       setCode(data.code || '')
       setSavedCode(data.code || '')
       setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
       setSelectedVersion(data.pythonVersion || '')
-      setLoadedScriptName(name)
+      setLoadedScriptName(nameOf(name))
       localStorage.setItem(LAST_SCRIPT_KEY, name)
       setOutput('')
       setError('')
@@ -235,7 +236,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
         setLoadedMeta({ folderPath, description: saveAsDescription })
         setSavedCode(code)
         setError('')
-        localStorage.setItem(LAST_SCRIPT_KEY, name)
+        localStorage.setItem(LAST_SCRIPT_KEY, pathOf({ name, folderPath }))
         setOutput(prev => (prev ? prev + '\n' : '') + `[Saved as "${name}"${folderPath ? ` in ${folderPath}` : ''}]`)
       } else {
         setError(`Save failed: ${data.error ?? data.message ?? 'Unknown error'}`)
@@ -389,7 +390,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
                         <button
                           key={s.name}
                           className="ide-script-menu-item ide-script-menu-item--indented"
-                          onClick={() => handleLoadScript(s.name)}
+                          onClick={() => handleLoadScript(pathOf(s))}
                           title={s.description || s.name}
                         >
                           {s.name}
@@ -401,7 +402,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
                     <button
                       key={s.name}
                       className="ide-script-menu-item"
-                      onClick={() => handleLoadScript(s.name)}
+                      onClick={() => handleLoadScript(pathOf(s))}
                       title={s.description || s.name}
                     >
                       {s.name}

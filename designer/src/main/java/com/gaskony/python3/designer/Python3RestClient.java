@@ -604,6 +604,13 @@ public class Python3RestClient {
     /** As above; {@code pythonVersion} null or blank keeps the Python already saved with the script. */
     public void saveScript(String name, String code, String description,
                           String author, String folderPath, String version, String pythonVersion) throws IOException {
+        saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    /** {@code previousPath} ("Folder/Name") names the script being renamed or moved; nothing else is ever removed. */
+    public void saveScript(String name, String code, String description,
+                          String author, String folderPath, String version, String pythonVersion,
+                          String previousPath) throws IOException {
         logger.debug("Saving script: {} in folder: {}", name, folderPath);
 
         // The proto RPC serializer rejects null arguments; normalise optional fields to "".
@@ -612,7 +619,8 @@ public class Python3RestClient {
         final String folder = folderPath != null ? folderPath : "";
         final String ver = version != null ? version : "";
         final String pyVer = pythonVersion != null ? pythonVersion : "";
-        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver, pyVer));
+        final String prev = previousPath != null ? previousPath : "";
+        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver, pyVer, prev));
         JsonObject json = JsonParser.parseString(response).getAsJsonObject();
 
         if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
@@ -630,15 +638,20 @@ public class Python3RestClient {
      * @param description optional description
      * @throws IOException if the HTTP request fails
      */
-    public void saveScript(String name, String code, String description) throws IOException {
+    public void saveScript(String nameOrPath, String code, String description) throws IOException {
+        // The Console and the Project Browser pass "Folder/Name"; the script is saved back to that folder.
+        String path = nameOrPath.replaceAll("^/+|/+$", "");
+        int slash = path.lastIndexOf('/');
+        String name = path.substring(slash + 1);
         SavedScript existing;
         try {
-            existing = loadScript(name);
+            existing = loadScript(path);
         } catch (IOException e) {
             existing = null;   // a new script
         }
         String[] f = saveFields(existing, description);
-        saveScript(name, code, f[0], f[1], f[2], f[3], f[4]);
+        String folder = existing == null && slash >= 0 ? path.substring(0, slash) : f[2];
+        saveScript(name, code, f[0], f[1], folder, f[3], f[4]);
     }
 
     /**

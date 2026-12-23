@@ -22,6 +22,8 @@ switching views does not lose it.
 
 The Python selector in the toolbar is saved with the script: it runs on that Python when called without a version.
 
+A script is identified by its **folder and name**: `Reports/Daily` and `Weekly/Daily` are two scripts, and each folder can have its own `__init__`. Names are not case-sensitive within one folder, so saving `report` where `Report` exists is refused with a message (use the exact name to replace it). Moving or renaming a script moves only that script.
+
 ## 3. Call it from a project
 
 In any Jython script on the gateway (a Perspective event, a tag-change script, a timer, a message handler):

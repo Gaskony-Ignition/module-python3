@@ -128,17 +128,17 @@ class Python3RpcHandlerTest {
     @Test
     void saveScript_delegatesToRepositoryAndReturnsSuccess() throws Exception {
         JsonObject json = parse(handler.saveScript(
-            "hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12"));
+            "hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", ""));
 
         assertThat(json.get("success").getAsBoolean()).isTrue();
-        verify(repository).saveScript("hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12");
+        verify(repository).saveScript("hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", "");
     }
 
     @Test
     void saveScript_nullRepository_returnsError() throws Exception {
         when(hook.getScriptRepository()).thenReturn(null);
 
-        JsonObject json = parse(handler.saveScript("n", "c", "d", "a", "f", "v", ""));
+        JsonObject json = parse(handler.saveScript("n", "c", "d", "a", "f", "v", "", ""));
 
         assertThat(json.get("success").getAsBoolean()).isFalse();
     }

@@ -162,7 +162,7 @@ class ScriptAndPackageHandlersTest {
         when(savedScript.getVersion()).thenReturn("1.0");
 
         when(scriptRepository.saveScript(
-            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any()
+            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any(), any()
         )).thenReturn(savedScript);
 
         JsonObject result = handlers.handleSaveScript(req, res);
@@ -172,7 +172,7 @@ class ScriptAndPackageHandlersTest {
         assertThat(result.getAsJsonObject("script").get("name").getAsString()).isEqualTo("myscript");
 
         verify(scriptRepository).saveScript(
-            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any()
+            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any(), any()
         );
     }
 

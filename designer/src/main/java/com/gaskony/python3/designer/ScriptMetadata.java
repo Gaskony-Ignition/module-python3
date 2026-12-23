@@ -56,6 +56,12 @@ public record ScriptMetadata(
     public String getLastModified() {
         return lastModified;
     }
+    /** "Folder/Name", or just the name at the top level: a script's identity is its folder and its name. */
+    public String getPath() {
+        String f = getFolderPath();
+        return f == null || f.isEmpty() ? getName() : f + "/" + getName();
+    }
+
     public String getFolderPath() {
         return folderPath;
     }

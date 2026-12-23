@@ -9,6 +9,8 @@ From a script or another tool, sign in to the gateway the way a browser does, th
 `{"client_id": "my-tool"}`; the answer has `token` (send as `X-CSRF-Token` on every `POST`) and `api_token` (send as
 `Authorization: Bearer <api_token>`). Both are valid for 8 hours. The routes marked "author" need the Bearer token.
 
+A save, load or delete that would collide with or is ambiguous between scripts answers `409` with a plain message.
+
 Errors are normally `200` with `{"success": false, "error": "..."}`.
 
 ## Run code (author)
@@ -27,10 +29,10 @@ Errors are normally `200` with `{"success": false, "error": "..."}`.
 
 | Route | Notes |
 | --- | --- |
-| `POST /scripts/save` | `name`, `code`, `description`, `folderPath`, `pythonVersion`. Author role |
+| `POST /scripts/save` | `name`, `code`, `description`, `folderPath`, `pythonVersion`, and `previousPath` (`Folder/Name`) when the script is being moved or renamed. Author role. A save replaces only the script at that folder and name; a name that differs from an existing one only by case in the same folder is refused with `409` |
 | `GET /scripts/list`, `GET /scripts/available` | |
-| `GET /scripts/load/{name}` | |
-| `POST /scripts/delete/{name}` | Author role |
+| `GET /scripts/load/{name}?folder=` | `folder` is the script's folder (empty: the top level). Without it a bare name finds the top-level script, else the only one of that name; if several folders have one, `409` says to give the folder |
+| `POST /scripts/delete/{name}?folder=` | Author role; same rule |
 
 ## Packages and Pythons
 

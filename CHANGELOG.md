@@ -41,6 +41,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- **A script is identified by its folder and its name.** Earlier in this release a save into another folder deleted any other
+  script of the same name (case-insensitively), which would have removed another folder's `__init__`. A save now replaces only
+  the script at its own folder and name; a move or rename happens only when the caller names the script being moved
+  (`previousPath`, RPC and REST); a same-name save that differs only by case in one folder is refused (409); a bare name found in
+  several folders is ambiguous for load and delete (409) until the folder is given. The web page and the Designer pass the folder.
 - The RPC role check read the session's roles from the wrong type, so every Designer save, rename, move and delete and every
   Vision exec/eval/callModule would have been refused, Administrator included. It reads `ClientReqSession.User` now.
 - Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the

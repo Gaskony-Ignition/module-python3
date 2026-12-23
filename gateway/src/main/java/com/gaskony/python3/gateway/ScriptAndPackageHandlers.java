@@ -49,6 +49,15 @@ class ScriptAndPackageHandlers {
      * Request body: {"name": "...", "code": "...", "description": "...", "author": "...", "folderPath": "...", "version": "..."}
      * Response: {"success": true/false, "script": {...}}
      */
+    /** {@code ?folder=Reports/Daily} turns a bare name into Folder/Name, so two folders can hold scripts of one name. */
+    private static String withFolder(RequestContext req, String name) {
+        String f = req.getRequest().getParameter("folder");
+        if (f == null) {
+            return name;                       // no folder given: a bare name
+        }
+        return f.isBlank() ? "/" + name : f.replaceAll("^/+|/+$", "") + "/" + name;   // "" means the top level exactly
+    }
+
     JsonObject handleSaveScript(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("scripts/save", res, () -> {
             Python3RestEndpoints.requireRole(req, "save scripts", false);
@@ -80,7 +89,9 @@ class ScriptAndPackageHandlers {
                     ? requestBody.get("pythonVersion").getAsString() : null;
 
             Python3ScriptRepository.SavedScript script = ctx.scriptRepository.saveScript(
-                name, code, description, author, folderPath, version, pythonVersion
+                name, code, description, author, folderPath, version, pythonVersion,
+                requestBody.has("previousPath") && !requestBody.get("previousPath").isJsonNull()
+                    ? requestBody.get("previousPath").getAsString() : null
             );
 
             JsonObject response = new JsonObject();
@@ -123,7 +134,7 @@ class ScriptAndPackageHandlers {
                 return ApiResponse.error("Script name is required");
             }
 
-            Python3ScriptRepository.SavedScript script = ctx.scriptRepository.loadScript(name);
+            Python3ScriptRepository.SavedScript script = ctx.scriptRepository.loadScript(withFolder(req, name));
 
             if (script == null) {
                 return ApiResponse.error("Script not found: " + name);
@@ -213,7 +224,7 @@ class ScriptAndPackageHandlers {
 
             Python3RestEndpoints.auditLog("SCRIPT_DELETE", "name=" + name);
 
-            boolean deleted = ctx.scriptRepository.deleteScript(name);
+            boolean deleted = ctx.scriptRepository.deleteScript(withFolder(req, name));
 
             JsonObject response = new JsonObject();
             response.addProperty("success", deleted);

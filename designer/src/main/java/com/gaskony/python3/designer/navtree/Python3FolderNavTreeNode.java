@@ -104,13 +104,13 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
                     String fp = script.getFolderPath();
                     if (fp != null && (fp.equals(oldPath) || fp.startsWith(oldPath + "/"))) {
                         String updatedPath = newPath + fp.substring(oldPath.length());
-                        SavedScript full = restClient.loadScript(script.getName());
+                        SavedScript full = restClient.loadScript(script.getPath());
                         restClient.saveScript(script.getName(), full.getCode(),
                             full.getDescription(),
                             full.getAuthor() != null ? full.getAuthor() : "Unknown",
                             updatedPath,
                             full.getVersion() != null ? full.getVersion() : "1.0",
-                            full.pythonVersion());
+                            full.pythonVersion(), script.getPath());
                     }
                 }
                 return null;
@@ -152,7 +152,7 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
                 for (ScriptMetadata script : allScripts) {
                     String fp = script.getFolderPath();
                     if (fp != null && (fp.equals(fullPath) || fp.startsWith(fullPath + "/"))) {
-                        restClient.deleteScript(script.getName());
+                        restClient.deleteScript(script.getPath());
                     }
                 }
                 return null;

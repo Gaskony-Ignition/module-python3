@@ -257,3 +257,43 @@ test('one execution that exceeds the CPU limit is stopped within seconds, says w
   const ok = await env.waitFor(async () => { const x = await call('POST', '/exec', { code: 'result = 1' }); return x.json.success ? x : null; }, 'pool serving again', 60);
   assert.match(ok.json.result, /^1/);
 });
+
+// A script is identified by its folder and its name. These run on a real gateway through the REST routes the page uses.
+test('scripts: __init__ in two folders, the same name in two folders, case-only clashes, moves, renames and deletes', async () => {
+  const save = (b) => call('POST', '/scripts/save', { description: '', ...b });
+  const code = async (folder, name) => { const r = await call('GET', `/scripts/load/${name}?folder=${encodeURIComponent(folder)}`); return r.json.script && r.json.script.code; };
+  const onDisk = (rel) => env.readFile(`/usr/local/bin/ignition/data/python3-integration/scripts/${rel}`);
+  // two folders, each with its own __init__ (the Designer's New Folder makes one in each)
+  assert.equal((await save({ name: '__init__', code: 'result = "A"', folderPath: 'IdA' })).json.success, true);
+  assert.equal((await save({ name: '__init__', code: 'result = "B"', folderPath: 'IdB' })).json.success, true);
+  assert.match(onDisk('IdA/__init__.py'), /"A"/); assert.match(onDisk('IdB/__init__.py'), /"B"/);
+  // the same name in two folders, one of them with different case
+  assert.equal((await save({ name: 'Report', code: 'result = 1', folderPath: 'IdDaily' })).json.success, true);
+  assert.equal((await save({ name: 'report', code: 'result = 2', folderPath: 'IdWeekly' })).json.success, true);
+  assert.equal(await code('IdDaily', 'Report'), 'result = 1'); assert.equal(await code('IdWeekly', 'report'), 'result = 2');
+  assert.ok(onDisk('IdDaily/Report.py') && onDisk('IdWeekly/report.py'), 'both files still exist');
+  // a name differing only by case in the SAME folder is refused with 409 and a plain message; the original is untouched
+  let r = await save({ name: 'REPORT', code: 'result = 99', folderPath: 'IdDaily' });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /'Report' already exists in folder 'IdDaily'.*not case-sensitive/s);
+  assert.equal(await code('IdDaily', 'Report'), 'result = 1');
+  // a bare name found in two folders is ambiguous for load and delete (409) until the folder is given
+  r = await call('GET', '/scripts/load/Report'); assert.equal(r.status, 409, r.text); assert.match(r.json.error, /Folder\/Name/);
+  r = await call('POST', '/scripts/delete/Report', {}); assert.equal(r.status, 409, r.text);
+  assert.ok(onDisk('IdDaily/Report.py'), 'a refused delete removed nothing');
+  // a move happens only when the caller names the script being moved
+  r = await save({ name: 'Report', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdDaily/Report' });
+  assert.equal(r.json.success, true, r.text);
+  assert.equal(onDisk('IdDaily/Report.py'), null, 'moved away'); assert.ok(onDisk('IdMoved/Report.py'));
+  assert.ok(onDisk('IdWeekly/report.py'), 'the same name in another folder was not touched');
+  assert.ok(onDisk('IdA/__init__.py') && onDisk('IdB/__init__.py'), 'neither __init__ was touched');
+  // a move onto an existing script is refused and loses nothing
+  r = await save({ name: 'report', code: 'x', folderPath: 'IdWeekly', previousPath: 'IdMoved/Report' });
+  assert.equal(r.status, 409, r.text); assert.ok(onDisk('IdMoved/Report.py') && onDisk('IdWeekly/report.py'));
+  // rename names its source; the same name elsewhere stays
+  r = await save({ name: 'Renamed', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdMoved/Report' });
+  assert.equal(r.json.success, true, r.text); assert.equal(onDisk('IdMoved/Report.py'), null); assert.ok(onDisk('IdMoved/Renamed.py') && onDisk('IdWeekly/report.py'));
+  // delete with a folder removes exactly that script
+  r = await call('POST', '/scripts/delete/__init__?folder=IdA', {}); assert.equal(r.json.success, true, r.text);
+  assert.equal(onDisk('IdA/__init__.py'), null); assert.ok(onDisk('IdB/__init__.py'));
+  for (const [f, n] of [['IdB', '__init__'], ['IdWeekly', 'report'], ['IdMoved', 'Renamed']]) await call('POST', `/scripts/delete/${n}?folder=${f}`, {});
+});

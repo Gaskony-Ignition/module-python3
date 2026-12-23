@@ -315,6 +315,9 @@ public final class Python3RestEndpoints {
             JsonObject result = logic.execute();
             logger.debug("REST API: /{} completed", endpoint);
             return result;
+        } catch (ScriptConflictException e) {
+            res.setStatus(409);
+            return ApiResponse.error(e.getMessage());
         } catch (SecurityException e) {
             // A refused caller is a 403 the UI can show as written, not a 200 with a hidden flag.
             logger.warn("REST API: /{} refused: {}", endpoint, e.getMessage());

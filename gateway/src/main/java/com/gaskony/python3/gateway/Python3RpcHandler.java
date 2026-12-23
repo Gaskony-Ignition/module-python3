@@ -113,7 +113,8 @@ public class Python3RpcHandler implements Python3Rpc {
 
     @Override
     public String saveScript(String name, String code, String description,
-                             String author, String folderPath, String version, String pythonVersion) throws Exception {
+                             String author, String folderPath, String version, String pythonVersion,
+                             String previousPath) throws Exception {
         requireDesignerSession();
         requireAuthorRole("save scripts");
         // the same limits REST applies
@@ -127,7 +128,9 @@ public class Python3RpcHandler implements Python3Rpc {
 
         // null means "keep what is saved"; any other value, an empty one included, is what the caller means (a move to
         // the top level is folder "", clearing a description is ""). The Designer client sends the loaded script's own values.
-        Python3ScriptRepository.SavedScript existing = repo.loadScript(name);
+        // With no folder given (null) the script is found by name, and a folder it already has is kept.
+        Python3ScriptRepository.SavedScript existing = folderPath == null ? repo.loadScript(name)
+            : repo.loadScriptByPath(folderPath.isEmpty() ? name : folderPath + "/" + name);
         String folder = folderPath;
         String desc = description;
         String ver = version;
@@ -142,8 +145,9 @@ public class Python3RpcHandler implements Python3Rpc {
                 ver = existing.getVersion();
             }
         }
-        repo.saveScript(name, code, desc, author, folder, ver, pythonVersion);
-        String written = repo.loadScript(name) != null ? repo.loadScript(name).getFolderPath() : folder;
+        Python3ScriptRepository.SavedScript saved =
+            repo.saveScript(name, code, desc, author, folder, ver, pythonVersion, previousPath);
+        String written = saved != null ? saved.getFolderPath() : folder;
         Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + written);
 
         JsonObject response = new JsonObject();
