@@ -86,4 +86,35 @@ class ConsoleScriptPathTest {
         client(rpc).saveScript("Weekly/fresh", "code", "a description");
         verify(rpc).saveScript(eq("fresh"), eq("code"), eq("a description"), eq("Unknown"), eq("Weekly"), eq("1.0"), eq(""), eq(""));
     }
+
+    @Test
+    void aConsoleSaveOfAScriptThatWasRenamedOrDeletedWritesNothing() throws Exception {
+        Python3Rpc rpc = mock(Python3Rpc.class);
+        when(rpc.loadScript("Weekly/report")).thenReturn("{\"success\":false,\"message\":\"Script not found\"}");
+        assertThatThrownBy(() -> client(rpc).saveExisting("Weekly/report", "edited"))
+            .isInstanceOf(IOException.class).hasMessageContaining("no longer there").hasMessageContaining("Save As");
+        verify(rpc, never()).saveScript(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aConsoleSaveOfAScriptThatIsThereKeepsItsFields() throws Exception {
+        Python3Rpc rpc = mock(Python3Rpc.class);
+        when(rpc.loadScript("Weekly/report")).thenReturn(found("report", "Weekly"));
+        when(rpc.saveScript(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn("{\"success\":true}");
+        client(rpc).saveExisting("Weekly/report", "edited");
+        verify(rpc).saveScript("report", "edited", "d", "Dana", "Weekly", "2.0", "3.12", "");
+    }
+
+    @Test
+    void createGoesThroughTheCreateOnlyCallAndAnExistingScriptRefusesIt() throws Exception {
+        Python3Rpc rpc = mock(Python3Rpc.class);
+        when(rpc.createScript("report", "c", "d", "Designer", "Weekly", "1.0", "")).thenReturn("{\"success\":true}");
+        client(rpc).createScript("Weekly/report", "c", "d");
+        verify(rpc, never()).saveScript(any(), any(), any(), any(), any(), any(), any(), any());
+        when(rpc.createScript(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenThrow(new RuntimeException("A script named 'report' already exists in folder 'Weekly'."));
+        assertThatThrownBy(() -> client(rpc).createScript("Weekly/report", "c", "d"))
+            .isInstanceOf(IOException.class).hasMessageContaining("already exists");
+    }
 }

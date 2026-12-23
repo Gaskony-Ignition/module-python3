@@ -112,6 +112,26 @@ public class Python3RpcHandler implements Python3Rpc {
     }
 
     @Override
+    public String createScript(String name, String code, String description,
+                               String author, String folderPath, String version, String pythonVersion) throws Exception {
+        requireDesignerSession();
+        requireAuthorRole("save scripts");
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
+        Python3ScriptRepository repo = hook.getScriptRepository();
+        if (repo == null) {
+            return ApiResponse.error("Script repository not initialized").toString();
+        }
+        Python3ScriptRepository.SavedScript saved = repo.createScript(name, code, description == null ? "" : description,
+            author, folderPath == null ? "" : folderPath, version, pythonVersion);
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + saved.getFolderPath() + " (create)");
+        JsonObject response = new JsonObject();
+        response.addProperty("success", true);
+        return response.toString();
+    }
+
+    @Override
     public String saveScript(String name, String code, String description,
                              String author, String folderPath, String version, String pythonVersion,
                              String previousPath) throws Exception {

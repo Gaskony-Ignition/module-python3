@@ -674,6 +674,45 @@ public class Python3RestClient {
     }
 
     /**
+     * Saves a script that was loaded earlier (the Console's Save). If it is no longer at that path (renamed, moved or
+     * deleted in the Project Browser or the web page since), nothing is written: saving would bring the old script back.
+     */
+    public void saveExisting(String path, String code) throws IOException {
+        String exact = exactPath(path);
+        SavedScript existing;
+        try {
+            existing = loadScript(exact);
+        } catch (ScriptNotFoundException e) {
+            throw new IOException("'" + exact.replaceAll("^/+", "") + "' is no longer there: it was renamed, moved or deleted. "
+                + "Nothing was saved; use Save As to keep this code.");
+        }
+        String[] f = saveFields(existing, null);
+        saveScript(existing.getName(), code, f[0], f[1], f[2], f[3], f[4]);
+    }
+
+    /**
+     * Creates a new script, or fails and changes nothing when one is already at that folder and name (any case). The
+     * check is made by the gateway under one lock, so two people creating the same script cannot both succeed.
+     */
+    public void createScript(String nameOrPath, String code, String description) throws IOException {
+        String path = nameOrPath.replaceAll("^/+|/+$", "").trim();
+        int slash = path.lastIndexOf('/');
+        createScript(path.substring(slash + 1), code, description, "Designer", slash > 0 ? path.substring(0, slash) : "", "1.0");
+    }
+
+    public void createScript(String name, String code, String description, String author, String folderPath, String version) throws IOException {
+        String desc = description != null ? description : "";
+        String folder = folderPath != null ? folderPath : "";
+        String response = callRpc(() -> rpc().createScript(name, code, desc, author != null ? author : "Designer", folder,
+            version != null ? version : "1.0", ""));
+        JsonObject json = JsonParser.parseString(response).getAsJsonObject();
+        if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
+            String msg = json.has(JsonFields.MESSAGE) ? json.get(JsonFields.MESSAGE).getAsString() : "Unknown error";
+            throw new IOException("Failed to create script '" + name + "': " + msg);
+        }
+    }
+
+    /**
      * What a save sends for each field: the loaded script's own author, folder, version and Python are kept (the
      * Console's save used to overwrite them with "Unknown" and "1.0"), and a null description keeps the saved one.
      * Returns {description, author, folder, version, pythonVersion}.

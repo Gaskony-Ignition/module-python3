@@ -227,7 +227,8 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
     try {
       const data = await apiPost<{ success?: boolean; error?: string; message?: string }>(
         '/api/v1/scripts/save',
-        { name, code, description: saveAsDescription, folderPath, pythonVersion: selectedVersion },
+        // createOnly: Save As makes a new script; one already at that folder and name is refused (409), never replaced
+        { name, code, description: saveAsDescription, folderPath, pythonVersion: selectedVersion, createOnly: true },
         10_000,
       )
       if (data.success !== false) {

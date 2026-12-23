@@ -101,9 +101,18 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     rootNavNode.refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to rename script", ex);
+                    // the gateway's reason is shown, as the Console does: a refused rename must not look like nothing happened
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to rename script: " + reason(ex), "Rename Script");
+                    rootNavNode.refreshFromGateway();
                 }
             }
         }.execute();
+    }
+
+    private static String reason(Exception ex) {
+        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+        return String.valueOf(cause.getMessage());
     }
 
     @Override
@@ -133,6 +142,8 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     rootNavNode.refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to delete script: {}", metadata.getName(), ex);
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to delete script: " + reason(ex), "Delete Script");
                 }
             }
         }.execute();

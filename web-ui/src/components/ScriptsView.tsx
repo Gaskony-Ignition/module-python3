@@ -69,6 +69,7 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
         code: `# ${trimmed}\n# Press Ctrl+Enter to run\n`,
         description: '',
         folderPath: selectedFolder || undefined,
+        createOnly: true,   // a script already at that name is refused (409), never wiped
       })
       if (res && res.success === false) throw new Error(res.error || res.message || 'the gateway refused the script')
       await fetchScripts()

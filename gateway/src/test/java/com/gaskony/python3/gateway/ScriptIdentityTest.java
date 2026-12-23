@@ -123,20 +123,91 @@ class ScriptIdentityTest {
     void twoFilesDifferingOnlyByCaseAreBothNamedInAWarningAndTheFirstIsKept() throws Exception {
         Files.createDirectories(dir.resolve("scripts/T"));
         Files.writeString(dir.resolve("scripts/T/Twin.py"), "result=1");
-        try {
-            Files.writeString(dir.resolve("scripts/T/twin.py"), "result=2");
-        } catch (Exception e) {
-            return;
-        }
+        Files.writeString(dir.resolve("scripts/T/twin.py"), "result=2");
         try (var files = Files.list(dir.resolve("scripts/T"))) {
-            if (files.count() != 2) {
-                return;   // a case-insensitive file system cannot hold both; nothing to test there
-            }
+            // a case-insensitive file system cannot hold both files: the test is then reported as skipped, not as passed
+            org.junit.jupiter.api.Assumptions.assumeTrue(files.count() == 2, "case-insensitive file system");
         }
         repo = new Python3ScriptRepository(dir);
         assertThat(repo.getNameCollisions()).hasSize(1);
         assertThat(repo.getNameCollisions().get(0)).contains("T/Twin.py").contains("T/twin.py");
         assertThat(repo.listScripts()).hasSize(1);
+    }
+
+    @Test
+    void createRefusesAnExistingScriptInAnyCaseAndLeavesItUntouched() throws Exception {
+        save("report", "A", "result='precious'");
+        assertThatThrownBy(() -> repo.createScript("report", "result='new'", "", "me", "A", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class).hasMessageContaining("already exists");
+        assertThatThrownBy(() -> repo.createScript("REPORT", "result='new'", "", "me", "a", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class);
+        assertThat(repo.loadScriptByPath("A/report").getCode()).isEqualTo("result='precious'");
+        repo.createScript("report", "result='other folder'", "", "me", "B", "1.0", "");   // a different folder is fine
+        assertThat(repo.listScripts()).hasSize(2);
+    }
+
+    @Test
+    void twoCallersCreatingTheSameScriptAtOnceGetOneWinnerAndOneRefusal() throws Exception {
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
+        java.util.concurrent.atomic.AtomicInteger won = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
+        var go = new java.util.concurrent.CountDownLatch(1);
+        for (int i = 0; i < 8; i++) {
+            final int n = i;
+            pool.submit(() -> {
+                try {
+                    go.await();
+                    repo.createScript("race", "result=" + n, "", "me", "R", "1.0", "");
+                    won.incrementAndGet();
+                } catch (ScriptConflictException e) {
+                    refused.incrementAndGet();
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+        go.countDown();
+        pool.shutdown();
+        assertThat(pool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        assertThat(won.get()).isEqualTo(1);
+        assertThat(refused.get()).isEqualTo(7);
+    }
+
+    @Test
+    void aFolderRenamedOnlyInCaseIsMovedNotDuplicated() throws Exception {
+        save("one", "Alpha", "result=1");
+        save("two", "Alpha/Sub", "result=2");
+        repo.saveScript("one", "result=1", "", "me", "alpha", "1.0", "", "Alpha/one");
+        repo.saveScript("two", "result=2", "", "me", "alpha/Sub", "1.0", "", "Alpha/Sub/two");
+        try (var top = Files.list(dir.resolve("scripts"))) {
+            assertThat(top.map(f -> f.getFileName().toString())).containsExactly("alpha");
+        }
+        assertThat(repo.listScripts()).hasSize(2);
+        assertThat(repo.loadScriptByPath("alpha/one").getFolderPath()).isEqualTo("alpha");
+        assertThat(repo.loadScriptByPath("alpha/Sub/two").getCode()).isEqualTo("result=2");
+    }
+
+    @Test
+    void aSaveNamingTheFolderInAnotherCaseUsesTheFolderThatIsThere() throws Exception {
+        save("one", "Alpha", "result=1");
+        save("two", "alpha", "result=2");
+        try (var top = Files.list(dir.resolve("scripts"))) {
+            assertThat(top.map(f -> f.getFileName().toString())).containsExactly("Alpha");
+        }
+        assertThat(repo.loadScriptByPath("Alpha/two")).isNotNull();
+    }
+
+    @Test
+    void aCaseOnlyRenameKeepsTheScriptsCodeAndDescriptionAndLeavesNoStrayFiles() throws Exception {
+        repo.saveScript("report", "result=7", "my description", "me", "A", "1.0", "3.12");
+        repo.saveScript("Report", "result=7", "my description", "me", "A", "1.0", "3.12", "A/report");
+        var s = repo.loadScriptByPath("A/Report");
+        assertThat(s.getCode()).isEqualTo("result=7");
+        assertThat(s.getDescription()).isEqualTo("my description");
+        assertThat(s.getPythonVersion()).isEqualTo("3.12");
+        try (var files = Files.list(dir.resolve("scripts/A"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsExactlyInAnyOrder("Report.py", "Report.meta.json");
+        }
     }
 
     /**
@@ -147,13 +218,18 @@ class ScriptIdentityTest {
     void aFolderCreatedDuringAnotherChangeIsStillWatched() throws Exception {
         Path scripts = dir.resolve("scripts");
         Files.createDirectories(scripts);
-        for (int round = 0; round < 5; round++) {
-            Path trigger = scripts.resolve("trigger" + round + ".py");
+        for (int round = 0; round < 3; round++) {
             Path folder = scripts.resolve("Late" + round);
-            Files.writeString(trigger, "result=1");        // starts the watcher's debounce
-            Thread.sleep(60);
-            Files.createDirectories(folder);                // arrives inside the window
-            Files.writeString(folder.resolve("inner.py"), "result=2");
+            // the hook runs on the watcher thread as it enters its debounce window: the folder arrives inside it, with no sleep
+            repo.setDebounceHookForTesting(() -> {
+                try {
+                    Files.createDirectories(folder);
+                    Files.writeString(folder.resolve("inner.py"), "result=2");
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            Files.writeString(scripts.resolve("trigger" + round + ".py"), "result=1");   // starts the debounce
             String path = "Late" + round + "/inner";
             waitFor(() -> repo.loadScriptByPath(path) != null, "the new folder's script is loaded");
             Files.delete(folder.resolve("inner.py"));

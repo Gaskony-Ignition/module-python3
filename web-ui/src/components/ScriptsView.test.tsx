@@ -56,7 +56,7 @@ describe('ScriptsView', () => {
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Script created successfully', 'success'))
     const [call] = callsTo(fetchMock, '/api/v1/scripts/save')
     expect(call[1]?.method).toBe('POST')
-    expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'PumpReport', code: '# PumpReport\n# Press Ctrl+Enter to run\n', description: '' })
+    expect(JSON.parse(String(call[1]?.body))).toEqual({ name: 'PumpReport', code: '# PumpReport\n# Press Ctrl+Enter to run\n', description: '', createOnly: true })
   })
 
   it('New Script says it failed, never "created", when the gateway refuses the script', async () => {
@@ -70,6 +70,20 @@ describe('ScriptsView', () => {
     await screen.findByText('TankLevels')
     fireEvent.click(screen.getByTitle('New Script'))
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Code cannot be empty'), 'error'))
+    expect(showToast).not.toHaveBeenCalledWith('Script created successfully', 'success')
+  })
+
+  it('New Script on a name that is already there says so and does not report "created"', async () => {
+    vi.spyOn(window, 'prompt').mockReturnValue('TankLevels')
+    mockGateway({
+      ...defaultRoutes(),
+      '/api/v1/scripts/save': () => jsonResponse({ success: false, error: "A script named 'TankLevels' already exists" }, 409),
+    })
+    const showToast = vi.fn()
+    render(<ScriptsView gatewayUrl={GATEWAY_URL} showToast={showToast} />)
+    await screen.findByText('TankLevels')
+    fireEvent.click(screen.getByTitle('New Script'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('already exists'), 'error'))
     expect(showToast).not.toHaveBeenCalledWith('Script created successfully', 'success')
   })
 

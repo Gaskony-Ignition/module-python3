@@ -50,6 +50,15 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   a refused load of an ambiguous `__init__` was read as "new script" and written to the top level). It now keeps the loaded
   script's exact path (`Folder/Name`, or `/Name` at the top level, which never matches a folder's script), a refused load or
   save is shown as an error, only "not found" means a new script, and the Load list shows `Folder/Name`.
+- **New Script, Save As and New Folder never replace an existing script.** Web page New Script (and the Designer's, which always did)
+  wiped a script of the same name and said "created". Creating is now a create-only save (`createOnly` on `/scripts/save`,
+  `createScript` over RPC): the gateway answers 409 and changes nothing when the folder and name (any case) are taken, in one
+  locked step so two users cannot race it. The web page and the Designer (New Script, New Folder, Console Save As, web
+  Save As) show the refusal. Project Browser rename and delete failures now show the gateway's message too, and the Console's
+  Save refuses (with a message) when its script was renamed, moved or deleted meanwhile, instead of writing the old one back.
+- A folder renamed only in case (`Alpha` to `alpha`) was duplicated on Linux; its scripts are moved and the old folder removed.
+  A case-only script rename moves the files (it used to delete before writing). A plain save naming a folder in another case
+  uses the folder that is there.
 - Web page **New Script** created nothing but said "Script created successfully" (the gateway refuses empty code and answered
   `200`). A new script now starts with a comment line, the page checks the answer, and a request the gateway refuses as
   invalid is `400`, not `200`.

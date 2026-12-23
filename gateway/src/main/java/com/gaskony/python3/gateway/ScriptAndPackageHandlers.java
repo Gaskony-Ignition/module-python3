@@ -88,11 +88,14 @@ class ScriptAndPackageHandlers {
             String pythonVersion = requestBody.has("pythonVersion") && !requestBody.get("pythonVersion").isJsonNull()
                     ? requestBody.get("pythonVersion").getAsString() : null;
 
-            Python3ScriptRepository.SavedScript script = ctx.scriptRepository.saveScript(
-                name, code, description, author, folderPath, version, pythonVersion,
-                requestBody.has("previousPath") && !requestBody.get("previousPath").isJsonNull()
-                    ? requestBody.get("previousPath").getAsString() : null
-            );
+            // createOnly: a new script must not replace one that is there (409); two callers cannot both create it
+            boolean createOnly = requestBody.has("createOnly") && requestBody.get("createOnly").getAsBoolean();
+            Python3ScriptRepository.SavedScript script = createOnly
+                ? ctx.scriptRepository.createScript(name, code, description, author, folderPath, version, pythonVersion)
+                : ctx.scriptRepository.saveScript(
+                    name, code, description, author, folderPath, version, pythonVersion,
+                    requestBody.has("previousPath") && !requestBody.get("previousPath").isJsonNull()
+                        ? requestBody.get("previousPath").getAsString() : null);
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);

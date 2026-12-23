@@ -134,7 +134,7 @@ client RPC paths, which need a Designer or Vision session.
 | IDE: edit code | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | IDE: Run (button and Ctrl+Enter) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | IDE: Save | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
-| IDE: Save As (dialog with name, folder, description) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
+| IDE: Save As (dialog with name, folder, description; a name already there is refused) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | IDE: Ctrl+S | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | IDE: Clear (asks first) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | IDE: open saved script menu / load script | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
@@ -161,7 +161,7 @@ client RPC paths, which need a Designer or Vision session.
 | Scripts: Refresh | Web page | uncovered |  |
 | Scripts: Import .py (modal) | Web page | uncovered |  |
 | Scripts: New Folder | Web page | uncovered |  |
-| Scripts: New Script | Web page | uncovered |  |
+| Scripts: New Script (a new name creates the file; an existing name is refused and the script is untouched) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | Scripts tree: select script | Web page | uncovered |  |
 | Scripts tree: filter | Web page | uncovered |  |
 | Scripts tree: refresh | Web page | uncovered |  |
@@ -248,7 +248,14 @@ the Vision module for the client scope (`moduleDependencies` in `build.gradle.kt
    `Report` already exists there: the Console shows a dialog with the refusal (not "Saved").
    Folder rename: with `Alpha/__init__` and `Beta/__init__` present, rename folder `Alpha` to `Beta`: a dialog names
    `Beta/__init__` and nothing moved (both folders still hold their scripts). Rename `report` to `Report` in the Project
-   Browser: one script remains, shown as `Report`.
+   Browser: one script remains, shown as `Report`. Rename folder `Alpha` to `alpha` (case only): on the gateway
+   (`ls data/python3-integration/scripts`) there is one folder, `alpha`, holding every script that was in `Alpha`.
+   **Refusals are shown.** In the Project Browser: New Script with a name that exists in that folder, New Folder with a folder
+   that exists, rename a script to a name already used in its folder, delete a script with the gateway stopped or your role
+   removed: each shows a dialog with the gateway's reason; the existing script is unchanged. Console Save As onto an existing
+   name shows a dialog and changes nothing. Open `Weekly/report` in the Console, rename it in the Project Browser, then press
+   **Save** in the Console: a dialog says it is no longer there and nothing is written (the old script does not come back);
+   delete it and Save: the same.
 5. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
 
 **Designer RPC with a real signed-in session: awaiting the Designer run.** The RPC role gate reads the roles from the

@@ -328,7 +328,8 @@ public class Python3RootNavTreeNode extends AbstractNavTreeNode {
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                restClient.saveScript(name.trim(), defaultCode, description,
+                // create-only: a script already at that name is refused, never wiped
+                restClient.createScript(name.trim(), defaultCode, description,
                     "Designer", folderPath != null ? folderPath : "", "1.0");
                 return null;
             }
@@ -368,7 +369,7 @@ public class Python3RootNavTreeNode extends AbstractNavTreeNode {
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                restClient.saveScript("__init__",
+                restClient.createScript("__init__",
                     "# Package init for " + fullPath + "\n",
                     "Auto-created folder marker",
                     "Designer", fullPath, "1.0");
@@ -383,8 +384,11 @@ public class Python3RootNavTreeNode extends AbstractNavTreeNode {
                     refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to create folder", ex);
+                    String why = String.valueOf(ex.getMessage());
                     DarkDialog.showMessage(context.getFrame(),
-                        "Failed to create folder: " + ex.getMessage(), "Error");
+                        why.contains("already exists")
+                            ? "The folder '" + fullPath + "' already exists. Nothing was changed."
+                            : "Failed to create folder: " + why, "Error");
                 }
             }
         }.execute();

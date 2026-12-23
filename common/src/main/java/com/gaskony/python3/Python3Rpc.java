@@ -39,6 +39,10 @@ public interface Python3Rpc {
                       String author, String folderPath, String version, String pythonVersion,
                       String previousPath) throws Exception;
 
+    /** Creates a script only if none is at that folder and name (any case); otherwise it fails and nothing changes. Same arguments as {@link #saveScript} without {@code previousPath}. */
+    String createScript(String name, String code, String description,
+                        String author, String folderPath, String version, String pythonVersion) throws Exception;
+
     /** @return JSON {@code {"success":...,"message":"..."}} — see REST POST /scripts/delete/:name. */
     String deleteScript(String name) throws Exception;
 

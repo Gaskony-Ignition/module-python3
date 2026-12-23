@@ -143,6 +143,21 @@ class RpcRoleGateTest {
     }
 
     @Test
+    void anRpcCreateRefusesAnExistingScriptAndNeedsAnAuthorRole() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        repo.saveScript("mine", "result='precious'", "", "me", "F", "1.0", "");
+        Python3RpcHandler h = handler(true, Set.of("Designer"), hook);
+        assertThatThrownBy(() -> h.createScript("mine", "result='new'", "", "me", "F", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class);
+        assertThat(repo.loadScriptByPath("F/mine").getCode()).isEqualTo("result='precious'");
+        assertThat(h.createScript("fresh", "result=1", "", "me", "F", "1.0", "")).contains("true");
+        assertThatThrownBy(() -> handler(true, Set.of("Nobody"), hook).createScript("x", "result=1", "", "me", "", "1.0", ""))
+            .isInstanceOf(SecurityException.class);
+    }
+
+    @Test
     void anRpcSaveAppliesTheSameLimitsAsRest() throws Exception {
         GatewayHook hook = mock(GatewayHook.class);
         Python3ScriptRepository repo = new Python3ScriptRepository(dir);

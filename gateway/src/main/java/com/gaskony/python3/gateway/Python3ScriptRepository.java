@@ -65,6 +65,12 @@ public class Python3ScriptRepository {
     /** Replaced atomically on each reload; reads always see a consistent snapshot. */
     private volatile Map<String, SavedScript> scriptIndex = new HashMap<>();
     private volatile List<String> nameCollisions = List.of();
+    /** Test seam: runs once, on the watcher thread, as it enters its debounce window (so a test can act inside it without a sleep). */
+    private volatile Runnable debounceHook;
+
+    void setDebounceHookForTesting(Runnable hook) {
+        this.debounceHook = hook;
+    }
 
     private WatchService watchService;
     private Thread watcherThread;
@@ -144,11 +150,17 @@ public class Python3ScriptRepository {
         boolean samePlace = source != null && source == atDest;
         // A caller that names the script it is renaming may change its case: report -> Report. Anyone else naming a
         // script that differs from an existing one only by case is refused.
-        boolean caseRename = samePlace && !atDest.getName().equals(cleanName);
+        // the same script with the case of its name, or of its folder, changed (report -> Report, Alpha -> alpha)
+        boolean caseRename = samePlace && (!atDest.getName().equals(cleanName) || !atDest.getFolderPath().equals(cleanFolder));
         if (atDest != null && !atDest.getName().equals(cleanName) && !caseRename) {
             throw new ScriptConflictException("A script named '" + atDest.getName() + "' already exists in " + where
                 + ". Script names are not case-sensitive within a folder: use that exact name to replace it, or choose another name"
                 + " (to change the case of this script's own name, rename it from its previous name).");
+        }
+        if (!caseRename) {
+            // A folder is one folder whatever its case: use the spelling already on disk, so "alpha" does not become a second
+            // folder next to "Alpha" on a case-sensitive file system. Only a rename that names its source may change the case.
+            cleanFolder = canonicalFolder(cleanFolder);
         }
         if (samePlace) {
             source = null;   // same place: an ordinary save (or a case-only rename, handled below)
@@ -173,10 +185,12 @@ public class Python3ScriptRepository {
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
         if (caseRename) {
-            // Remove the old-case files before writing: on a case-insensitive file system the new name would otherwise
-            // reuse the old file and keep its old case, and deleting the old name afterwards would delete the new file.
-            Files.deleteIfExists(dir.resolve(fileBase(atDest.getName()) + PY_EXT));
-            Files.deleteIfExists(dir.resolve(fileBase(atDest.getName()) + META_EXT));
+            // Move the files to the new case (never delete then write: a failed write would lose the script). In another-case
+            // folder the old folder is then removed if it is left empty, so the folder is not duplicated on Linux.
+            Path oldDir = resolveFolder(normalizeFolder(atDest.getFolderPath()));
+            moveCaseOnly(oldDir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
+            moveCaseOnly(oldDir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
+            removeEmptyFolders(oldDir, dir);
         }
         Files.writeString(pyFile, code == null ? "" : code,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -203,6 +217,76 @@ public class Python3ScriptRepository {
         logger.info("Script saved: {} in folder: '{}' -> {}{}", cleanName, cleanFolder, pyFile.getFileName(),
                 source != null ? " (moved from " + previousPath + ")" : "");
         return scriptIndex.get(key(cleanFolder, cleanName));
+    }
+
+    /**
+     * Creates a script only if nothing is at that folder and name (any case): the check and the write happen under one
+     * lock, so two callers cannot both create it and the second one never replaces the first one's script.
+     *
+     * @throws ScriptConflictException when a script is already there
+     */
+    public synchronized SavedScript createScript(String name, String code, String description, String author,
+                                                 String folderPath, String version, String pythonVersion) throws IOException {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Script name cannot be empty");
+        }
+        SavedScript there = scriptIndex.get(key(normalizeFolder(folderPath), name.trim()));
+        if (there != null) {
+            String where = there.getFolderPath().isEmpty() ? "the top level" : "folder '" + there.getFolderPath() + "'";
+            throw new ScriptConflictException("A script named '" + there.getName() + "' already exists in " + where
+                + ". Nothing was changed: open it to edit it, or choose another name.");
+        }
+        return saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    private String canonicalFolder(String folder) {
+        if (folder.isEmpty()) {
+            return folder;
+        }
+        // match each leading segment path: the longest existing spelling of this folder or of its parents
+        String[] parts = folder.split("/");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String prefix = String.join("/", java.util.Arrays.copyOfRange(parts, 0, i + 1));
+            String spelling = null;
+            for (SavedScript sc : scriptIndex.values()) {
+                String f = sc.getFolderPath();
+                if (f.equalsIgnoreCase(prefix) || (f.length() > prefix.length() && f.substring(0, prefix.length()).equalsIgnoreCase(prefix) && f.charAt(prefix.length()) == '/')) {
+                    spelling = f.substring(0, prefix.length());
+                    break;
+                }
+            }
+            out.append(i == 0 ? "" : "/").append(spelling != null ? spelling.substring(spelling.lastIndexOf('/') + 1) : parts[i]);
+        }
+        return out.toString();
+    }
+
+    /** Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name. */
+    private static void moveCaseOnly(Path from, Path to) throws IOException {
+        if (!Files.exists(from) || from.equals(to)) {
+            return;
+        }
+        if (Files.exists(to) && Files.isSameFile(from, to)) {
+            Path tmp = from.resolveSibling(from.getFileName() + ".renaming");
+            Files.move(from, tmp);
+            Files.move(tmp, to);
+        } else {
+            Files.move(from, to);
+        }
+    }
+
+    /** Removes {@code from} and its parents while they are empty, stopping at the scripts root and at the folder now in use. */
+    private void removeEmptyFolders(Path from, Path keep) throws IOException {
+        Path d = from;
+        while (d != null && !d.equals(scriptsDirectory) && Files.isDirectory(d) && !(Files.exists(keep) && Files.isSameFile(d, keep))) {
+            try (var s = Files.list(d)) {
+                if (s.findAny().isPresent()) {
+                    return;
+                }
+            }
+            Files.delete(d);
+            d = d.getParent();
+        }
     }
 
     public SavedScript saveScript(String name, String code, String description) throws IOException {
@@ -554,6 +638,11 @@ public class Python3ScriptRepository {
 
             if (relevant) {
                 // Debounce: editors often fire several events per save.
+                Runnable hook = debounceHook;
+                if (hook != null) {
+                    debounceHook = null;
+                    hook.run();
+                }
                 try {
                     TimeUnit.MILLISECONDS.sleep(250);
                 } catch (InterruptedException e) {

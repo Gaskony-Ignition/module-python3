@@ -269,7 +269,8 @@ test('one execution that exceeds the CPU limit is stopped within seconds, says w
 test('scripts: __init__ in two folders, the same name in two folders, case-only clashes, moves, renames and deletes', async () => {
   const save = (b) => call('POST', '/scripts/save', { description: '', ...b });
   const code = async (folder, name) => { const r = await call('GET', `/scripts/load/${name}?folder=${encodeURIComponent(folder)}`); return r.json.script && r.json.script.code; };
-  const onDisk = (rel) => env.readFile(`/usr/local/bin/ignition/data/python3-integration/scripts/${rel}`);
+  const SCRIPTS_DIR = '/usr/local/bin/ignition/data/python3-integration/scripts';
+  const onDisk = (rel) => env.readFile(`${SCRIPTS_DIR}/${rel}`);
   // two folders, each with its own __init__ (the Designer's New Folder makes one in each)
   assert.equal((await save({ name: '__init__', code: 'result = "A"', folderPath: 'IdA' })).json.success, true);
   assert.equal((await save({ name: '__init__', code: 'result = "B"', folderPath: 'IdB' })).json.success, true);
@@ -308,6 +309,25 @@ test('scripts: __init__ in two folders, the same name in two folders, case-only 
   assert.ok(r.json.scriptWarnings.some((w) => /IdTwin\/Twin\.py/.test(w) && /IdTwin\/twin\.py/.test(w)), r.text);
   env.exec('rm -rf /usr/local/bin/ignition/data/python3-integration/scripts/IdTwin');
   r = await env.waitFor(async () => { const d = await call('GET', '/diagnostics'); return (d.json.scriptWarnings || []).length === 0 ? d : null; }, 'the warning to clear');
+  // create-only: an existing script (any case) is refused with 409 and keeps its code; a free name is created
+  assert.equal((await save({ name: 'Keeper', code: 'result = "precious"', folderPath: 'IdCreate' })).json.success, true);
+  r = await save({ name: 'keeper', code: 'result = "wiped"', folderPath: 'idcreate', createOnly: true });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /already exists/);
+  r = await save({ name: 'Keeper', code: 'result = "wiped"', folderPath: 'IdCreate', createOnly: true });
+  assert.equal(r.status, 409, r.text);
+  assert.equal(await code('IdCreate', 'Keeper'), 'result = "precious"');
+  assert.equal((await save({ name: 'Second', code: 'result = 2', folderPath: 'IdCreate', createOnly: true })).json.success, true);
+  // a folder renamed only in case moves; it is not duplicated next to the old one (Linux file system is case-sensitive)
+  r = await save({ name: 'Keeper', code: 'result = "precious"', folderPath: 'idcreate', previousPath: 'IdCreate/Keeper' });
+  assert.equal(r.json.success, true, r.text);
+  r = await save({ name: 'Second', code: 'result = 2', folderPath: 'idcreate', previousPath: 'IdCreate/Second' });
+  assert.equal(r.json.success, true, r.text);
+  assert.deepEqual(env.exec(`ls ${SCRIPTS_DIR}`).out.split('\n').filter((f) => /^idcreate$/i.test(f)), ['idcreate']);
+  assert.equal(await code('idcreate', 'Keeper'), 'result = "precious"');
+  // a plain save that names the folder in another case goes to the folder that is there
+  assert.equal((await save({ name: 'Third', code: 'result = 3', folderPath: 'IDCREATE' })).json.success, true);
+  assert.deepEqual(env.exec(`ls ${SCRIPTS_DIR}`).out.split('\n').filter((f) => /^idcreate$/i.test(f)), ['idcreate']);
+  for (const n of ['Keeper', 'Second', 'Third']) await call('POST', `/scripts/delete/${n}?folder=idcreate`, {});
   // a move happens only when the caller names the script being moved
   r = await save({ name: 'Report', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdDaily/Report' });
   assert.equal(r.json.success, true, r.text);

@@ -678,7 +678,7 @@ public class Python3ScriptConsole extends JPanel {
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    restClient.saveScript(loadedScriptName, code, null);
+                    restClient.saveExisting(loadedScriptName, code);
                     return null;
                 }
 
@@ -732,7 +732,8 @@ public class Python3ScriptConsole extends JPanel {
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                restClient.saveScript(trimmedName, code, description);
+                // Save As makes a new script: one already at that name is refused, never replaced
+                restClient.createScript(trimmedName, code, description);
                 return null;
             }
 

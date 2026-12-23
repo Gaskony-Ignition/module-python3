@@ -135,7 +135,33 @@ test('Scripts view: New Script creates the script on the gateway, seeded with a 
   await env.waitFor(() => env.readFile(`${SCRIPTS}/ui_new_script.py`), 'the new script file');
   assert.match(env.readFile(`${SCRIPTS}/ui_new_script.py`), /^# ui_new_script\n/);
   await page.getByText('ui_new_script').first().waitFor({ timeout: 30000 });
+  // the same name again must be refused and must leave the existing script exactly as it was
+  env.exec(`printf "result = 'precious'\\n" > ${SCRIPTS}/ui_new_script.py`);
+  page.once('dialog', (d) => d.accept('ui_new_script'));
+  await page.getByRole('button', { name: 'New Script' }).click();
+  await page.getByText(/already exists/).first().waitFor({ timeout: 30000 });
+  assert.match(env.readFile(`${SCRIPTS}/ui_new_script.py`), /precious/, 'the existing script was not wiped');
+  assert.equal(await page.getByText('Script created successfully').count(), 0);
   env.exec(`rm -f ${SCRIPTS}/ui_new_script.py ${SCRIPTS}/ui_new_script.meta.json`);
+});
+
+test('IDE: Save As onto a name that is already there is refused and the existing script is untouched', async () => {
+  await openIde();
+  await setCode("result = 'original'");
+  await page.getByRole('button', { name: 'Save as new script' }).click();
+  await page.getByLabel('Script name').fill('as_existing');
+  await page.getByLabel('Folder', { exact: true }).fill('UiAsFolder');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText(/Editing:/).waitFor();
+  assert.match(env.readFile(`${SCRIPTS}/UiAsFolder/as_existing.py`), /original/);
+  await setCode("result = 'overwrite attempt'");
+  await page.getByRole('button', { name: 'Save as new script' }).click();
+  await page.getByLabel('Script name').fill('as_existing');
+  await page.getByLabel('Folder', { exact: true }).fill('UiAsFolder');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText(/already exists/).first().waitFor({ timeout: 30000 });
+  assert.match(env.readFile(`${SCRIPTS}/UiAsFolder/as_existing.py`), /original/, 'the existing script was not replaced');
+  env.exec(`rm -rf ${SCRIPTS}/UiAsFolder`);
 });
 
 test('Scripts view lists saved scripts and deletes one after confirmation', async () => {
