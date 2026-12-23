@@ -59,6 +59,17 @@ public interface Python3Rpc {
      */
     String eval(String expression, String variablesJson, String pythonVersion) throws Exception;
 
+    /**
+     * The {@code system.python3.*} scripting functions for the Designer Script Console and Vision
+     * clients. Any authenticated client session may call it, as any project script may; the
+     * gateway's {@code ignition.python3.scriptingFunctions.allowed} opt-out applies.
+     *
+     * @param function one of {@code exec}, {@code eval}, {@code callModule}, {@code callScript}
+     * @param argsJson JSON array of the positional arguments, as the Jython caller passed them
+     * @return JSON {@code {"success":true,"result":<typed JSON>}} or {@code {"success":false,"error":"..."}}
+     */
+    String scriptingCall(String function, String argsJson) throws Exception;
+
     /** @return JSON with {@code version}/{@code pythonVersion} fields — see REST GET /version. */
     String getVersion() throws Exception;
 

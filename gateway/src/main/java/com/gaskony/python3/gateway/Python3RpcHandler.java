@@ -3,6 +3,9 @@ package com.gaskony.python3.gateway;
 import com.gaskony.python3.JsonFields;
 import com.gaskony.python3.Python3Rpc;
 import com.inductiveautomation.ignition.common.gson.JsonArray;
+import com.inductiveautomation.ignition.common.gson.JsonElement;
+import com.inductiveautomation.ignition.common.gson.JsonNull;
+import com.inductiveautomation.ignition.common.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.gson.JsonObject;
 import com.inductiveautomation.ignition.common.gson.JsonParser;
 import com.inductiveautomation.ignition.gateway.clientcomm.ClientReqSession;
@@ -194,6 +197,126 @@ public class Python3RpcHandler implements Python3Rpc {
             response.addProperty("error", e.getMessage());
         }
         return response.toString();
+    }
+
+    /**
+     * {@code system.python3.*} for the Designer Script Console and Vision clients. Unlike the
+     * authoring calls above this accepts any valid client session, because a Vision window script
+     * may call these functions exactly as a gateway script may; the public functions it reaches
+     * apply the {@code scriptingFunctions.allowed} opt-out and write the audit event.
+     */
+    @Override
+    public String scriptingCall(String function, String argsJson) throws Exception {
+        ClientReqSession session = RpcDelegate.session();
+        if (session == null || !session.isValid()) {
+            throw new SecurityException("Authenticated Gateway session required");
+        }
+        JsonObject response = new JsonObject();
+        try {
+            JsonArray a = argsJson == null || argsJson.isBlank() ? new JsonArray() : JsonParser.parseString(argsJson).getAsJsonArray();
+            Python3ScriptModule sm = hook.getScriptModule();
+            Object result;
+            switch (function) {
+                case "exec":
+                    result = sm.exec(str(a, 0), map(a, 1));
+                    break;
+                case "eval":
+                    result = sm.eval(str(a, 0), map(a, 1));
+                    break;
+                case "callModule":
+                    result = sm.callModule(str(a, 0), str(a, 1), list(a, 2), map(a, 3));
+                    break;
+                case "callScript":
+                    result = sm.callScript(str(a, 0), list(a, 1), map(a, 2));
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown scripting function: " + function);
+            }
+            response.addProperty("success", true);
+            response.add("result", toJson(result));
+        } catch (Exception e) {
+            response.addProperty("success", false);
+            response.addProperty("error", e.getMessage());
+        }
+        return response.toString();
+    }
+
+    private static String str(JsonArray a, int i) {
+        return i < a.size() && !a.get(i).isJsonNull() ? a.get(i).getAsString() : null;
+    }
+
+    private static Map<String, Object> map(JsonArray a, int i) {
+        if (i >= a.size() || a.get(i).isJsonNull()) {
+            return null;
+        }
+        Object o = fromJson(a.get(i));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> m = (Map<String, Object>) o;
+        return m;
+    }
+
+    private static List<Object> list(JsonArray a, int i) {
+        if (i >= a.size() || a.get(i).isJsonNull()) {
+            return null;
+        }
+        Object o = fromJson(a.get(i));
+        @SuppressWarnings("unchecked")
+        List<Object> l = (List<Object>) o;
+        return l;
+    }
+
+    static Object fromJson(JsonElement e) {
+        if (e == null || e.isJsonNull()) {
+            return null;
+        }
+        if (e.isJsonPrimitive()) {
+            if (e.getAsJsonPrimitive().isBoolean()) {
+                return e.getAsBoolean();
+            }
+            if (e.getAsJsonPrimitive().isNumber()) {
+                return e.getAsNumber();
+            }
+            return e.getAsString();
+        }
+        if (e.isJsonArray()) {
+            List<Object> out = new java.util.ArrayList<>();
+            for (JsonElement v : e.getAsJsonArray()) {
+                out.add(fromJson(v));
+            }
+            return out;
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> en : e.getAsJsonObject().entrySet()) {
+            out.put(en.getKey(), fromJson(en.getValue()));
+        }
+        return out;
+    }
+
+    static JsonElement toJson(Object o) {
+        if (o == null) {
+            return JsonNull.INSTANCE;
+        }
+        if (o instanceof Number) {
+            return new JsonPrimitive((Number) o);
+        }
+        if (o instanceof Boolean) {
+            return new JsonPrimitive((Boolean) o);
+        }
+        if (o instanceof Map) {
+            JsonObject obj = new JsonObject();
+            for (Map.Entry<?, ?> en : ((Map<?, ?>) o).entrySet()) {
+                obj.add(String.valueOf(en.getKey()), toJson(en.getValue()));
+            }
+            return obj;
+        }
+        if (o instanceof java.util.Collection) {
+            JsonArray arr = new JsonArray();
+            for (Object v : (java.util.Collection<?>) o) {
+                arr.add(toJson(v));
+            }
+            return arr;
+        }
+        return new JsonPrimitive(o.toString());
     }
 
     // -------------------------------------------------------------------------

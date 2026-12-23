@@ -1,0 +1,7 @@
+{
+  "name": "python3-module-tests",
+  "private": true,
+  "description": "Live suites for the Python 3 Integration module: a real Ignition gateway in Docker, a real browser (Playwright).",
+  "scripts": { "test": "node run.js" },
+  "dependencies": { "playwright": "1.66.1" }
+}

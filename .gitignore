@@ -214,3 +214,4 @@ docker-compose.override.yml
 !*.example.*
 !*.template.*
 /openapi.json
+tests/node_modules/

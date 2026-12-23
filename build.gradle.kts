@@ -39,7 +39,8 @@ ignitionModule {
 
     projectScopes.putAll(
         mapOf(
-            ":common" to "GD",
+            ":common" to "GCD",
+            ":client" to "C",
             ":gateway" to "G",
             ":designer" to "D"  // Designer scope for Python 3 IDE (v1.7.0+, REST API communication)
         )
@@ -48,7 +49,8 @@ ignitionModule {
     hooks.putAll(
         mapOf(
             "com.gaskony.python3.gateway.GatewayHook" to "G",
-            "com.gaskony.python3.designer.DesignerHook" to "D"  // Designer hook for IDE UI
+            "com.gaskony.python3.designer.DesignerHook" to "D",
+            "com.gaskony.python3.client.ClientHook" to "C"  // Designer hook for IDE UI
         )
     )
 

@@ -493,10 +493,13 @@ public class PythonDistributionManager {
     // Legacy single-version API (backward compatibility)
     // ========================================================================
 
+    /** Why an explicitly configured interpreter was refused, for the status view; null when none was. */
+    private volatile String configuredPathProblem;
+
     /**
      * Get Python executable path.
      * Priority for self-contained module:
-     * 1. Virtual environment (if configured via system property)
+     * 1. A configured interpreter or virtual environment (system property or environment variable)
      * 2. Embedded Python (if already installed)
      * 3. Download embedded Python (if autoDownload enabled)
      * 4. System Python (fallback if autoDownload disabled)
@@ -589,32 +592,22 @@ public class PythonDistributionManager {
             }
         }
 
-        // Method 2: Python path pointing to venv (check if it's in a venv)
+        // Method 2: an explicit interpreter, -Dignition.python3.path or IGNITION_PYTHON3_PATH.
+        // CLAUDE.md and the docs promise this wins over everything else; until 5.0.0 it was
+        // honoured only when the file sat inside a venv, so a plain /usr/bin/python3 was ignored
+        // and the module downloaded its own copy instead.
         String pythonPath = System.getProperty("ignition.python3.path");
+        if (pythonPath == null || pythonPath.isEmpty()) {
+            pythonPath = System.getenv("IGNITION_PYTHON3_PATH");
+        }
         if (pythonPath != null && !pythonPath.isEmpty()) {
-            Path path = Path.of(pythonPath);
-
-            // Check if this Python is inside a virtual environment
-            // Typical venv structure: venv/bin/python3 or venv/Scripts/python.exe
-            if (path.getParent() != null) {
-                Path parentDir = path.getParent();
-                String parentName = parentDir.getFileName().toString();
-
-                if ("bin".equals(parentName) || "Scripts".equals(parentName)) {
-                    Path possibleVenvRoot = parentDir.getParent();
-
-                    // Verify venv markers exist
-                    if (possibleVenvRoot != null) {
-                        Path pyvenvCfg = possibleVenvRoot.resolve("pyvenv.cfg");
-                        if (Files.exists(pyvenvCfg)) {
-                            logger.info("Virtual environment detected via python3.path: {}", possibleVenvRoot);
-                            if (isPythonValid(pythonPath)) {
-                                return pythonPath;
-                            }
-                        }
-                    }
-                }
+            if (isPythonValid(pythonPath)) {
+                logger.info("Using the configured Python: {}", pythonPath);
+                return pythonPath;
             }
+            configuredPathProblem = "The configured Python path '" + pythonPath
+                    + "' does not run as Python 3.8 or newer.";
+            logger.warn("{} Falling back to the other sources.", configuredPathProblem);
         }
 
         return null;

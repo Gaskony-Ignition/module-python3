@@ -1,6 +1,13 @@
 package com.gaskony.python3.designer;
 
+import com.gaskony.python3.Constants;
+import com.gaskony.python3.Python3ClientFunctions;
+import com.gaskony.python3.Python3Rpc;
+import com.inductiveautomation.ignition.client.gateway_interface.GatewayConnection;
 import com.inductiveautomation.ignition.common.licensing.LicenseState;
+import com.inductiveautomation.ignition.common.rpc.proto.ProtoRpcSerializer;
+import com.inductiveautomation.ignition.common.script.ScriptManager;
+import com.inductiveautomation.ignition.common.script.hints.PropertiesFileDocProvider;
 import com.inductiveautomation.ignition.designer.model.AbstractDesignerModuleHook;
 import com.inductiveautomation.ignition.designer.model.DesignerContext;
 import com.gaskony.python3.designer.managers.ProjectBrowserManager;
@@ -40,6 +47,20 @@ public class DesignerHook extends AbstractDesignerModuleHook {
     private JFrame scriptConsoleFrame;
     private ProjectBrowserManager projectBrowserManager;
     private volatile boolean menuItemAdded = false;
+
+    /**
+     * Makes {@code system.python3.*} available in the Designer's own scripting scopes (the Script
+     * Console and the project script editors), the same functions a gateway script gets. Each call
+     * goes to the gateway over the Designer's authenticated module RPC.
+     */
+    @Override
+    public void initializeScriptManager(ScriptManager manager) {
+        super.initializeScriptManager(manager);
+        manager.addScriptModule("system.python3",
+                new Python3ClientFunctions(() -> GatewayConnection.getRpcInterface(
+                        ProtoRpcSerializer.DEFAULT_INSTANCE, Constants.MODULE_ID, Python3Rpc.class)),
+                new PropertiesFileDocProvider());
+    }
 
     /**
      * Called when the Designer module is starting up.

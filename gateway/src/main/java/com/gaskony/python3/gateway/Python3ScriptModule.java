@@ -1002,6 +1002,21 @@ public class Python3ScriptModule implements Python3RpcFunctions {
     }
 
     /**
+     * Call a saved Python script by path with positional arguments only.
+     *
+     * <p>Jython picks the overload by argument count, so without this a caller writing the natural
+     * {@code system.python3.callScript("Folder/Name", [1, 2])} got "expected 1 or 3 args; got 2".</p>
+     *
+     * @param scriptPath Path to the script
+     * @param args       Positional arguments, available to the script as {@code args}
+     * @return The value of the 'result' variable from the script
+     * @throws Exception if script not found or execution fails
+     */
+    public Object callScript(String scriptPath, List<Object> args) throws Exception {
+        return callScript(scriptPath, args, null);
+    }
+
+    /**
      * Call a saved Python script by path (without arguments).
      *
      * @param scriptPath Path to the script
