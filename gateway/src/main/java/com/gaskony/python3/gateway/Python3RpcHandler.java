@@ -125,28 +125,30 @@ public class Python3RpcHandler implements Python3Rpc {
             return ApiResponse.error("Script repository not initialized").toString();
         }
 
-        // A Designer save of a script that already exists keeps its folder, description, version and Python.
+        // null means "keep what is saved"; any other value, an empty one included, is what the caller means (a move to
+        // the top level is folder "", clearing a description is ""). The Designer client sends the loaded script's own values.
         Python3ScriptRepository.SavedScript existing = repo.loadScript(name);
         String folder = folderPath;
         String desc = description;
         String ver = version;
         if (existing != null) {
-            if (folder == null || folder.isBlank()) {
+            if (folder == null) {
                 folder = existing.getFolderPath();
             }
-            if (desc == null || desc.isBlank()) {
+            if (desc == null) {
                 desc = existing.getDescription();
             }
-            if (ver == null || ver.isBlank()) {
+            if (ver == null) {
                 ver = existing.getVersion();
             }
         }
         repo.saveScript(name, code, desc, author, folder, ver, pythonVersion);
-        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + folderPath);
+        String written = repo.loadScript(name) != null ? repo.loadScript(name).getFolderPath() : folder;
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + written);
 
         JsonObject response = new JsonObject();
         response.addProperty("success", true);
-        logger.info("RPC: saved script {} in folder {}", name, folderPath);
+        logger.info("RPC: saved script {} in folder {}", name, written);
         return response.toString();
     }
 
@@ -223,10 +225,10 @@ public class Python3RpcHandler implements Python3Rpc {
     }
 
     /**
-     * {@code system.python3.*} for the Designer Script Console and Vision clients. Unlike the
-     * authoring calls above this accepts any valid client session, because a Vision window script
-     * may call these functions exactly as a gateway script may; the public functions it reaches
-     * apply the {@code scriptingFunctions.allowed} opt-out and write the audit event.
+     * {@code system.python3.*} for the Designer Script Console and Vision clients. The gateway decides who may call
+     * ({@link #requireScriptingRole}): a Designer session may; a Vision client user needs an author role for exec, eval
+     * and callModule and, by default, only a login for callScript. The public functions it reaches also apply the
+     * {@code scriptingFunctions.allowed} opt-out and write the audit event.
      */
     @Override
     public String scriptingCall(String function, String argsJson) throws Exception {
@@ -729,22 +731,6 @@ public class Python3RpcHandler implements Python3Rpc {
     // Helpers
     // -------------------------------------------------------------------------
 
-    /**
-     * The module-RPC channel is reachable by any authenticated Gateway client,
-     * including Vision runtime clients (a Vision {@link ClientReqSession} is
-     * just as real as a Designer one). Script authoring/exec/eval on this RPC
-     * surface is a Designer-authoring capability (charter &sect;3 — "Script
-     * authoring, testing, organisation" is Designer-owned), so a valid session
-     * alone is not enough: the session must also report
-     * {@link ClientReqSession#isDesigner()}. This keeps Vision runtime clients
-     * (and any other non-Designer client session) out of script CRUD/exec,
-     * independent of the {@code ignition.python3.scriptingFunctions.allowed}
-     * runtime opt-out, which governs {@code system.python3.*} calls from
-     * project Jython, not this RPC surface.
-     *
-     * @throws SecurityException if there is no valid, Designer-flagged session
-     * @since v4.2.0; Designer-only requirement added v4.3.0 (charter &sect;2, 2026-07-02)
-     */
     /** The caller's session; overridable so tests need no live RPC. */
     ClientReqSession currentSession() {
         return RpcDelegate.session();
@@ -771,6 +757,21 @@ public class Python3RpcHandler implements Python3Rpc {
         }
     }
 
+    /**
+     * The module-RPC channel is reachable by any authenticated Gateway client,
+     * including Vision runtime clients (a Vision {@link ClientReqSession} is
+     * just as real as a Designer one). Script authoring/exec/eval on this RPC
+     * surface (script CRUD and the authoring calls) is a Designer-authoring capability
+     * (charter &sect;3), so a valid session alone is not enough: the session must also report
+     * {@link ClientReqSession#isDesigner()}. This keeps Vision runtime clients
+     * (and any other non-Designer client session) out of script CRUD/exec,
+     * independent of the {@code ignition.python3.scriptingFunctions.allowed}
+     * runtime opt-out, which governs {@code system.python3.*} calls from
+     * project Jython, not this RPC surface.
+     *
+     * @throws SecurityException if there is no valid, Designer-flagged session
+     * @since v4.2.0; Designer-only requirement added v4.3.0 (charter &sect;2, 2026-07-02)
+     */
     void requireDesignerSession() {
         ClientReqSession session = currentSession();
         if (session == null || !session.isValid()) {

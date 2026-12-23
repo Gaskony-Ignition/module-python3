@@ -49,6 +49,17 @@ describe('PackagesView', () => {
     expect(screen.getByText('No packages match "scipy"')).toBeInTheDocument()
   })
 
+  it('shows the gateway\'s own message, as a warning when a Python did not get the package', async () => {
+    mockGateway({
+      ...defaultRoutes(),
+      '/api/v1/packages/install/': { success: true, message: 'Successfully installed six into 1 of 2 Python(s). It could NOT be installed into: /py312/bin/python3: no pip' },
+    })
+    const showToast = vi.fn()
+    render(<PackagesView gatewayUrl={GATEWAY_URL} showToast={showToast} />)
+    fireEvent.click(await screen.findByTitle('Install pandas'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('could NOT'), 'warning'))
+  })
+
   it('Install POSTs to /packages/install/<name> with auth headers', async () => {
     const fetchMock = mockGateway({
       ...defaultRoutes(),
@@ -59,7 +70,7 @@ describe('PackagesView', () => {
 
     fireEvent.click(await screen.findByTitle('Install pandas'))
 
-    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Package installed successfully', 'success'))
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('Installed pandas', 'success'))
     const [call] = callsTo(fetchMock, '/api/v1/packages/install/pandas')
     expect(call[1]?.method).toBe('POST')
     expect(headersOf(call[1])).toMatchObject({

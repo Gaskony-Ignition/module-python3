@@ -676,7 +676,7 @@ public class Python3ScriptConsole extends JPanel {
             new SwingWorker<Void, Void>() {
                 @Override
                 protected Void doInBackground() throws Exception {
-                    restClient.saveScript(loadedScriptName, code, "");
+                    restClient.saveScript(loadedScriptName, code, null);
                     return null;
                 }
 

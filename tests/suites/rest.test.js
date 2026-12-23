@@ -187,6 +187,21 @@ test('GET /packages/search-pypi finds packages by name and /packages/pypi-info d
   r = await call('GET', '/packages/pypi-info/zzzz-no-such-package-qqqq'); assert.equal(r.json.success, false);
 });
 
+test('a package that one of two Pythons refuses is reported as installed into 1 of 2, naming the other', needNet, async () => {
+  let r = await call('POST', '/distributions/install', { version: '3.12' });
+  assert.equal(r.json.success, true, r.text);
+  // make the second Python refuse pip: take its pip away
+  const prefix = r.json.pythonPath.replace(/\/bin\/python3[^/]*$/, '');
+  env.exec(`rm -rf ${prefix}/lib/python3.12/site-packages/pip`, 'root');
+  r = await call('POST', '/packages/install/six', {});
+  assert.equal(r.json.success, true, r.text);
+  assert.match(r.json.message, /into 1 of 2 Python/, r.text);
+  assert.match(r.json.message, /could NOT be installed into: .*python3\.12/s, r.text);
+  await call('POST', '/packages/uninstall/six', {});
+  r = await call('POST', '/distributions/uninstall', { version: '3.12' });
+  assert.equal(r.json.success, true, r.text);
+});
+
 test('GET /distributions lists the supported CPython lines for this platform', async () => {
   const r = await call('GET', '/distributions');
   assert.equal(r.status, 200, r.text);

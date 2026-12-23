@@ -34,7 +34,9 @@ const setCode = async (code) => {
   await page.keyboard.insertText(code);
 };
 const codeText = () => editor().innerText();
-const output = () => page.locator('.output-panel, .ide-output-area').first().innerText();
+// the output pane only: the typed code is on the page too and has matched the same text
+const outputPane = () => page.locator('.ide-output-area');
+const output = () => outputPane().innerText();
 
 test('Dashboard shows which Python was found, where, and how it was chosen', async () => {
   await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
@@ -49,12 +51,12 @@ test('IDE: Run shows the printed output and the result; Ctrl+Enter runs too', as
   await setCode("print('hello ui')\nresult = 6 * 7");
   await page.getByRole('button', { name: 'Run script' }).click();
   // generous: the pool may still be warming up after the restart test
-  await page.getByText('hello ui').first().waitFor({ timeout: 120000 });
+  await outputPane().getByText('hello ui').first().waitFor({ timeout: 120000 });
   assert.match(await output(), /hello ui/); assert.match(await output(), /42/);
   await setCode("print('second run')");
   await editor().click();
   await page.keyboard.press('Control+Enter');
-  await page.getByText('second run').first().waitFor({ timeout: 30000 });
+  await outputPane().getByText('second run').first().waitFor({ timeout: 30000 });
 });
 
 test('IDE: an unsaved marker appears on typing; Save As asks for name, folder and description and writes the file', async () => {
@@ -179,10 +181,12 @@ test('Packages view: searching PyPI shows real results', needNet, async () => {
 // are not meant to scroll, and must not push anything past the edge of the frame it is in.
 // Panes meant to scroll when their content is taller than the window (the content area of a view, lists, the code and
 // output panes). Anything else showing a scroll bar is a layout fault.
-const SCROLLERS = /cm-scroller|output|log|tree|menu|modal|code-editor|scripts-list|detail|dashboard-view|packages-view__body|versions-view|diag/i;
+// Exact class names, not substrings. The code editor and the two log lists scroll by design. The Dashboard and Diagnostics
+// content panes hold more than fits in 640 px, so they scroll inside the frame rather than cutting content off.
+const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|diag-body)$/;
 async function layoutProblems() {
   return page.evaluate((allow) => {
-    const ok = new RegExp(allow, 'i');
+    const ok = { test: (cls) => cls.split(/\s+/).some((t) => new RegExp(allow).test(t)) };
     const root = document.querySelector('.app-wrapper');
     const out = [];
     const se = document.scrollingElement;
@@ -205,11 +209,21 @@ async function layoutProblems() {
   }, SCROLLERS.source);
 }
 
-for (const view of ['Dashboard', 'IDE', 'Python Versions', 'Packages']) {
+// What each view shows once it has loaded its data, so the check never runs on a half-drawn page.
+const LOADED = {
+  Dashboard: (p) => p.getByText('Health Status', { exact: false }).first(),
+  IDE: (p) => p.locator('.cm-content').first(),
+  Scripts: (p) => p.locator('.script-tree-item').first(),
+  'Python Versions': (p) => p.locator('.version-card').first(),
+  Packages: (p) => p.locator('.package-card').first(),
+  Diagnostics: (p) => p.getByRole('log', { name: 'Module log' }),
+  Logs: (p) => p.getByText('Real-time module log viewer'),
+};
+for (const view of Object.keys(LOADED)) {
   test(`layout at 1366x640: ${view} has no page scroll, no stray scroll bars, nothing cut off`, async () => {
     await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
     await page.getByRole('button', { name: view, exact: true }).click({ timeout: 30000 });
-    await page.waitForTimeout(2500);   // let the view load its data
+    await LOADED[view](page).waitFor({ timeout: 60000 });
     assert.deepEqual(await layoutProblems(), []);
   });
 }

@@ -24,8 +24,8 @@ The gateway web page and its routes need a signed-in gateway user. Within that:
 | Run code, save, delete and call scripts, install packages and Pythons | one of `ignition.python3.roles.author` (default `Administrator`, `Designer`), or an administrator role |
 | Change the pool size | one of `ignition.python3.roles.admin` (default `Administrator`) |
 | Call `system.python3.*` from gateway Jython (a project script) | none: the script already runs on the gateway; `-Dignition.python3.scriptingFunctions.allowed=false` switches it off |
-| Call `system.python3.*` from the Designer Script Console | a Designer session |
-| `exec`, `eval`, `callModule` from a Vision client script | one of `ignition.python3.roles.client.exec` (default: the author roles). The gateway checks this on every call |
+| Call `system.python3.*` from the Designer Script Console | a Designer session (the gateway's rule, covered by unit tests with the session supplied; not yet run on a real Designer) |
+| `exec`, `eval`, `callModule` from a Vision client script | one of `ignition.python3.roles.client.exec` (default: the author roles). The gateway checks this on every call (unit-tested; no Vision client has been run) |
 | `callScript` from a Vision client script | one of `ignition.python3.roles.client.script`; default: any signed-in user, so saved scripts that a project calls keep working in a Vision client |
 | Save or delete a script from the Designer | an author role, as for the web page |
 | Designer Script Console and Project Browser | a Designer login |

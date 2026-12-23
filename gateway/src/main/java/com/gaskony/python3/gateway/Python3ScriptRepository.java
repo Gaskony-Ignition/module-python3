@@ -127,6 +127,14 @@ public class Python3ScriptRepository {
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
+        // Saving into another folder is a move: remove the copy in the old folder, or the script would exist twice.
+        SavedScript elsewhere = loadScript(cleanName);
+        if (elsewhere != null && !normalizeFolder(elsewhere.getFolderPath()).equals(cleanFolder)) {
+            Path oldDir = resolveFolder(normalizeFolder(elsewhere.getFolderPath()));
+            Files.deleteIfExists(oldDir.resolve(fileBase(elsewhere.getName()) + PY_EXT));
+            Files.deleteIfExists(oldDir.resolve(fileBase(elsewhere.getName()) + META_EXT));
+        }
+
         Files.writeString(pyFile, code == null ? "" : code,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 

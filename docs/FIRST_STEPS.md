@@ -37,7 +37,7 @@ result = args[0] + args[1]
 ```
 
 The same `system.python3.*` functions are available in the Designer's Script Console and in Vision client scripts;
-there each call runs on the gateway. In the Designer any Designer session may call them; in a Vision client `exec`, `eval` and `callModule` need an author role (`ignition.python3.roles.client.exec`) and `callScript` needs only a signed-in user (`ignition.python3.roles.client.script`). See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
+there each call runs on the gateway. Those two scopes are verified by unit tests of the gateway's rules; the real Designer run is listed in [TESTING.md](TESTING.md) and no Vision client has been run. The rules: in the Designer any Designer session may call them; in a Vision client `exec`, `eval` and `callModule` need an author role (`ignition.python3.roles.client.exec`) and `callScript` needs only a signed-in user (`ignition.python3.roles.client.script`). See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
 
 **Never put text a user typed into `exec` or `eval`.** Write a script, and pass the user's input to `callScript` as an
 argument. See [SECURITY.md](../SECURITY.md).
@@ -45,8 +45,8 @@ argument. See [SECURITY.md](../SECURITY.md).
 ## 4. Packages
 
 **Packages** lists what is installed and offers `jedi` (autocomplete), `web` (`requests`) and the other bundled sets
-without a network. **Search PyPI** finds any package by name and installs it with pip. A package is installed into every Python that is installed when you install it, using pip into the gateway OS
-user's own site-packages folder for each Python; the result names any Python it could not be installed into. A Python
+without a network. **Search PyPI** finds any package by name and installs it with pip. A package is installed into every Python that is installed when you install it. pip puts it in the gateway OS
+user's own site-packages folder for that Python (the user site, `~/.local/lib/pythonX.Y/site-packages` on Linux), not in the Python's own folder; the result names any Python it could not be installed into. A Python
 you add later does not receive packages installed earlier: install them again.
 
 ## 5. In the Designer

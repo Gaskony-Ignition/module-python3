@@ -45,7 +45,7 @@ function App() {
 interface ToastEntry {
   id: number
   message: string
-  type: 'success' | 'error' | 'info'
+  type: 'success' | 'error' | 'info' | 'warning'
 }
 
 let toastIdCounter = 0
@@ -62,7 +62,7 @@ function AppContent() {
   const healthCheckAttempts = useRef<number>(0)
   const currentHealthInterval = useRef<number>(5000)
 
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' | 'warning') => {
     const id = ++toastIdCounter
     setToasts(prev => [...prev, { id, message, type }])
   }, [])

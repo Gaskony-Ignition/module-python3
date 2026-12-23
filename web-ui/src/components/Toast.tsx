@@ -4,13 +4,13 @@ import './Toast.css'
 
 interface ToastProps {
   message: string
-  type: 'success' | 'error' | 'info'
+  type: 'success' | 'error' | 'info' | 'warning'
   onClose: () => void
 }
 
 function Toast({ message, type, onClose }: ToastProps) {
   useEffect(() => {
-    const duration = type === 'error' ? 6000 : 4000
+    const duration = type === 'error' || type === 'warning' ? 8000 : 4000
     const timer = window.setTimeout(onClose, duration)
     return () => window.clearTimeout(timer)
   }, [type, onClose])

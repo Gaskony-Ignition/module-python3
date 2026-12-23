@@ -12,7 +12,7 @@ response body).
 | Gateway and Designer unit tests (JUnit 5, Mockito, AssertJ) | `./gradlew --no-daemon test --rerun-tasks` | Java; `python3` on the PATH for the pool tests |
 | Web page unit tests (Vitest) | `cd web-ui && npm test` | Node |
 
-`node tests/run.js` runs two gateways one after the other (the main one, then one with no Python and no network)
+`node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
 and removes both containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
 comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gateway trial lasts two hours.
 
@@ -30,7 +30,7 @@ cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
 with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
 `GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
 (including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
-Python Versions install and uninstall; and the restart test (an installed Python keeps its pool and the default after a restart).
+Python Versions install and uninstall; and the restart test in `tests/suites-download/` (it fails, not skips, without the network).
 
 The gateway's decision on who may use the Designer and Vision RPC (`Python3RpcHandler`) cannot be exercised by a live suite
 here, since a Designer or Vision session cannot be opened; it is covered by `RpcRoleGateTest.java` with the session supplied.
@@ -82,7 +82,7 @@ client RPC paths, which need a Designer or Vision session.
 | GET /api/v1/packages/search-pypi | Gateway REST | `tests/suites/rest.test.js` (real pypi.org, needs network) | Live (Docker gateway) |
 | GET /api/v1/packages/pypi-info/{name} | Gateway REST | `tests/suites/rest.test.js` (needs network) | Live (Docker gateway) |
 | GET /api/v1/distributions | Gateway REST | `tests/suites/rest.test.js` | Live (Docker gateway) |
-| POST /api/v1/distributions/install | Gateway REST | `tests/suites/rest.test.js` (3.12 over the network); `tests/suites/restart.test.js` | Live (Docker gateway) |
+| POST /api/v1/distributions/install | Gateway REST | `tests/suites/rest.test.js` (3.12 over the network); `tests/suites-download/restart.test.js` | Live (Docker gateway) |
 | POST /api/v1/distributions/uninstall | Gateway REST | `tests/suites/rest.test.js` | Live (Docker gateway) |
 | Removed routes (prometheus, circuit-breaker, alerts, historical) answer 404; admin key and X-Python3-Admin-Key open nothing; standalone.html is gone | Gateway REST | `tests/suites/rest.test.js` | Live (Docker gateway) |
 | Every route refuses a caller with no credentials | Gateway REST | `tests/suites/rest.test.js` | Live (Docker gateway) |
@@ -214,20 +214,19 @@ client RPC paths, which need a Designer or Vision session.
 | Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called) | Live (Docker gateway) |
 | Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live (Docker gateway) |
 | Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live (Docker gateway) |
-| Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites/restart.test.js` | Live (Docker gateway) |
+| Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live (Docker gateway) |
 | CSRF token expiry cleanup | Background job | uncovered |  |
 | Executor timeout watchdog thread | Background job | uncovered |  |
 
 ## Not run here: the Designer and the Vision client
 
-**Vision client.** I looked for a way to launch a Vision client headless on the rig and could not: the client launcher
-is a Java Web Start-style download that needs a licensed Vision session, a display, and the launcher jar from the
-gateway, none of which this environment provides (there is no Xvfb/launcher setup and the 2-hour trial gateway has no
-Vision licence for clients). So every Vision row is uncovered, the Vision hook has never been started in a client, and the
-gateway-side role gate for it is covered only by `RpcRoleGateTest.java`. The module declares a dependency on the Vision module
-for the client scope (`moduleDependencies` in `build.gradle.kts`).
+**Vision client.** No headless Vision client was run. A Vision client is launched from the gateway's Vision client
+launcher (a Java download that opens a window), so it needs a display and the launcher, neither of which the rig sets up;
+I did not build that. So every Vision row is uncovered and the Vision hook has never been started in a client. The
+gateway-side role rule for Vision callers is covered by `RpcRoleGateTest.java` only. The module declares a dependency on
+the Vision module for the client scope (`moduleDependencies` in `build.gradle.kts`).
 
-**Designer: steps to run by hand on a real Designer (Tools menu, Script Console)**
+**Designer: run on the signed build with designer-drive by the reviewer, not by the live suites. Steps (Tools menu, Script Console):**
 1. Open **Tools -> Python 3 Script Console**. In the Designer's own Script Console run
    `system.python3.callScript("Fixture/add", [20, 22])` (after saving a script `Fixture/add` with `result = args[0] + args[1]`
    from the web page). Expect `42.0`. Run `system.python3.exec("result = 6 * 7")`, `eval("6 * 7")`, and

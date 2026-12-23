@@ -89,7 +89,7 @@ class RpcRoleGateTest {
         Python3ScriptRepository repo = new Python3ScriptRepository(dir);
         when(hook.getScriptRepository()).thenReturn(repo);
         repo.saveScript("keep", "result=1", "a description", "me", "Reports/Daily", "2.0", "3.12");
-        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", "", "me", "", "", "");
+        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", null, "me", null, null, "");
         Python3ScriptRepository.SavedScript s = repo.loadScript("keep");
         assertThat(s.getCode()).isEqualTo("result=2");
         assertThat(s.getFolderPath()).isEqualTo("Reports/Daily");
@@ -152,5 +152,17 @@ class RpcRoleGateTest {
         when(user.getRoles()).thenReturn(com.google.common.collect.ImmutableList.of("Operator"));
         Python3RpcHandler h = realRoleHandler(user, true, mock(GatewayHook.class));
         assertThatThrownBy(() -> h.requireAuthorRole("save scripts")).isInstanceOf(SecurityException.class);
+    }
+
+    @Test
+    void anExplicitEmptyFolderMovesToTheTopAndAnEmptyDescriptionClearsIt() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        repo.saveScript("mv", "result=1", "to be cleared", "me", "Deep/Folder", "1.0", "");
+        handler(true, Set.of("Administrator"), hook).saveScript("mv", "result=1", "", "me", "", "1.0", "");
+        Python3ScriptRepository.SavedScript s = repo.loadScript("mv");
+        assertThat(s.getFolderPath()).isEmpty();
+        assertThat(s.getDescription()).isEmpty();
     }
 }

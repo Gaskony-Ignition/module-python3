@@ -631,7 +631,36 @@ public class Python3RestClient {
      * @throws IOException if the HTTP request fails
      */
     public void saveScript(String name, String code, String description) throws IOException {
-        saveScript(name, code, description, "Unknown", "", "1.0");
+        SavedScript existing;
+        try {
+            existing = loadScript(name);
+        } catch (IOException e) {
+            existing = null;   // a new script
+        }
+        String[] f = saveFields(existing, description);
+        saveScript(name, code, f[0], f[1], f[2], f[3], f[4]);
+    }
+
+    /**
+     * What a save sends for each field: the loaded script's own author, folder, version and Python are kept (the
+     * Console's save used to overwrite them with "Unknown" and "1.0"), and a null description keeps the saved one.
+     * Returns {description, author, folder, version, pythonVersion}.
+     */
+    static String[] saveFields(SavedScript existing, String description) {
+        if (existing == null) {
+            return new String[] {description != null ? description : "", "Unknown", "", "1.0", ""};
+        }
+        return new String[] {
+            description != null ? description : nz(existing.description()),
+            existing.author() != null && !existing.author().isBlank() ? existing.author() : "Unknown",
+            nz(existing.folderPath()),
+            existing.version() != null && !existing.version().isBlank() ? existing.version() : "1.0",
+            nz(existing.pythonVersion())
+        };
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
     /**
