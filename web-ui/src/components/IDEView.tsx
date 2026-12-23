@@ -45,6 +45,8 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
   // instead of a second copy at the root with the description blanked.
   const [loadedMeta, setLoadedMeta] = useState<{ folderPath: string; description: string }>({ folderPath: '', description: '' })
   const [saveAsOpen, setSaveAsOpen] = useState(false)
+  // a refused Save As (the name is taken) stays in the dialog, where the user is looking, not in a tab they have to open
+  const [saveAsError, setSaveAsError] = useState('')
   const [saveAsName, setSaveAsName] = useState('')
   const [saveAsFolder, setSaveAsFolder] = useState('')
   const [saveAsDescription, setSaveAsDescription] = useState('')
@@ -216,6 +218,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
     setSaveAsName(loadedScriptName || '')
     setSaveAsFolder(loadedMeta.folderPath)
     setSaveAsDescription(loadedMeta.description)
+    setSaveAsError('')
     fetchScripts()
     setSaveAsOpen(true)
   }
@@ -240,12 +243,10 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
         localStorage.setItem(LAST_SCRIPT_KEY, pathOf({ name, folderPath }))
         setOutput(prev => (prev ? prev + '\n' : '') + `[Saved as "${name}"${folderPath ? ` in ${folderPath}` : ''}]`)
       } else {
-        setError(`Save failed: ${data.error ?? data.message ?? 'Unknown error'}`)
-        setSaveAsOpen(false)
+        setSaveAsError(data.error ?? data.message ?? 'Unknown error')
       }
     } catch (err) {
-      setError(`Save failed: ${err instanceof Error ? err.message : 'Network error'}`)
-      setSaveAsOpen(false)
+      setSaveAsError(err instanceof Error ? err.message : 'Network error')
     }
   }, [code, saveAsName, saveAsFolder, saveAsDescription, selectedVersion])
 
@@ -438,6 +439,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
         )}
       >
         <div className="ide-saveas-form">
+          {saveAsError && <div role="alert" className="ide-saveas-error" style={{ color: 'var(--error, #f85149)' }}>{saveAsError}</div>}
           <label>Name
             <input aria-label="Script name" value={saveAsName} onChange={e => setSaveAsName(e.target.value)} autoFocus />
           </label>

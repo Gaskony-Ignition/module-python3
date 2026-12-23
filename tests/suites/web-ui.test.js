@@ -138,10 +138,11 @@ test('Scripts view: New Script creates the script on the gateway, seeded with a 
   // the same name again must be refused and must leave the existing script exactly as it was
   env.exec(`printf "result = 'precious'\\n" > ${SCRIPTS}/ui_new_script.py`);
   page.once('dialog', (d) => d.accept('ui_new_script'));
+  const createdBefore = await page.getByText('Script created successfully').count();   // the first toast may still be showing
   await page.getByRole('button', { name: 'New Script' }).click();
   await page.getByText(/already exists/).first().waitFor({ timeout: 30000 });
   assert.match(env.readFile(`${SCRIPTS}/ui_new_script.py`), /precious/, 'the existing script was not wiped');
-  assert.equal(await page.getByText('Script created successfully').count(), 0);
+  assert.ok(await page.getByText('Script created successfully').count() <= createdBefore, 'no second "created" message');
   env.exec(`rm -f ${SCRIPTS}/ui_new_script.py ${SCRIPTS}/ui_new_script.meta.json`);
 });
 
@@ -159,7 +160,7 @@ test('IDE: Save As onto a name that is already there is refused and the existing
   await page.getByLabel('Script name').fill('as_existing');
   await page.getByLabel('Folder', { exact: true }).fill('UiAsFolder');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText(/already exists/).first().waitFor({ timeout: 30000 });
+  await page.getByRole('alert').filter({ hasText: /already exists/ }).waitFor({ timeout: 30000 });   // in the dialog, still open
   assert.match(env.readFile(`${SCRIPTS}/UiAsFolder/as_existing.py`), /original/, 'the existing script was not replaced');
   env.exec(`rm -rf ${SCRIPTS}/UiAsFolder`);
 });
