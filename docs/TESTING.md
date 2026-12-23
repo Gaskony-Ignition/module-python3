@@ -35,6 +35,11 @@ container on the host network with an HTTP proxy and its CA, for machines that o
 the internet (PyPI search, installing a Python) are marked and **skipped, and reported as skipped, when the gateway
 cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
 
+Case-insensitive file system: when the host running the rig has `ciopfs` and `/dev/fuse` (run as root, or with
+`user_allow_other` in `/etc/fuse.conf`), the main gateway gets `scripts/CaseFold` on a case-insensitive, case-preserving mount,
+as a Windows or macOS gateway's disk is, and a REST test renames a folder there by case only. Without them that test is
+skipped and reported.
+
 **A run that skips tests is not a pass, and is not a release run.** `node tests/run.js` ends with a `NOT A RELEASE RUN:` list of every skipped test and exits
 with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
 `GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
