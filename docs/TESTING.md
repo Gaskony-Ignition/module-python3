@@ -255,8 +255,8 @@ this environment cannot run) and two background jobs; their unit tests are named
 | Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live |
 | Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live |
 | Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live |
-| CSRF token expiry cleanup | Background job | uncovered |  |
-| Executor timeout watchdog thread | Background job | uncovered |  |
+| CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live |
+| Executor timeout watchdog (a run past `ignition.python3.exec.timeout.seconds` is stopped and the pool recovers) | Background job | `tests/suites/exec-timeout.test.js` | Live |
 
 ## Not run here: the Designer and the Vision client
 

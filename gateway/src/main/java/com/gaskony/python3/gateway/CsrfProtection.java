@@ -24,7 +24,14 @@ class CsrfProtection {
     // CSRF token timestamps for expiry: sessionId → creation time (ms)
     final Map<String, Long> csrfTokenTimestamps = new ConcurrentHashMap<>();
 
-    static final long CSRF_TOKEN_EXPIRY_MS = 28800000L; // 8 hours (match session token expiry)
+    /** 8 hours (match session token expiry); -Dignition.python3.csrf.expiry.seconds shortens it (a test, or a stricter site). */
+    static long expiryMs() {
+        try {
+            return Long.parseLong(System.getProperty("ignition.python3.csrf.expiry.seconds", "28800").trim()) * 1000L;
+        } catch (NumberFormatException e) {
+            return 28800000L;
+        }
+    }
 
     /**
      * Generate a CSRF token for the given session ID.
@@ -67,6 +74,13 @@ class CsrfProtection {
             String expectedToken = csrfTokens.get(sessionId);
             if (expectedToken == null) {
                 logger.warn("CSRF validation failed: no token for session");
+                return false;
+            }
+
+            // an expired token is refused even before the next cleanup removes it
+            Long issued = csrfTokenTimestamps.get(sessionId);
+            if (issued == null || System.currentTimeMillis() - issued > expiryMs()) {
+                logger.warn("CSRF validation failed: token expired");
                 return false;
             }
 
@@ -113,7 +127,7 @@ class CsrfProtection {
     void cleanupExpired() {
         long now = System.currentTimeMillis();
         csrfTokenTimestamps.entrySet().removeIf(entry -> {
-            if (now - entry.getValue() > CSRF_TOKEN_EXPIRY_MS) {
+            if (now - entry.getValue() > expiryMs()) {
                 csrfTokens.remove(entry.getKey());
                 return true;
             }

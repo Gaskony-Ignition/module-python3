@@ -43,7 +43,14 @@ public class Python3Executor {
     private static final Gson GSON = new GsonBuilder()
             .serializeNulls()  // Serialize null values as "null" in JSON
             .create();
-    private static final long DEFAULT_TIMEOUT_MS = 30000; // 30 seconds
+    /** How long one execution may run before it is stopped: -Dignition.python3.exec.timeout.seconds, default 30. */
+    static long defaultTimeoutMs() {
+        try {
+            return Math.max(1L, Long.parseLong(System.getProperty("ignition.python3.exec.timeout.seconds", "30").trim())) * 1000L;
+        } catch (NumberFormatException e) {
+            return 30000L;
+        }
+    }
 
     /**
      * Default audit-label passed downstream in the JSON envelope. The bridge ignores
@@ -262,7 +269,7 @@ public class Python3Executor {
         request.put("variables", variables);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -293,7 +300,7 @@ public class Python3Executor {
         request.put("variables", variables);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
 
     }
 
@@ -333,7 +340,7 @@ public class Python3Executor {
         request.put("kwargs", kwargs);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -348,7 +355,7 @@ public class Python3Executor {
         request.put("command", "check_syntax");
         request.put("code", code);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -367,7 +374,7 @@ public class Python3Executor {
         request.put("line", line);
         request.put("column", column);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -380,7 +387,7 @@ public class Python3Executor {
         Map<String, Object> request = new HashMap<>();
         request.put("command", "version");
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -440,7 +447,7 @@ public class Python3Executor {
                             + "), for example because the script used more memory than ignition.python3.max.memory.mb allows.");
                     }
                     throw new Python3Exception("The script ran longer than " + (timeoutMs / 1000)
-                        + " s and was stopped. Shorten it, or raise the execution timeout.");
+                        + " s and was stopped. Shorten it, or raise -Dignition.python3.exec.timeout.seconds.");
                 }
 
                 logger.debug("Received response: {}", responseLine);

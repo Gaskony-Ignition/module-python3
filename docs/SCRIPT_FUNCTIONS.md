@@ -38,7 +38,7 @@ A Python error raises a Java `RuntimeException` in Jython whose message holds Py
 Each execution may use `ignition.python3.max.cpu.seconds` of CPU (default 60; Linux and macOS only). A script that
 passes it is stopped and sees "The script used more than the CPU limit of N s for one run and was stopped"; raise the
 setting if it needs longer. It is a guard against runaway loops, not a sandbox, and a script can lift it for itself. A
-process may map `ignition.python3.max.memory.mb` (default 2048). A run longer than the execution timeout is stopped
+process may map `ignition.python3.max.memory.mb` (default 2048). A run longer than `ignition.python3.exec.timeout.seconds` (default 30) is stopped
 with "The script ran longer than N s". Calls queue when every process in the pool is busy and fail with "All N Python
 processes were busy" (raise the pool size, or shorten long scripts). With no Python the error says why and what to do.
 

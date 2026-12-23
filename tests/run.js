@@ -22,7 +22,7 @@ const fixture = require('./fixtures/project');
   await withGateway({
     projects,
     // Gateways whose identity provider does not call its roles Administrator/Designer name their own.
-    jvmArgs: ['-Dignition.python3.roles.author=Py3Author', '-Dignition.python3.max.cpu.seconds=3'],
+    jvmArgs: ['-Dignition.python3.roles.author=Py3Author', '-Dignition.python3.max.cpu.seconds=3', '-Dignition.python3.exec.timeout.seconds=8'],
     fn: async (g) => {
       // Saved Python 3 scripts the fixture project calls; the module hot-loads dropped .py files.
       const scripts = tmp();
@@ -62,10 +62,11 @@ const fixture = require('./fixtures/project');
     for (const n of notRun) console.log(`  - ${n}`);
   }
   // Third gateway: no Python configured, so the module downloads its own at first start (needs the network; fails without it).
-  if (!process.env.TEST_FILE || process.env.TEST_FILE.startsWith('download-') || process.env.TEST_FILE.includes('restart')) {
+  if (!process.env.TEST_FILE || process.env.TEST_FILE.startsWith('download-') || process.env.TEST_FILE.includes('restart') || process.env.TEST_FILE.includes('csrf')) {
     await withGateway({
       name: 'py3-e2e-download',
       noPython: true,
+      jvmArgs: ['-Dignition.python3.csrf.expiry.seconds=8'],   // short, so the CSRF expiry test does not wait 8 hours
       fn: async (g) => {
         const dir = path.join(__dirname, 'suites-download');
         const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js')).sort();

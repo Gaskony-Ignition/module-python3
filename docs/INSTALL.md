@@ -50,6 +50,8 @@ Add `wrapper.java.additional.N=-D<name>=<value>` lines to `ignition.conf`, then 
 | `ignition.python3.poolsize` | `3` | Warm Python processes per version (1 to 20) |
 | `ignition.python3.max.memory.mb` | `2048` | Address-space cap per process |
 | `ignition.python3.max.cpu.seconds` | `60` | CPU seconds one execution may use. Linux and macOS only (not enforced on Windows). Each execution gets the full allowance. It is a guard against runaway loops, not a sandbox: a script can lift it for itself. A script that passes it sees "The script used more than the CPU limit of N s for one run and was stopped"; raise this setting if it needs longer |
+| `ignition.python3.exec.timeout.seconds` | `30` | Wall-clock seconds one execution may run before it is stopped ("The script ran longer than N s") |
+| `ignition.python3.csrf.expiry.seconds` | `28800` | How long a web-page session's CSRF token is accepted (8 hours); a stricter site may shorten it |
 | `ignition.python3.scriptingFunctions.allowed` | `true` | `false` switches `system.python3.*` off for project scripts |
 | `ignition.python3.roles.author` | `Administrator,Designer` | Role names allowed to save and call scripts and to use the web page. Administrator roles always count |
 | `ignition.python3.roles.admin` | `Administrator` | Role names allowed to change the pool size |
