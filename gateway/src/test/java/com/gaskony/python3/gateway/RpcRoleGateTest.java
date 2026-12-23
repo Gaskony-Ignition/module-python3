@@ -111,6 +111,35 @@ class RpcRoleGateTest {
         assertThat(s.getDescription()).isEqualTo("d");
     }
 
+    /** Sends exactly the calls the Designer client now makes (Python3RestClient: load by exact path, save with the loaded fields). */
+    @Test
+    void theDesignersExactPathCallsNeverTouchAScriptOfTheSameNameElsewhere() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        Python3RpcHandler h = handler(true, Set.of("Designer"), hook);
+        repo.saveScript("report", "result='top'", "", "me", "", "1.0", "");
+        repo.saveScript("report", "result='weekly'", "wd", "me", "Weekly", "2.0", "3.12");
+        repo.saveScript("__init__", "result='alpha'", "", "me", "Alpha", "1.0", "");
+        repo.saveScript("__init__", "result='beta'", "", "me", "Beta", "1.0", "");
+
+        // open Weekly/report, edit, Save
+        assertThat(h.loadScript("Weekly/report")).contains("result='weekly'");
+        h.saveScript("report", "result='weekly edited'", "wd", "me", "Weekly", "2.0", "3.12", "");
+        assertThat(repo.loadScriptByPath("Weekly/report").getCode()).isEqualTo("result='weekly edited'");
+        assertThat(repo.loadScriptByPath("/report").getCode()).isEqualTo("result='top'");
+        // the top-level one is opened as /report and saved with folder ""
+        assertThat(h.loadScript("/report")).contains("result='top'");
+        h.saveScript("report", "result='top edited'", "", "me", "", "1.0", "", "");
+        assertThat(repo.loadScriptByPath("Weekly/report").getCode()).isEqualTo("result='weekly edited'");
+        // __init__ in two folders: a bare load is refused, the exact paths load and save each their own
+        assertThatThrownBy(() -> h.loadScript("__init__")).hasMessageContaining("Folder/Name");
+        h.saveScript("__init__", "result='alpha edited'", "", "me", "Alpha", "1.0", "", "");
+        assertThat(repo.loadScriptByPath("Alpha/__init__").getCode()).isEqualTo("result='alpha edited'");
+        assertThat(repo.loadScriptByPath("Beta/__init__").getCode()).isEqualTo("result='beta'");
+        assertThat(repo.loadScriptByPath("/__init__")).isNull();
+    }
+
     @Test
     void anRpcSaveAppliesTheSameLimitsAsRest() throws Exception {
         GatewayHook hook = mock(GatewayHook.class);

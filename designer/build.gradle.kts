@@ -50,6 +50,7 @@ dependencies {
     compileOnly(libs.autocomplete)
     compileOnly(libs.rstaui)
     testImplementation(libs.rsyntaxtextarea)
+    testImplementation(libs.ignition.designer.api)  // Python3RestClient names DesignerContext; the tests construct the client
 
     // FlatLaf dependency REMOVED 30/07/2026 (was `implementation(libs.flatlaf)` 3.4.1).
     // Same "plain implementation isn't bundled" gap as above applied here too, except the

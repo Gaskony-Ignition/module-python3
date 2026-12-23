@@ -304,8 +304,8 @@ public class Python3ScriptConsole extends JPanel {
 
     private void updateScriptNameBar(String name) {
         if (name != null && !name.isEmpty()) {
-            loadedScriptName = name;
-            scriptNameLabel.setText("Script: " + name);
+            loadedScriptName = name;   // the exact path ("Folder/Name" or "/Name"), not the bare name
+            scriptNameLabel.setText("Script: " + name.replaceAll("^/+", ""));
             scriptNameBar.setVisible(true);
         } else {
             loadedScriptName = null;
@@ -613,8 +613,9 @@ public class Python3ScriptConsole extends JPanel {
                     }
 
                     // Build list of script names
+                    // shown as Folder/Name, so two scripts of one name in different folders can be told apart
                     String[] scriptNames = scripts.stream()
-                            .map(ScriptMetadata::getName)
+                            .map(s -> s.getPath().replaceAll("^/+", ""))
                             .toArray(String[]::new);
 
                     String selected = (String) javax.swing.JOptionPane.showInputDialog(
@@ -628,7 +629,7 @@ public class Python3ScriptConsole extends JPanel {
                     );
 
                     if (selected != null) {
-                        loadScriptByName(selected);
+                        loadScriptByName(Python3RestClient.exactPath(selected));
                     }
                 } catch (Exception ex) {
                     logger.error("Failed to list scripts", ex);
@@ -652,8 +653,9 @@ public class Python3ScriptConsole extends JPanel {
                     SavedScript script = get();
                     codeEditor.setText(script.getCode());
                     codeEditor.setCaretPosition(0);
-                    updateScriptNameBar(script.getName());
-                    statusBar.setStatus("Loaded: " + script.getName(),
+                    updateScriptNameBar(Python3RestClient.exactPath(script.folderPath() == null || script.folderPath().isEmpty()
+                            ? script.getName() : script.folderPath() + "/" + script.getName()));
+                    statusBar.setStatus("Loaded: " + loadedScriptName.replaceAll("^/+", ""),
                             ModernStatusBar.MessageType.SUCCESS);
                 } catch (Exception ex) {
                     logger.error("Failed to load script: {}", name, ex);
@@ -684,12 +686,15 @@ public class Python3ScriptConsole extends JPanel {
                 protected void done() {
                     try {
                         get();
-                        statusBar.setStatus("Saved: " + loadedScriptName,
+                        statusBar.setStatus("Saved: " + loadedScriptName.replaceAll("^/+", ""),
                                 ModernStatusBar.MessageType.SUCCESS);
                     } catch (Exception ex) {
                         logger.error("Failed to save script", ex);
                         statusBar.setStatus("Save failed",
                                 ModernStatusBar.MessageType.ERROR);
+                        // the reason (a refused name clash, a missing role) is shown, never swallowed
+                        DarkDialog.showMessage(Python3ScriptConsole.this,
+                                "Failed to save script: " + ex.getMessage(), "Error");
                     }
                 }
             }.execute();
@@ -735,7 +740,7 @@ public class Python3ScriptConsole extends JPanel {
             protected void done() {
                 try {
                     get();
-                    updateScriptNameBar(trimmedName);
+                    updateScriptNameBar(Python3RestClient.exactPath(trimmedName));
                     statusBar.setStatus("Saved: " + trimmedName,
                             ModernStatusBar.MessageType.SUCCESS);
                 } catch (Exception ex) {

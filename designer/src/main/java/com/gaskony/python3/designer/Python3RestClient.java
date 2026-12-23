@@ -59,7 +59,8 @@ public class Python3RestClient {
     }
 
     /** Lazily create the module-RPC proxy bound to this module and the default proto serializer. */
-    private Python3Rpc rpc() {
+    // package-private so a test can supply the RPC the client talks to
+    Python3Rpc rpc() {
         Python3Rpc local = rpc;
         if (local == null) {
             synchronized (this) {
@@ -582,7 +583,25 @@ public class Python3RestClient {
             return script;
         }
 
-        throw new IOException("Failed to load script: " + name);
+        // Not found is its own type: a save treats it as "a new script"; any other failure (a 409 for a bare name that
+        // matches scripts in several folders, a lost connection) must reach the user, never be read as "new".
+        throw new ScriptNotFoundException("Failed to load script: " + name);
+    }
+
+    /** The gateway has no script at the path asked for. */
+    public static class ScriptNotFoundException extends IOException {
+        public ScriptNotFoundException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * The exact form of a script's path for the gateway: "Folder/Name", or "/Name" for the top level. A bare name is
+     * not exact: it matches a top-level script, else a script of that name in any one folder.
+     */
+    static String exactPath(String nameOrPath) {
+        String p = nameOrPath.replaceAll("^/+|/+$", "").trim();
+        return p.indexOf('/') < 0 ? "/" + p : p;
     }
 
     /**
@@ -640,17 +659,17 @@ public class Python3RestClient {
      */
     public void saveScript(String nameOrPath, String code, String description) throws IOException {
         // The Console and the Project Browser pass "Folder/Name"; the script is saved back to that folder.
-        String path = nameOrPath.replaceAll("^/+|/+$", "");
+        String path = exactPath(nameOrPath);
         int slash = path.lastIndexOf('/');
         String name = path.substring(slash + 1);
         SavedScript existing;
         try {
             existing = loadScript(path);
-        } catch (IOException e) {
-            existing = null;   // a new script
+        } catch (ScriptNotFoundException e) {
+            existing = null;   // a new script; every other IOException is thrown to the caller
         }
         String[] f = saveFields(existing, description);
-        String folder = existing == null && slash >= 0 ? path.substring(0, slash) : f[2];
+        String folder = existing == null && slash > 0 ? path.substring(0, slash) : f[2];
         saveScript(name, code, f[0], f[1], folder, f[3], f[4]);
     }
 
