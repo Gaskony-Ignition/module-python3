@@ -1,3 +1,4 @@
+import PythonStatus from './PythonStatus'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
   Activity, Layers, Code2, Package,
@@ -267,6 +268,8 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
       </div>
 
       {/* Quick Actions */}
+      <PythonStatus variant="card" />
+
       <div>
         <div className="dashboard-section-label">Quick Actions</div>
         <div className="dashboard-quick-actions">

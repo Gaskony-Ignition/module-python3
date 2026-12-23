@@ -10,6 +10,8 @@ interface SidebarProps {
   activeView: string
   onNavigate: (view: string) => void
   gatewayUrl?: string
+  /** Views holding unsaved work; they get a dot. */
+  unsavedViews?: string[]
 }
 
 interface NavItem {
@@ -31,7 +33,7 @@ const navItems: NavItem[] = [
 
 const STORAGE_KEY = 'python3-sidebar-collapsed'
 
-function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
+function Sidebar({ activeView, onNavigate, gatewayUrl, unsavedViews = [] }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     return localStorage.getItem(STORAGE_KEY) === 'true'
   })
@@ -105,6 +107,7 @@ function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
                 <Icon size={18} />
               </span>
               <span className="nav-sidebar-item-label">{item.label}</span>
+              {unsavedViews.includes(item.id) && <span className="nav-sidebar-unsaved" data-testid={`unsaved-${item.id}`} title="Unsaved changes" aria-label="unsaved changes">●</span>}
               {(isCollapsed || !item.enabled) && (
                 <span className="nav-sidebar-tooltip">
                   {item.enabled ? item.label : `${item.label} - Coming Soon`}

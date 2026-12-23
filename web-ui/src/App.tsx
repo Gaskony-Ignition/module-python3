@@ -12,7 +12,8 @@ import PackagesView from './components/PackagesView'
 import DiagnosticsView from './components/DiagnosticsView'
 import LogsView from './components/LogsView'
 import Toast from './components/Toast'
-import { initSession } from './utils/api'
+import PythonStatus from './components/PythonStatus'
+import { initSession, getSessionError } from './utils/api'
 import './styles.css'
 import './App.css'
 
@@ -53,6 +54,9 @@ function AppContent() {
   const [activeView, setActiveView] = useState<string>('dashboard')
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'auth_required'>('connecting')
   const [toasts, setToasts] = useState<ToastEntry[]>([])
+  const [ideDirty, setIdeDirty] = useState(false)
+  const [ideVisited, setIdeVisited] = useState(false)
+  const [sessionError, setSessionError] = useState<string | null>(null)
   const healthCheckIntervalRef = useRef<number | null>(null)
   const healthCheckAttempts = useRef<number>(0)
   const currentHealthInterval = useRef<number>(5000)
@@ -101,6 +105,7 @@ function AppContent() {
     // Initialize CSRF session token before any POST requests are made
     const init = async () => {
       await initSession()
+      setSessionError(getSessionError())
       checkHealth()
     }
     init()
@@ -111,12 +116,14 @@ function AppContent() {
     }
   }, [checkHealth])
 
+  useEffect(() => { if (activeView === 'ide') setIdeVisited(true) }, [activeView])
+
   const renderView = () => {
     switch (activeView) {
       case 'dashboard':
         return <DashboardView gatewayUrl={GATEWAY_URL} onNavigate={setActiveView} />
       case 'ide':
-        return <IDEView gatewayUrl={GATEWAY_URL} />
+        return null // rendered below, kept mounted so unsaved code survives a view switch
       case 'scripts':
         return <ScriptsView gatewayUrl={GATEWAY_URL} showToast={showToast} />
       case 'versions':
@@ -166,12 +173,23 @@ function AppContent() {
             Unable to connect to Python 3 Integration gateway. Retrying...
           </div>
         )}
+        <PythonStatus variant="banner" />
+        {sessionError && (
+          <div className="connection-banner" role="alert" data-testid="role-banner">
+            {sessionError}
+          </div>
+        )}
         <div className="app-outer-layout">
-          <Sidebar activeView={activeView} onNavigate={setActiveView} gatewayUrl={GATEWAY_URL} />
+          <Sidebar activeView={activeView} onNavigate={setActiveView} gatewayUrl={GATEWAY_URL} unsavedViews={ideDirty ? ['ide'] : []} />
           <div className="app-content-area">
             <main id="main-content" className="main-content" tabIndex={-1}>
               <ErrorBoundary>
                 {renderView()}
+                {(ideVisited || activeView === 'ide') && (
+                  <div style={{ display: activeView === 'ide' ? 'contents' : 'none' }}>
+                    <IDEView gatewayUrl={GATEWAY_URL} onDirtyChange={setIdeDirty} />
+                  </div>
+                )}
               </ErrorBoundary>
             </main>
             <GlobalStatusBar gatewayUrl={GATEWAY_URL} />

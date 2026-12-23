@@ -109,6 +109,7 @@ class MonitoringHandlers {
      */
     JsonObject handleSetPoolSize(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("pool-size", res, () -> {
+            Python3RestEndpoints.requireRole(req, "change the pool size", true);
             Python3RestEndpoints.validateCSRFIfSession(req);
 
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
@@ -153,6 +154,33 @@ class MonitoringHandlers {
             response.addProperty("available", available);
             response.addProperty("status", available ? "HEALTHY" : "DOWN");
             response.addProperty("timestamp", System.currentTimeMillis());
+            return response;
+        });
+    }
+
+    /**
+     * Handle GET /status - whether a Python was found, why not, and what to do about it.
+     *
+     * Response: {"state": "ready|starting|failed", "pythonFound": bool, "pythonVersion", "pythonPath",
+     * "source", "reason", "fix": ["..."], "autoDownload": bool, "versions": [...]}
+     */
+    JsonObject handleStatus(RequestContext req, HttpServletResponse res) {
+        return Python3RestEndpoints.withHandler("status", res, () -> {
+            JsonObject response = new JsonObject();
+            for (Map.Entry<String, Object> e : ctx.scriptModule.getPythonStatus().entrySet()) {
+                Object v = e.getValue();
+                if (v instanceof java.util.Collection) {
+                    JsonArray arr = new JsonArray();
+                    for (Object item : (java.util.Collection<?>) v) {
+                        arr.add(String.valueOf(item));
+                    }
+                    response.add(e.getKey(), arr);
+                } else if (v instanceof Boolean) {
+                    response.addProperty(e.getKey(), (Boolean) v);
+                } else if (v != null) {
+                    response.addProperty(e.getKey(), v.toString());
+                }
+            }
             return response;
         });
     }
@@ -461,12 +489,28 @@ class MonitoringHandlers {
 
             ctx.distributionManager.installVersion(version);
 
+            // Start the new interpreter's pool now, so it can be used without restarting the module.
+            String execPath = ctx.distributionManager.getVersionExecutablePath(version);
+            boolean poolStarted = false;
+            String poolNote = "";
+            if (ctx.poolManager != null && execPath != null) {
+                try {
+                    ctx.poolManager.addPool(version, execPath, ctx.scriptModule.getConfiguredPoolSize());
+                    poolStarted = true;
+                } catch (Exception e) {
+                    logger.error("Python {} installed but its pool did not start", version, e);
+                    poolNote = " It installed, but its processes did not start (" + e.getMessage() + "); restart the module to retry.";
+                }
+            }
+
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
             response.addProperty("version", version);
             response.addProperty("fullVersion", ctx.distributionManager.getFullVersion(version));
-            response.addProperty("pythonPath", ctx.distributionManager.getVersionExecutablePath(version));
-            response.addProperty("message", "Python " + version + " installed successfully");
+            response.addProperty("pythonPath", execPath);
+            response.addProperty("poolStarted", poolStarted);
+            response.addProperty("message", "Python " + version + " installed"
+                    + (poolStarted ? " and ready to use." : ".") + poolNote);
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });
@@ -498,9 +542,8 @@ class MonitoringHandlers {
 
             version = version.trim();
 
-            if (ctx.poolManager != null && ctx.poolManager.isVersionAvailable(version)) {
-                logger.warn("Uninstalling Python {} which has an active pool. Pool will become invalid.", version);
-            }
+            // Stop its pool first (the default version's pool cannot be stopped: this throws and nothing is deleted).
+            boolean poolStopped = ctx.poolManager != null && ctx.poolManager.removePool(version);
 
             logger.info("Uninstalling Python version: {}", version);
             ctx.distributionManager.uninstallVersion(version);
@@ -508,7 +551,7 @@ class MonitoringHandlers {
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
             response.addProperty("version", version);
-            response.addProperty("message", "Python " + version + " uninstalled successfully. Restart module to update pools.");
+            response.addProperty("message", "Python " + version + " uninstalled" + (poolStopped ? " and its processes stopped." : "."));
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });

@@ -227,7 +227,7 @@ public class Python3RpcHandler implements Python3Rpc {
                     result = sm.callModule(str(a, 0), str(a, 1), list(a, 2), map(a, 3));
                     break;
                 case "callScript":
-                    result = sm.callScript(str(a, 0), list(a, 1), map(a, 2));
+                    result = sm.callScript(str(a, 0), list(a, 1), map(a, 2), str(a, 3));
                     break;
                 default:
                     throw new IllegalArgumentException("Unknown scripting function: " + function);

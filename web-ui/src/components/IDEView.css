@@ -502,3 +502,9 @@
 .app-wrapper .ide-loaded-script-bar strong {
   color: var(--accent-primary);
 }
+
+.ide-unsaved { color: var(--warning, #d97706); margin-left: 8px; }
+.nav-sidebar-unsaved { color: var(--warning, #d97706); margin-left: 6px; font-size: 10px; }
+.ide-saveas-form { display: flex; flex-direction: column; gap: 12px; min-width: 320px; }
+.ide-saveas-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ide-saveas-form input { padding: 6px 8px; }

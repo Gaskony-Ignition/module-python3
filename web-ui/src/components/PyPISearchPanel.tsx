@@ -56,7 +56,12 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
       const data = await apiGet<SearchResponse>(
         `/api/v1/packages/search-pypi?q=${encodeURIComponent(q.trim())}`
       )
-      setResults(data.results || [])
+      if ((data as { success?: boolean; error?: string }).success === false) {
+        setError((data as { error?: string }).error || 'Search failed')
+        setResults([])
+      } else {
+        setResults(data.results || [])
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Search failed')
       setResults([])

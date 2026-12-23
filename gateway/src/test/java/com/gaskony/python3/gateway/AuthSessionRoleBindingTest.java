@@ -140,8 +140,8 @@ class AuthSessionRoleBindingTest {
 
         assertThat(result).isNotNull();
         assertThat(result.has("error")).isTrue();
-        assertThat(result.get("error").getAsString().toLowerCase())
-            .contains("forbidden");
+        assertThat(result.get("error").getAsString())
+            .contains("none of the Ignition roles needed");
         verify(securityService, never()).generateApiToken(any(SecurityMode.class), anyLong());
     }
 

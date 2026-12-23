@@ -3,11 +3,14 @@ import CodeEditor from './CodeEditor'
 import OutputPanel from './OutputPanel'
 import ExecutionToolbar from './ExecutionToolbar'
 import VersionSelector from './VersionSelector'
+import Modal from './Modal'
 import { apiGet, apiPost } from '../utils/api'
 import './IDEView.css'
 
 interface Props {
   gatewayUrl: string
+  /** Lets the app show an unsaved marker on the sidebar item. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 interface ScriptEntry {
@@ -21,6 +24,7 @@ interface ScriptLoadData {
   code: string
   description: string
   folderPath?: string
+  pythonVersion?: string
 }
 
 const DEFAULT_CODE = `# Create or load a script to get started\n`
@@ -32,8 +36,18 @@ const SPLIT_DIR_KEY = 'python3-ide-split-dir'
 
 type SplitDirection = 'vertical' | 'horizontal'
 
-function IDEView({ gatewayUrl }: Props) {
+function IDEView({ gatewayUrl, onDirtyChange }: Props) {
   const [code, setCode] = useState(DEFAULT_CODE)
+  // What was last saved or loaded; the editor is "unsaved" whenever it differs.
+  const [savedCode, setSavedCode] = useState(DEFAULT_CODE)
+  // The loaded script's folder and description, so a save writes back to the same file
+  // instead of a second copy at the root with the description blanked.
+  const [loadedMeta, setLoadedMeta] = useState<{ folderPath: string; description: string }>({ folderPath: '', description: '' })
+  const [saveAsOpen, setSaveAsOpen] = useState(false)
+  const [saveAsName, setSaveAsName] = useState('')
+  const [saveAsFolder, setSaveAsFolder] = useState('')
+  const [saveAsDescription, setSaveAsDescription] = useState('')
+  const dirty = code !== savedCode
   const [output, setOutput] = useState('')
   const [error, setError] = useState('')
   const [executionTime, setExecutionTime] = useState<number | null>(null)
@@ -67,6 +81,8 @@ function IDEView({ gatewayUrl }: Props) {
           const data = (raw.script || raw) as ScriptLoadData
           if (data.code) {
             setCode(data.code)
+            setSavedCode(data.code)
+            setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
             setLoadedScriptName(lastScript)
           }
         })
@@ -111,7 +127,11 @@ function IDEView({ gatewayUrl }: Props) {
     try {
       const raw = await apiGet<Record<string, unknown>>(`/api/v1/scripts/load/${encodeURIComponent(name)}`)
       const data = (raw.script || raw) as ScriptLoadData
+      if (dirty && !window.confirm('Loading another script will discard your unsaved changes. Continue?')) return
       setCode(data.code || '')
+      setSavedCode(data.code || '')
+      setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
+      setSelectedVersion(data.pythonVersion || '')
       setLoadedScriptName(name)
       localStorage.setItem(LAST_SCRIPT_KEY, name)
       setOutput('')
@@ -120,7 +140,7 @@ function IDEView({ gatewayUrl }: Props) {
     } catch (err) {
       setError(`Failed to load script: ${err instanceof Error ? err.message : err}`)
     }
-  }, [])
+  }, [dirty])
 
   // ---- Execute ----
   const handleExecute = useCallback(async () => {
@@ -165,21 +185,22 @@ function IDEView({ gatewayUrl }: Props) {
     }
   }, [code, isExecuting, selectedVersion])
 
-  // ---- Save (auto-save if script loaded, otherwise falls through to Save As) ----
+  // ---- Save (writes back to the loaded script; with none loaded it opens Save As) ----
   const handleSave = useCallback(async () => {
     if (!loadedScriptName) {
-      // No script loaded — behave like Save As
-      handleSaveAs()
+      openSaveAs()
       return
     }
 
     try {
       const data = await apiPost<{ success?: boolean; error?: string; message?: string }>(
         '/api/v1/scripts/save',
-        { name: loadedScriptName, code },
+        { name: loadedScriptName, code, description: loadedMeta.description, folderPath: loadedMeta.folderPath, pythonVersion: selectedVersion },
         10_000,
       )
       if (data.success !== false) {
+        setSavedCode(code)
+        setError('')
         setOutput(prev => (prev ? prev + '\n' : '') + `[Saved "${loadedScriptName}"]`)
       } else {
         setError(`Save failed: ${data.error ?? data.message ?? 'Unknown error'}`)
@@ -187,33 +208,44 @@ function IDEView({ gatewayUrl }: Props) {
     } catch (err) {
       setError(`Save failed: ${err instanceof Error ? err.message : 'Network error'}`)
     }
-  }, [code, loadedScriptName]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [code, loadedScriptName, loadedMeta, selectedVersion]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ---- Save As (always prompts for new name) ----
-  const handleSaveAs = useCallback(async () => {
-    const defaultName = loadedScriptName || 'My Script'
-    const name = window.prompt('Script name:', defaultName)
-    if (!name || !name.trim()) return
+  // ---- Save As: one dialog with name, folder and description ----
+  function openSaveAs() {
+    setSaveAsName(loadedScriptName || '')
+    setSaveAsFolder(loadedMeta.folderPath)
+    setSaveAsDescription(loadedMeta.description)
+    fetchScripts()
+    setSaveAsOpen(true)
+  }
 
-    const description = window.prompt('Description (optional):', '') ?? ''
-
+  const handleSaveAsConfirm = useCallback(async () => {
+    const name = saveAsName.trim()
+    if (!name) return
+    const folderPath = saveAsFolder.trim().replace(/^\/+|\/+$/g, '')
     try {
       const data = await apiPost<{ success?: boolean; error?: string; message?: string }>(
         '/api/v1/scripts/save',
-        { name: name.trim(), code, description },
+        { name, code, description: saveAsDescription, folderPath, pythonVersion: selectedVersion },
         10_000,
       )
       if (data.success !== false) {
-        setLoadedScriptName(name.trim())
-        localStorage.setItem(LAST_SCRIPT_KEY, name.trim())
-        setOutput(prev => (prev ? prev + '\n' : '') + `[Saved as "${name.trim()}"]`)
+        setSaveAsOpen(false)
+        setLoadedScriptName(name)
+        setLoadedMeta({ folderPath, description: saveAsDescription })
+        setSavedCode(code)
+        setError('')
+        localStorage.setItem(LAST_SCRIPT_KEY, name)
+        setOutput(prev => (prev ? prev + '\n' : '') + `[Saved as "${name}"${folderPath ? ` in ${folderPath}` : ''}]`)
       } else {
         setError(`Save failed: ${data.error ?? data.message ?? 'Unknown error'}`)
+        setSaveAsOpen(false)
       }
     } catch (err) {
       setError(`Save failed: ${err instanceof Error ? err.message : 'Network error'}`)
+      setSaveAsOpen(false)
     }
-  }, [code, loadedScriptName])
+  }, [code, saveAsName, saveAsFolder, saveAsDescription, selectedVersion])
 
   // ---- Clear ----
   const handleClear = useCallback(() => {
@@ -223,13 +255,41 @@ function IDEView({ gatewayUrl }: Props) {
   }, [])
 
   const handleClearAll = useCallback(() => {
+    if (dirty && !window.confirm('Clear the editor? Your unsaved changes will be lost.')) return
     setCode(DEFAULT_CODE)
+    setSavedCode(DEFAULT_CODE)
+    setLoadedMeta({ folderPath: '', description: '' })
     setOutput('')
     setError('')
     setExecutionTime(null)
     setLoadedScriptName(null)
     localStorage.removeItem(LAST_SCRIPT_KEY)
+  }, [dirty])
+
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+
+  // Ctrl+S / Cmd+S saves (the toolbar tooltip has always promised it); the editor also binds it
+  // so the browser's own "save page" never opens while the cursor is in the code.
+  const saveRef = useRef(handleSave)
+  useEffect(() => { saveRef.current = handleSave }, [handleSave])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        saveRef.current()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
   }, [])
+
+  // Closing the tab with unsaved code asks first.
+  useEffect(() => {
+    if (!dirty) return
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault() }
+    window.addEventListener('beforeunload', onUnload)
+    return () => window.removeEventListener('beforeunload', onUnload)
+  }, [dirty])
 
   // ---- Split toggle ----
   const handleToggleSplit = useCallback(() => {
@@ -298,7 +358,7 @@ function IDEView({ gatewayUrl }: Props) {
         onExecute={handleExecute}
         onClear={handleClearAll}
         onSave={handleSave}
-        onSaveAs={handleSaveAs}
+        onSaveAs={openSaveAs}
         isExecuting={isExecuting}
         splitDirection={splitDirection}
         onToggleSplit={handleToggleSplit}
@@ -355,11 +415,41 @@ function IDEView({ gatewayUrl }: Props) {
       </ExecutionToolbar>
 
       {/* Loaded script indicator */}
-      {loadedScriptName && (
+      {(loadedScriptName || dirty) && (
         <div className="ide-loaded-script-bar">
-          Editing: <strong>{loadedScriptName}</strong>
+          {loadedScriptName
+            ? <>Editing: <strong>{loadedMeta.folderPath ? `${loadedMeta.folderPath}/` : ''}{loadedScriptName}</strong></>
+            : <>Not saved yet</>}
+          {dirty && <span className="ide-unsaved" data-testid="unsaved-marker" title="Unsaved changes"> ● unsaved changes</span>}
         </div>
       )}
+
+      <Modal
+        isOpen={saveAsOpen}
+        onClose={() => setSaveAsOpen(false)}
+        title="Save script"
+        footer={(
+          <>
+            <button className="exec-toolbar-btn exec-toolbar-btn--ghost" onClick={() => setSaveAsOpen(false)}>Cancel</button>
+            <button className="exec-toolbar-btn exec-toolbar-btn--run" onClick={handleSaveAsConfirm} disabled={!saveAsName.trim()}>Save</button>
+          </>
+        )}
+      >
+        <div className="ide-saveas-form">
+          <label>Name
+            <input aria-label="Script name" value={saveAsName} onChange={e => setSaveAsName(e.target.value)} autoFocus />
+          </label>
+          <label>Folder (leave empty for the top level)
+            <input aria-label="Folder" list="ide-folders" value={saveAsFolder} onChange={e => setSaveAsFolder(e.target.value)} placeholder="e.g. Reports/Daily" />
+            <datalist id="ide-folders">
+              {Object.keys(folderMap).sort().map(f => <option key={f} value={f} />)}
+            </datalist>
+          </label>
+          <label>Description (optional)
+            <input aria-label="Description" value={saveAsDescription} onChange={e => setSaveAsDescription(e.target.value)} />
+          </label>
+        </div>
+      </Modal>
 
       {/* Content area (switches between column and row layout) */}
       <div className={`ide-content-area ide-content-area--${splitDirection}`}>
@@ -369,6 +459,7 @@ function IDEView({ gatewayUrl }: Props) {
             value={code}
             onChange={setCode}
             onExecute={handleExecute}
+            onSave={handleSave}
           />
         </div>
 

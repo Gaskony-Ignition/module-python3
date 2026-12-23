@@ -67,6 +67,11 @@ public class Python3ClientFunctions {
         return call("callScript", scriptPath, args, kwargs);
     }
 
+    public Object callScript(String scriptPath, List<Object> args, Map<String, Object> kwargs,
+                             String pythonVersion) throws Exception {
+        return call("callScript", scriptPath, args, kwargs, pythonVersion);
+    }
+
     private Object call(String function, Object... args) throws Exception {
         JsonArray arr = new JsonArray();
         for (Object a : args) {

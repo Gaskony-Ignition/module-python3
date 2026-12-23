@@ -53,6 +53,7 @@ class ScriptAndPackageHandlers {
      */
     JsonObject handleSaveScript(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("scripts/save", res, () -> {
+            Python3RestEndpoints.requireRole(req, "save scripts", false);
             Python3RestEndpoints.validateCSRFIfSession(req);
 
             if (ctx.scriptRepository == null) {
@@ -77,8 +78,11 @@ class ScriptAndPackageHandlers {
 
             Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + ", folder=" + folderPath);
 
+            String pythonVersion = requestBody.has("pythonVersion") && !requestBody.get("pythonVersion").isJsonNull()
+                    ? requestBody.get("pythonVersion").getAsString() : null;
+
             Python3ScriptRepository.SavedScript script = ctx.scriptRepository.saveScript(
-                name, code, description, author, folderPath, version
+                name, code, description, author, folderPath, version, pythonVersion
             );
 
             JsonObject response = new JsonObject();
@@ -93,6 +97,7 @@ class ScriptAndPackageHandlers {
             scriptJson.addProperty("lastModified", script.getLastModified());
             scriptJson.addProperty("folderPath", script.getFolderPath());
             scriptJson.addProperty("version", script.getVersion());
+            scriptJson.addProperty("pythonVersion", script.getPythonVersion());
             response.add("script", scriptJson);
 
             logger.info("REST API: Script saved: {} in folder: {}", name, folderPath);
@@ -139,6 +144,7 @@ class ScriptAndPackageHandlers {
             scriptJson.addProperty("lastModified", script.getLastModified());
             scriptJson.addProperty("folderPath", script.getFolderPath());
             scriptJson.addProperty("version", script.getVersion());
+            scriptJson.addProperty("pythonVersion", script.getPythonVersion());
             response.add("script", scriptJson);
 
             logger.debug("REST API: Script loaded: {}", name);
@@ -173,6 +179,8 @@ class ScriptAndPackageHandlers {
                 scriptJson.addProperty("lastModified", script.getLastModified());
                 scriptJson.addProperty("folderPath", script.getFolderPath());
                 scriptJson.addProperty("version", script.getVersion());
+                scriptJson.addProperty("pythonVersion", script.getPythonVersion());
+            scriptJson.addProperty("pythonVersion", script.getPythonVersion());
                 scriptsArray.add(scriptJson);
             }
             response.add("scripts", scriptsArray);
@@ -189,6 +197,7 @@ class ScriptAndPackageHandlers {
      */
     JsonObject handleDeleteScript(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("scripts/delete", res, () -> {
+            Python3RestEndpoints.requireRole(req, "delete scripts", false);
             Python3RestEndpoints.validateCSRFIfSession(req);
 
             if (ctx.scriptRepository == null) {
@@ -524,78 +533,10 @@ class ScriptAndPackageHandlers {
         query = query.trim();
         JsonArray results = new JsonArray();
 
-        HttpClient client = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
-
         try {
-            // Step 1: Try exact match via PyPI JSON API
-            JsonObject exactMatch = fetchPyPIPackageInfo(client, query);
-            if (exactMatch != null) {
-                results.add(exactMatch);
-            }
-
-            // Step 2: HTML search fallback for broader results
-            String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
-            URI uri = URI.create("https://pypi.org/search/?q=" + encoded + "&page=1");
-
-            HttpRequest request = HttpRequest.newBuilder()
-                .uri(uri)
-                .timeout(Duration.ofSeconds(15))
-                .header("Accept", "text/html")
-                .header("User-Agent", "IgnitionPython3Module/3.5.0")
-                .GET()
-                .build();
-
-            HttpResponse<String> httpResponse = client.send(request, HttpResponse.BodyHandlers.ofString());
-            String html = httpResponse.body();
-
-            // v3.5.0: Updated regex patterns to match current PyPI HTML structure
-            Pattern[] patterns = {
-                // Current PyPI structure (2024+)
-                Pattern.compile(
-                    "<a[^>]*class=\"[^\"]*package-snippet[^\"]*\"[^>]*>.*?" +
-                    "<span[^>]*class=\"[^\"]*package-snippet__name[^\"]*\"[^>]*>\\s*([^<]+?)\\s*</span>.*?" +
-                    "<span[^>]*class=\"[^\"]*package-snippet__version[^\"]*\"[^>]*>\\s*([^<]+?)\\s*</span>.*?" +
-                    "<p[^>]*class=\"[^\"]*package-snippet__description[^\"]*\"[^>]*>\\s*([^<]*?)\\s*</p>",
-                    Pattern.DOTALL
-                ),
-                // Alternative: h3/span based pattern
-                Pattern.compile(
-                    "<h3[^>]*class=\"[^\"]*package-snippet__title[^\"]*\"[^>]*>.*?" +
-                    "<span[^>]*class=\"[^\"]*package-snippet__name[^\"]*\"[^>]*>\\s*([^<]+?)\\s*</span>.*?" +
-                    "<span[^>]*class=\"[^\"]*package-snippet__version[^\"]*\"[^>]*>\\s*([^<]+?)\\s*</span>.*?" +
-                    "<p[^>]*class=\"[^\"]*package-snippet__description[^\"]*\"[^>]*>\\s*([^<]*?)\\s*</p>",
-                    Pattern.DOTALL
-                ),
-            };
-
-            java.util.Set<String> addedNames = new java.util.HashSet<>();
-            if (exactMatch != null) {
-                addedNames.add(exactMatch.get("name").getAsString().toLowerCase());
-            }
-
-            int maxResults = 30;
-            for (Pattern pattern : patterns) {
-                Matcher matcher = pattern.matcher(html);
-                while (matcher.find() && results.size() < maxResults) {
-                    String name = matcher.group(1).trim();
-                    String version = matcher.group(2).trim();
-                    String summary = matcher.group(3).trim();
-
-                    if (!addedNames.contains(name.toLowerCase())) {
-                        JsonObject pkg = new JsonObject();
-                        pkg.addProperty("name", name);
-                        pkg.addProperty("version", version);
-                        pkg.addProperty("summary", summary);
-                        results.add(pkg);
-                        addedNames.add(name.toLowerCase());
-                    }
-                }
-                if (results.size() > 1) {
-                    break;
-                }
+            PyPISearch search = pypiSearch();
+            for (JsonObject pkg : search.search(query, 30)) {
+                results.add(pkg);
             }
 
             JsonObject response = new JsonObject();
@@ -609,16 +550,21 @@ class ScriptAndPackageHandlers {
 
         } catch (Exception e) {
             logger.error("REST API: /packages/search-pypi failed for query '{}'", query, e);
-            JsonObject response = new JsonObject();
-            response.addProperty("success", true);
-            response.addProperty("query", query);
-            response.addProperty("count", results.size());
-            response.add("results", results);
-            if (results.size() == 0) {
-                response.addProperty("warning", "Search failed: " + e.getMessage());
-            }
-            return response;
+            // A search that could not run is an error, not "no results": the UI shows the reason.
+            return ApiResponse.error("PyPI search failed: " + e.getMessage()
+                    + ". The gateway needs outbound HTTPS to pypi.org.");
         }
+    }
+
+    private PyPISearch pypiSearch;
+
+    private synchronized PyPISearch pypiSearch() {
+        if (pypiSearch == null) {
+            String base = System.getProperty("ignition.python3.pypi.url", "https://pypi.org");
+            java.nio.file.Path dir = java.nio.file.Paths.get(System.getProperty("ignition.python3.data.dir", "data/python3-integration"));
+            pypiSearch = new PyPISearch(base, dir.resolve("pypi-project-names.txt"));
+        }
+        return pypiSearch;
     }
 
     /**

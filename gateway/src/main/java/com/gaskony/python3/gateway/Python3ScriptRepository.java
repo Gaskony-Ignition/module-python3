@@ -91,6 +91,15 @@ public class Python3ScriptRepository {
      */
     public SavedScript saveScript(String name, String code, String description, String author,
                                   String folderPath, String version) throws IOException {
+        return saveScript(name, code, description, author, folderPath, version, null);
+    }
+
+    /**
+     * As above, and {@code pythonVersion} (for example "3.12") is the interpreter this script runs
+     * on when called without an explicit version; blank means the gateway's default Python.
+     */
+    public SavedScript saveScript(String name, String code, String description, String author,
+                                  String folderPath, String version, String pythonVersion) throws IOException {
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("Script name cannot be empty");
         }
@@ -117,6 +126,9 @@ public class Python3ScriptRepository {
         meta.addProperty("author", auth);
         meta.addProperty("createdDate", createdDate);
         meta.addProperty("version", ver);
+        if (pythonVersion != null && !pythonVersion.isBlank()) {
+            meta.addProperty("pythonVersion", pythonVersion.trim());
+        }
         Files.writeString(metaFile, GSON.toJson(meta),
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
@@ -186,7 +198,7 @@ public class Python3ScriptRepository {
         return scriptIndex.values().stream()
                 .map(s -> new ScriptMetadata(s.getId(), s.getName(), s.getDescription(),
                         s.getAuthor(), s.getCreatedDate(), s.getLastModified(),
-                        s.getFolderPath(), s.getVersion()))
+                        s.getFolderPath(), s.getVersion()).withPythonVersion(s.getPythonVersion()))
                 .collect(Collectors.toList());
     }
 
@@ -276,6 +288,7 @@ public class Python3ScriptRepository {
         String author = "Unknown";
         String createdDate = fileTime(pyFile);
         String version = "1.0";
+        String pythonVersion = null;
 
         Path metaFile = pyFile.getParent().resolve(fileBase + META_EXT);
         if (Files.exists(metaFile)) {
@@ -296,13 +309,16 @@ public class Python3ScriptRepository {
                 if (meta.has("version")) {
                     version = meta.get("version").getAsString();
                 }
+                if (meta.has("pythonVersion")) {
+                    pythonVersion = meta.get("pythonVersion").getAsString();
+                }
             } catch (Exception e) {
                 logger.warn("Bad meta for {}, using defaults: {}", pyFile.getFileName(), e.getMessage());
             }
         }
 
         return new SavedScript(sanitizeName(name), name, code, description, author,
-                createdDate, fileTime(pyFile), folderPath, version);
+                createdDate, fileTime(pyFile), folderPath, version, pythonVersion);
     }
 
     private String fileTime(Path p) {
@@ -501,10 +517,18 @@ public class Python3ScriptRepository {
         private final String lastModified;
         private final String folderPath;
         private final String version;
+        private final String pythonVersion;
 
         public SavedScript(String id, String name, String code, String description,
                            String author, String createdDate, String lastModified,
                            String folderPath, String version) {
+            this(id, name, code, description, author, createdDate, lastModified, folderPath, version, null);
+        }
+
+        public SavedScript(String id, String name, String code, String description,
+                           String author, String createdDate, String lastModified,
+                           String folderPath, String version, String pythonVersion) {
+            this.pythonVersion = pythonVersion;
             this.id = id;
             this.name = name;
             this.code = code;
@@ -516,6 +540,10 @@ public class Python3ScriptRepository {
             this.version = version;
         }
 
+        /** The Python this script runs on by default (e.g. "3.12"), or null for the gateway default. */
+        public String getPythonVersion() {
+            return pythonVersion;
+        }
         public String getId() {
             return id;
         }
@@ -553,6 +581,16 @@ public class Python3ScriptRepository {
         private final String lastModified;
         private final String folderPath;
         private final String version;
+        private String pythonVersion;
+
+        public String getPythonVersion() {
+            return pythonVersion;
+        }
+
+        public ScriptMetadata withPythonVersion(String v) {
+            this.pythonVersion = v;
+            return this;
+        }
 
         public ScriptMetadata(String id, String name, String description,
                               String author, String createdDate, String lastModified,

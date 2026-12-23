@@ -86,6 +86,16 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         return gatewayHook.getProcessPool();
     }
 
+    /** Whether a Python was found and a pool is running; see {@link GatewayHook#getPythonStatus()}. */
+    public Map<String, Object> getPythonStatus() {
+        return gatewayHook.getPythonStatus();
+    }
+
+    /** Processes per pool, as configured (also used for a pool started after a Python install). */
+    public int getConfiguredPoolSize() {
+        return gatewayHook.getPoolSize();
+    }
+
     /**
      * Get the pool manager for multi-version access (v3.1.0).
      */
@@ -929,6 +939,15 @@ public class Python3ScriptModule implements Python3RpcFunctions {
      */
     @Override
     public Object callScript(String scriptPath, List<Object> args, Map<String, Object> kwargs) throws Exception {
+        return callScript(scriptPath, args, kwargs, null);
+    }
+
+    /**
+     * As {@link #callScript(String, List, Map)}, on a chosen Python. With {@code pythonVersion} null
+     * the script's own saved version is used, and with none saved the gateway default.
+     */
+    public Object callScript(String scriptPath, List<Object> args, Map<String, Object> kwargs,
+                             String pythonVersion) throws Exception {
         // Administrator role gate at the Jython entry-point.
         // callScript executes a saved Python source from the repository which is
         // authored by Designers/Administrators, but the *invocation* of that
@@ -937,6 +956,12 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         requireAdministrator("callScript");
 
         logger.debug("callScript() called with path: {}", scriptPath);
+
+        // Audit every call, as exec and eval do: who ran which saved script, and how it ended.
+        Instant startTime = Instant.now();
+        String[] codeHash = {Python3SecurityUtils.hashCode(String.valueOf(scriptPath))};
+        boolean[] success = {false};
+        String[] errorMessage = {null};
 
         try {
             // Load the script from repository
@@ -955,6 +980,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
             }
 
             logger.debug("Loaded script: {} with code length: {}", script.getName(), script.getCode().length());
+            codeHash[0] = Python3SecurityUtils.hashCode(script.getCode());
 
             // Prepare variables to inject into the script
             Map<String, Object> variables = new HashMap<>();
@@ -974,7 +1000,10 @@ public class Python3ScriptModule implements Python3RpcFunctions {
                 kwargs != null ? kwargs.size() : 0);
 
             // Execute the script
-            Python3ProcessPool pool = getProcessPool();
+            String wantVersion = (pythonVersion != null && !pythonVersion.isBlank())
+                    ? pythonVersion.trim() : script.getPythonVersion();
+            Python3ProcessPool pool = (wantVersion != null && !wantVersion.isBlank())
+                    ? getPoolForVersion(wantVersion) : getProcessPool();
             if (pool == null) {
                 String errorMsg = "Python 3 process pool is not initialized. Check Gateway logs for initialization errors.";
                 logger.error(errorMsg);
@@ -985,6 +1014,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
 
             if (result.isSuccess()) {
                 logger.debug("Script executed successfully");
+                success[0] = true;
                 return result.getResult();
             } else {
                 String errorMsg = "Python error in script '" + scriptPath + "': " + result.getError();
@@ -997,7 +1027,26 @@ public class Python3ScriptModule implements Python3RpcFunctions {
 
         } catch (Python3Exception e) {
             logger.error("Failed to execute script: {}", scriptPath, e);
+            errorMessage[0] = e.getMessage();
             throw new RuntimeException("Failed to execute script '" + scriptPath + "': " + e.getMessage(), e);
+        } catch (RuntimeException e) {
+            errorMessage[0] = e.getMessage();
+            throw e;
+        } finally {
+            Python3AuditLogger auditLogger = getAuditLogger();
+            if (auditLogger != null) {
+                auditLogger.logExecution(new Python3AuditEvent(
+                    startTime,
+                    Python3SecurityUtils.getCurrentUser(),
+                    Python3SecurityUtils.getSourceIP(),
+                    SecurityMode.fromString(DEFAULT_SECURITY_MODE),
+                    codeHash[0],
+                    success[0],
+                    java.time.Duration.between(startTime, Instant.now()).toMillis(),
+                    errorMessage[0],
+                    Python3SecurityUtils.getEndpoint("SCRIPT", "system.python3.callScript " + scriptPath)
+                ));
+            }
         }
     }
 

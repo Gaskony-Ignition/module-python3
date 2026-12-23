@@ -49,6 +49,13 @@ class ScriptAndPackageHandlersTest {
 
     @BeforeEach
     void setUp() {
+        // The routes that change something now check the caller's Ignition roles; act as an administrator.
+        Python3RestEndpoints.setRoleResolverForTesting(new RoleResolver() {
+            @Override
+            java.util.Set<String> getRoles(RequestContext r) {
+                return java.util.Set.of("Administrator");
+            }
+        });
         when(req.getRequest()).thenReturn(httpReq);
         lenient().when(httpReq.getSession(false)).thenReturn(null);
         lenient().when(httpReq.getHeader("Authorization")).thenReturn(null);
@@ -82,6 +89,11 @@ class ScriptAndPackageHandlersTest {
     }
 
     // ===== handleSaveScript =====
+
+    @AfterEach
+    void restoreRoleResolver() {
+        Python3RestEndpoints.setRoleResolverForTesting(null);
+    }
 
     @Test
     void handleSaveScript_missingName_returnsError() throws Exception {
@@ -150,7 +162,7 @@ class ScriptAndPackageHandlersTest {
         when(savedScript.getVersion()).thenReturn("1.0");
 
         when(scriptRepository.saveScript(
-            eq("myscript"), eq("print('hello')"), any(), any(), any(), any()
+            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any()
         )).thenReturn(savedScript);
 
         JsonObject result = handlers.handleSaveScript(req, res);
@@ -160,7 +172,7 @@ class ScriptAndPackageHandlersTest {
         assertThat(result.getAsJsonObject("script").get("name").getAsString()).isEqualTo("myscript");
 
         verify(scriptRepository).saveScript(
-            eq("myscript"), eq("print('hello')"), any(), any(), any(), any()
+            eq("myscript"), eq("print('hello')"), any(), any(), any(), any(), any()
         );
     }
 

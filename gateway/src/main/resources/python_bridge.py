@@ -29,6 +29,18 @@ from typing import Any, Dict
 MAX_MEMORY_MB = int(os.environ.get('PYTHON3_MAX_MEMORY_MB', '2048'))
 MAX_CPU_SECONDS = int(os.environ.get('PYTHON3_MAX_CPU_SECONDS', '60'))
 
+def arm_cpu_limit():
+    """Allow MAX_CPU_SECONDS more CPU from now (POSIX). The hard limit stays unlimited so the soft
+    limit can be raised again for the next request."""
+    try:
+        import resource
+        used = resource.getrusage(resource.RUSAGE_SELF)
+        now = int(used.ru_utime + used.ru_stime)
+        resource.setrlimit(resource.RLIMIT_CPU, (now + MAX_CPU_SECONDS, resource.RLIM_INFINITY))
+    except (ImportError, ValueError, OSError):
+        pass  # Windows uses a Job Object below; nothing to arm per request
+
+
 # Apply resource limits (Unix/Linux and Windows)
 try:
     import platform
@@ -40,9 +52,10 @@ try:
     resource.setrlimit(resource.RLIMIT_AS, (max_memory_bytes, max_memory_bytes))
     print(f"Resource limit applied: Max memory = {MAX_MEMORY_MB}MB", file=sys.stderr)
 
-    # Set CPU time limit (prevents runaway CPU-intensive scripts)
-    resource.setrlimit(resource.RLIMIT_CPU, (MAX_CPU_SECONDS, MAX_CPU_SECONDS))
-    print(f"Resource limit applied: Max CPU time = {MAX_CPU_SECONDS}s", file=sys.stderr)
+    # CPU time limit (stops runaway scripts). It is armed per request by arm_cpu_limit() below,
+    # not here: RLIMIT_CPU counts the process's cumulative CPU, so a limit set once at start-up
+    # killed a warm worker after 60 s of CPU spread over many short executions.
+    print(f"Resource limit applied: Max CPU time = {MAX_CPU_SECONDS}s per execution", file=sys.stderr)
 
 except ImportError:
     # Windows doesn't have resource module - use Job Objects (v2.9.0 - HIGH-05 fix)
@@ -476,6 +489,7 @@ class PythonBridge:
 
     def process_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
         """Process a request and return response"""
+        arm_cpu_limit()
         command = request.get('command')
 
         # ``security_mode`` is accepted for protocol back-compat but ignored

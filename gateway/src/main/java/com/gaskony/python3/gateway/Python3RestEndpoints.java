@@ -315,10 +315,60 @@ public final class Python3RestEndpoints {
             JsonObject result = logic.execute();
             logger.debug("REST API: /{} completed", endpoint);
             return result;
+        } catch (SecurityException e) {
+            // A refused caller is a 403 the UI can show as written, not a 200 with a hidden flag.
+            logger.warn("REST API: /{} refused: {}", endpoint, e.getMessage());
+            res.setStatus(403);
+            return ApiResponse.error(e.getMessage());
         } catch (Exception e) {
             logger.error("REST API: /{} failed", endpoint, e);
             return ApiResponse.error(e.getMessage());
         }
+    }
+
+    private static volatile RoleResolver roleResolver = RoleResolver.getDefault();
+
+    /** Test hook, as {@link ExecutionHandlers#setRoleResolverForTesting}. Pass null to restore. */
+    static void setRoleResolverForTesting(RoleResolver resolver) {
+        roleResolver = (resolver != null) ? resolver : RoleResolver.getDefault();
+    }
+
+    /** The sentence shown to a user who lacks the role, naming the roles that would work. */
+    static String roleMessage(String action, boolean adminOnly) {
+        java.util.Set<String> roles = adminOnly ? RoleResolver.adminRoles() : RoleResolver.authorRoles();
+        return "You are signed in, but your account has none of the Ignition roles needed to " + action + " ("
+                + String.join(", ", roles) + "). Ask a gateway administrator to add one of them to your user, "
+                + "or to name your roles in -Dignition.python3.roles."
+                + (adminOnly ? "admin" : "author") + ".";
+    }
+
+    /**
+     * Role gate for the routes that change something. The caller's real Ignition roles are read from
+     * the gateway session; a caller with no session (a REST client holding a session token) is let
+     * through at author level only, because tokens are issued only to authors, never at admin level.
+     *
+     * @throws SecurityException naming the roles that would be accepted
+     */
+    static void requireRole(RequestContext req, String action, boolean adminOnly) {
+        java.util.Set<String> have = roleResolver.getRoles(req);
+        if (!have.isEmpty()) {
+            if (adminOnly ? RoleResolver.isAdminRole(have) : RoleResolver.isAuthorRole(have)) {
+                return;
+            }
+            throw new SecurityException(roleMessage(action, adminOnly));
+        }
+        if (!adminOnly && securityService != null) {
+            String h = req.getRequest().getHeader("Authorization");
+            if (h != null && h.startsWith("Bearer ")) {
+                try {
+                    securityService.determineSecurityMode(req);
+                    return;
+                } catch (SecurityException ignored) {
+                    // fall through to the refusal below
+                }
+            }
+        }
+        throw new SecurityException(roleMessage(action, adminOnly));
     }
 
     // CSRF Protection (v1.17.0) — delegated to CsrfProtection instance (v3.7.1)
@@ -703,6 +753,14 @@ public final class Python3RestEndpoints {
             .method(HttpMethod.GET)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkReadPermission)  // AUTH (read-only)
+            .mount();
+
+        // GET /data/python3integration/api/v1/status - Python found or why not, and the fix
+        routes.newRoute(ApiEndpoints.ROUTE_STATUS)
+            .handler(monitoring::handleStatus)
+            .method(HttpMethod.GET)
+            .type(RouteGroup.TYPE_JSON)
+            .accessControl(Python3RestEndpoints::checkReadPermission)
             .mount();
 
         // GET /data/python3integration/api/v1/versions - Available Python versions (v3.1.0)

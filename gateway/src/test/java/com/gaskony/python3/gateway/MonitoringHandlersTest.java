@@ -4,6 +4,7 @@ import com.inductiveautomation.ignition.common.gson.JsonObject;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +43,13 @@ class MonitoringHandlersTest {
 
     @BeforeEach
     void setUp() {
+        // The routes that change something now check the caller's Ignition roles; act as an administrator.
+        Python3RestEndpoints.setRoleResolverForTesting(new RoleResolver() {
+            @Override
+            java.util.Set<String> getRoles(RequestContext r) {
+                return java.util.Set.of("Administrator");
+            }
+        });
         // Reset CSRF state to skip CSRF validation (no session by default)
         when(req.getRequest()).thenReturn(httpReq);
         lenient().when(httpReq.getSession(false)).thenReturn(null);
@@ -64,6 +72,11 @@ class MonitoringHandlersTest {
     }
 
     // ===== handleGetVersion =====
+
+    @AfterEach
+    void restoreRoleResolver() {
+        Python3RestEndpoints.setRoleResolverForTesting(null);
+    }
 
     @Test
     void handleGetVersion_returnsVersionInfo() {

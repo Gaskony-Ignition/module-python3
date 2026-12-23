@@ -68,7 +68,7 @@ async function commission(url) {
 async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
-  const password = crypto.randomBytes(15).toString('base64url');
+  let password = crypto.randomBytes(15).toString('base64url');
   const hostPy = process.env.PY3_RIG_HOST_PYTHON;
   const pyArgs = hostPy ? [`-Dignition.python3.path=/opt/hostpy/bin/python3`] : [];
   // Development only: REUSE_GATEWAY=1 keeps one gateway between runs (the new .modl and the
@@ -76,6 +76,8 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }
   // A CI run, or a new maintainer's run, uses neither.
   const reuse = process.env.REUSE_GATEWAY && sh('docker', ['ps', '-q', '-f', `name=^${name}$`], { allowFail: true }).trim();
   if (reuse) {
+    // the gateway keeps the password it was created with; it is stored on the container (a throwaway one)
+    password = sh('docker', ['inspect', '-f', '{{index .Config.Labels "py3rig.password"}}', name]).trim();
     docker('cp', findModl(), `${name}:${HOME}/user-lib/modules/Python3-unsigned.modl`);
     for (const p of projects) {
       sh('docker', ['exec', '-u', '0', name, 'rm', '-rf', `${HOME}/data/projects/${path.basename(p)}`]);
@@ -88,7 +90,7 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }
   }
   sh('docker', ['rm', '-f', name], { allowFail: true });
   const mounts = hostPy ? ['-v', `${hostPy}:/opt/hostpy:ro`] : [];
-  docker('run', '-d', '--name', name, '-p', `${port}:8088`, '-m', '3g', ...mounts,
+  docker('run', '-d', '--name', name, '--label', `py3rig.password=${password}`, '-p', `${port}:8088`, '-m', '3g', ...mounts,
     '-e', 'ACCEPT_IGNITION_EULA=Y', '-e', 'GATEWAY_ADMIN_USERNAME=admin', '-e', `GATEWAY_ADMIN_PASSWORD=${password}`,
     '-e', 'IGNITION_EDITION=standard', '-e', 'TZ=UTC',
     IMAGE, '-n', 'py3', '-m', '2048', '--', '-Dignition.allowunsignedmodules=true', ...pyArgs, ...jvmArgs);

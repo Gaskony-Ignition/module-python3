@@ -75,6 +75,7 @@ public final class ApiEndpoints {
 
     public static final String POOL_STATS = "/pool-stats";
     public static final String POOL_SIZE = "/pool-size";
+    public static final String STATUS = "/status";
     public static final String HEALTH = "/health";
     public static final String DIAGNOSTICS = "/diagnostics";
     public static final String VERSION = "/version";
@@ -152,6 +153,7 @@ public final class ApiEndpoints {
     public static final String ROUTE_POOL_STATS                = API_V1_PREFIX + POOL_STATS;
     public static final String ROUTE_POOL_SIZE                 = API_V1_PREFIX + POOL_SIZE;
     public static final String ROUTE_HEALTH                    = API_V1_PREFIX + HEALTH;
+    public static final String ROUTE_STATUS                    = API_V1_PREFIX + STATUS;
     public static final String ROUTE_DIAGNOSTICS               = API_V1_PREFIX + DIAGNOSTICS;
     public static final String ROUTE_VERSION                   = API_V1_PREFIX + VERSION;
     public static final String ROUTE_VERSIONS                  = API_V1_PREFIX + VERSIONS;
