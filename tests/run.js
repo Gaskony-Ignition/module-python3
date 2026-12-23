@@ -40,8 +40,13 @@ const fixture = require('./fixtures/project');
       if (process.env.TEST_FILE && process.env.TEST_FILE.startsWith('offline-')) return;
       const args = ['--test', '--test-concurrency=1', '--test-timeout=600000'];
       if (process.env.TEST_PATTERN) args.push('--test-name-pattern', process.env.TEST_PATTERN);
-      const r = runTests([...args, ...files.map((f) => path.join(dir, f))], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name, PY3_CASEFOLD: g.caseFold ? '1' : '' });
-      if (r.status !== 0) failed = true;
+      // One file at a time, a minute apart: the module allows 100 calls a minute from one address and every call in the suite
+      // comes from this host, so a fast file followed by a page that polls could otherwise be refused (429) for the run's own pace.
+      for (const [i, f] of files.entries()) {
+        if (i) await new Promise((res) => setTimeout(res, 61000));
+        const r = runTests([...args, path.join(dir, f)], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name, PY3_CASEFOLD: g.caseFold ? '1' : '' });
+        if (r.status !== 0) failed = true;
+      }
     },
   });
   // Second gateway: no Python and no network, the first hour of a locked-down plant server.
