@@ -78,4 +78,20 @@ describe('PackagesView', () => {
       'X-CSRF-Token': 'csrf-token-123',
     })
   })
+
+  it('a version constraint typed in the install dialog is sent as typed (>=1.16 is not turned into ==>=1.16)', async () => {
+    const fetchMock = mockGateway({
+      ...defaultRoutes(),
+      '/api/v1/packages/install/': { success: true, message: 'Installed six' },
+    })
+    render(<PackagesView gatewayUrl={GATEWAY_URL} showToast={vi.fn()} />)
+    fireEvent.click(await screen.findByTitle('Install a package from PyPI'))
+    fireEvent.change(screen.getByPlaceholderText('e.g. requests'), { target: { value: 'six' } })
+    fireEvent.change(screen.getByPlaceholderText('e.g. >=1.0.0 or ==2.28.0'), { target: { value: '>=1.16' } })
+    const dialog = screen.getByRole('dialog')
+    fireEvent.submit(dialog.querySelector('form') as HTMLFormElement)
+    const installUrls = () => fetchMock.mock.calls.map((c) => decodeURIComponent(String(c[0]))).filter((u) => u.includes('/packages/install/'))
+    await waitFor(() => expect(installUrls().length).toBe(1))
+    expect(installUrls()[0]).toMatch(/install\/six>=1\.16$/)
+  })
 })

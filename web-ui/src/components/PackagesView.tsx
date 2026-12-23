@@ -104,7 +104,8 @@ function PackagesView({ gatewayUrl: _gatewayUrl, showToast }: Props) {
   }
 
   const handleInstall = async (packageName: string, version?: string) => {
-    const fullName = version ? `${packageName}==${version}` : packageName
+    // A bare version (from the PyPI list) pins with ==; a constraint typed in the dialog (>=1.0, ==2.28, ~=1.4) is used as typed.
+    const fullName = !version ? packageName : /^[=<>!~]/.test(version.trim()) ? `${packageName}${version.trim()}` : `${packageName}==${version.trim()}`
     setActionInProgress(packageName)
     // Long-running installs (e.g. pandas, numpy) can take minutes — let the user
     // know straight away rather than leaving the Search tab looking dead.
