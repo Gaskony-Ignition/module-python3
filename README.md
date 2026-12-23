@@ -30,17 +30,17 @@ release decision.
 
 ## What it looks like
 
-![The Gateway Web UI IDE with Python 3.11 selected, running a pandas/numpy script over 30 days of synthetic production-line data; the Output pane shows the printed rolling-average and correlation tables, then the returned summary dict](docs/images/ide-script-editor.png)
+![The Gateway Web UI IDE with Python 3.11 selected, running a statistics script over 30 days of synthetic production-line data; the Output pane shows the printed rolling means, then the returned summary dict](docs/images/ide-script-editor.png)
 *The browser-based IDE: real code, run against a real warm Python 3 process. What the script prints appears above the result it returns. No Designer required.*
 
 ![Script library tree with a Demos folder of five scripts and a Reports folder of two, ProductionStats selected and its full source and description visible](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
-![Diagnostics view showing process pool utilisation, execution metrics for 49 real runs (47 successful, 2 failed from scripts that raised, a 4.08% error rate) at a 36 ms average with a 380 ms max latency, and a live module log of recent calls](docs/images/diagnostics-view.png)
-*Diagnostics: pool utilisation, execution counts and latency, and the module's own log stream — including the per-call audit trail (mode, code hash, duration) — filterable by level.*
+![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs, average and maximum latency and the error rate](docs/images/diagnostics-view.png)
+*Diagnostics: pool utilisation, execution counts and latency, and (below the fold) the module's own log stream, filterable by level. Click the pool size to change it.*
 
-![Gateway dashboard showing module health as Healthy, a pool of three processes, the running Python version and real execution counts — 48 runs at a 36 ms average and a 4.2% error rate from two scripts that raised](docs/images/gateway-dashboard.png)
-*The landing dashboard: module health, process pool, the running Python version and execution counts at a glance.*
+![Gateway dashboard showing module health as Healthy, the process pool, the running Python version, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
+*The landing dashboard: module health, process pool, the running Python version, execution counts, and which Python was found and why.*
 
 ![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed tables followed by the returned result dict](docs/images/designer-script-editor.png)
 *The Designer-scope Script Console: the `ProductionStats` demo script,

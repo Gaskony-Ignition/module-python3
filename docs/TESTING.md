@@ -59,6 +59,12 @@ route to answer, and fails if it does not (quarantined or refused). The module's
 path has **not** been run, because this sandbox has no signing key and one was not made (the project rule is to build unsigned
 here). Run it once on the signed file before relying on it, as a non-root user.
 
+### Pictures
+
+`node tests/screenshots.js` recaptures the four gateway-page pictures in `docs/images` (dashboard, IDE, script library, Diagnostics) from a
+throwaway gateway running the built module (`./gradlew assemble` first; same environment variables as `run.js`). The `designer-*.png`
+pictures need a real Designer and are made by hand.
+
 ## Which callers may replace a script
 
 A save that names no flag replaces the script at that folder and name; that is the documented contract of `POST /scripts/save`
