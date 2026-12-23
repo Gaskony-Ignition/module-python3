@@ -162,6 +162,7 @@ test('IDE: Save As onto a name that is already there is refused and the existing
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('alert').filter({ hasText: /already exists/ }).waitFor({ timeout: 30000 });   // in the dialog, still open
   assert.match(env.readFile(`${SCRIPTS}/UiAsFolder/as_existing.py`), /original/, 'the existing script was not replaced');
+  await page.getByRole('button', { name: 'Cancel' }).click();   // the dialog stays open on a refusal
   env.exec(`rm -rf ${SCRIPTS}/UiAsFolder`);
 });
 
