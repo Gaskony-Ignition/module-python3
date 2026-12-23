@@ -210,6 +210,36 @@ test('IDE: Save over a script someone else changed is refused with a choice; Can
   env.exec(`rm -rf ${SCRIPTS}/UiStale`);
 });
 
+test('IDE: Overwrite after a refusal does not bring back a script deleted while the choice was open', async () => {
+  assert.equal((await call('POST', '/scripts/save', { name: 'race1', code: "result = 'v1'", description: '', folderPath: 'UiRace' })).json.success, true);
+  await openIde();
+  await page.getByRole('button', { name: 'Load a saved script', exact: false }).or(page.getByText('Load Script')).first().click();
+  await page.getByRole('button', { name: 'race1' }).click();
+  await page.getByText(/Editing:/).waitFor();
+  await setCode("result = 'mine'");
+  assert.equal((await call('POST', '/scripts/save', { name: 'race1', code: "result = 'theirs'", description: '', folderPath: 'UiRace' })).json.success, true);
+  const asked = [];
+  // the confirm is open: someone deletes the script, then OK is pressed; the refusal that follows is shown
+  const onDialog = async (d) => {
+    asked.push(d.message());
+    if (asked.length === 1) {
+      env.exec(`rm -f ${SCRIPTS}/UiRace/race1.py ${SCRIPTS}/UiRace/race1.meta.json`);
+      await new Promise((r) => setTimeout(r, 4000));   // the gateway's file watcher sees the delete (the page is blocked by the dialog, so no call from it)
+    }
+    await d.accept();
+  };
+  page.on('dialog', onDialog);
+  try {
+    await page.getByRole('button', { name: 'Save script' }).click();
+    await env.waitFor(() => asked.length >= 2, 'the confirm, then the refusal');
+  } finally { page.off('dialog', onDialog); }
+  assert.match(asked[0], /changed by someone else/);
+  assert.match(asked[1], /no longer there/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(env.readFile(`${SCRIPTS}/UiRace/race1.py`), null, 'the deleted script did not come back');
+  env.exec(`rm -rf ${SCRIPTS}/UiRace`);
+});
+
 test('IDE: Save of a script renamed elsewhere writes nothing and says it is no longer there', async () => {
   assert.equal((await call('POST', '/scripts/save', { name: 'gone1', code: "result = 'v1'", description: '', folderPath: 'UiGone' })).json.success, true);
   await openIde();

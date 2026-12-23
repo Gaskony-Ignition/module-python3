@@ -219,7 +219,16 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
         if (msg.includes('changed by someone else')) {
           // two people edited it: the later Save must not silently replace the earlier edit
           if (!window.confirm(`${msg}\n\nOK overwrites their change with yours. Cancel keeps their version (reload the script to see it).`)) return
-          data = await send(null)
+          // '*': overwrite their change, but only if the script is still there (a delete meanwhile is not undone)
+          try {
+            data = await send('*')
+          } catch (err2) {
+            // deleted, renamed or moved while the choice was open: nothing is written, and the person is told
+            const msg2 = err2 instanceof Error ? err2.message : String(err2)
+            window.alert(msg2)
+            setError(`Save failed: ${msg2}`)
+            return
+          }
         } else if (msg.includes('no longer there')) {
           window.alert(msg)
           setError(`Save failed: ${msg}`)

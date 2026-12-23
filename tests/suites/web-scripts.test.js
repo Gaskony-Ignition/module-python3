@@ -42,6 +42,42 @@ test('Script detail: Edit, change code and description, Save writes the file and
   assert.match(await page.locator('.script-detail-code-block').innerText(), /after edit/);
 });
 
+test('Script detail: Save over a script someone else changed asks; OK after a delete meanwhile writes nothing', async () => {
+  assert.equal((await save({ name: 'wt_race', code: "result = 'v1'", folderPath: 'WtF' })).json.success, true);
+  await openScripts(); await select('wt_race');
+  await page.locator('button[title="Edit script"]').click();
+  await page.locator('.script-detail-editor').fill("result = 'mine'");
+  assert.equal((await save({ name: 'wt_race', code: "result = 'theirs'", folderPath: 'WtF' })).json.success, true);
+  // Cancel keeps their version
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await page.locator('button[title="Save script"]').click();
+  await env.waitFor(() => asked, 'the confirm dialog');
+  assert.match(asked, /changed by someone else/);
+  assert.match(disk('WtF/wt_race.py'), /theirs/, 'Cancel keeps their version');
+  await page.getByRole('alert').filter({ hasText: /Not saved: .*changed by someone else/ }).waitFor();
+  assert.equal(await page.locator('.script-detail-editor').inputValue(), "result = 'mine'", 'the edit is still open');
+  // OK, after someone deleted it while the confirm was open: nothing comes back, and the refusal is shown
+  const said = [];
+  const onDialog = async (d) => {
+    said.push(d.message());
+    if (said.length === 1) {
+      env.exec(`rm -f ${SCRIPTS}/WtF/wt_race.py ${SCRIPTS}/WtF/wt_race.meta.json`);
+      await new Promise((r) => setTimeout(r, 4000));   // the gateway's file watcher sees the delete
+    }
+    await d.accept();
+  };
+  page.on('dialog', onDialog);
+  try {
+    await page.locator('button[title="Save script"]').click();
+    await env.waitFor(() => said.length >= 2, 'the confirm, then the refusal');
+  } finally { page.off('dialog', onDialog); }
+  assert.match(said[0], /changed by someone else/);
+  assert.match(said[1], /no longer there/);
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.equal(disk('WtF/wt_race.py'), null, 'the deleted script did not come back');
+});
+
 test('Script detail: Cancel editing throws the edit away and writes nothing', async () => {
   await openScripts(); await select('wt_edit');
   await page.locator('button[title="Edit script"]').click();

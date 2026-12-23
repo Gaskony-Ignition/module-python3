@@ -21,6 +21,7 @@ const fixture = require('./fixtures/project');
   let failed = false;
   await withGateway({
     projects,
+    caseFold: true,   // scripts/CaseFold on a case-insensitive file system, when this host has ciopfs
     // Gateways whose identity provider does not call its roles Administrator/Designer name their own.
     jvmArgs: ['-Dignition.python3.roles.author=Py3Author', '-Dignition.python3.max.cpu.seconds=3', '-Dignition.python3.exec.timeout.seconds=8'],
     fn: async (g) => {
@@ -39,7 +40,7 @@ const fixture = require('./fixtures/project');
       if (process.env.TEST_FILE && process.env.TEST_FILE.startsWith('offline-')) return;
       const args = ['--test', '--test-concurrency=1', '--test-timeout=600000'];
       if (process.env.TEST_PATTERN) args.push('--test-name-pattern', process.env.TEST_PATTERN);
-      const r = runTests([...args, ...files.map((f) => path.join(dir, f))], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name });
+      const r = runTests([...args, ...files.map((f) => path.join(dir, f))], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name, PY3_CASEFOLD: g.caseFold ? '1' : '' });
       if (r.status !== 0) failed = true;
     },
   });

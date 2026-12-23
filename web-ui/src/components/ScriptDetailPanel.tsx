@@ -33,6 +33,8 @@ function ScriptDetailPanel({
   const [loading, setLoading] = useState<boolean>(false)
   const [saving, setSaving] = useState<boolean>(false)
   const [error, setError] = useState<string>('')
+  // a save that was refused or cancelled: shown above the editor, which keeps the person's edit
+  const [saveError, setSaveError] = useState<string>('')
   const [copyMsg, setCopyMsg] = useState<string>('')
 
   useEffect(() => {
@@ -82,6 +84,7 @@ function ScriptDetailPanel({
     if (!script) return
     setSaving(true)
     setError('')
+    setSaveError('')
 
     const nameChanged = editName.trim() && editName.trim() !== script.name
     const newName = editName.trim() || script.name
@@ -102,12 +105,12 @@ function ScriptDetailPanel({
         saveResult = await send(script.hash)
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
-        if (msg.includes('changed by someone else')
-            && window.confirm(`${msg}\n\nOK overwrites their change with yours. Cancel keeps their version.`)) {
-          saveResult = await send(undefined)
-        } else {
-          throw err
+        if (!msg.includes('changed by someone else')) throw err
+        if (!window.confirm(`${msg}\n\nOK overwrites their change with yours. Cancel keeps their version.`)) {
+          setSaveError(`Not saved: ${msg}`)   // their version stays; the edit stays open
+          return
         }
+        saveResult = await send('*')   // overwrite, but only if it is still there
       }
 
       // Verify the save succeeded
@@ -134,7 +137,11 @@ function ScriptDetailPanel({
         onScriptSaved()
       }
     } catch (err) {
-      setError(`Failed to save: ${err}`)
+      // the edit stays open so nothing typed is lost; the reason is shown above it
+      const msg = err instanceof Error ? err.message : String(err)
+      setSaveError(`Failed to save: ${msg}`)
+      // gone (deleted, renamed or moved): the list refresh below drops it from view, so say so where it cannot be missed
+      if (msg.includes('no longer there')) window.alert(msg)
       onScriptSaved() // Refresh list to restore correct state
     } finally {
       setSaving(false)
@@ -142,6 +149,7 @@ function ScriptDetailPanel({
   }
 
   const handleCancelEdit = () => {
+    setSaveError('')
     setIsEditing(false)
     if (script) {
       setEditCode(script.code)
@@ -289,6 +297,7 @@ function ScriptDetailPanel({
       {/* Description */}
       <div className="script-detail-description-row">
         <label className="script-detail-label">Description</label>
+        {isEditing && saveError && <p className="script-detail-error" role="alert">{saveError}</p>}
         {isEditing ? (
           <input
             type="text"

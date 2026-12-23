@@ -239,6 +239,54 @@ class ScriptIdentityTest {
         assertThat(repo.listScripts()).hasSize(1);
     }
 
+    @Test
+    void aCaseOnlyFolderRenameTakesTheFilesThatAreNotScriptsWithIt() throws Exception {
+        save("x", "RvBeta", "result=1");
+        Files.writeString(dir.resolve("scripts/RvBeta/README.txt"), "notes");
+        repo.saveScript("x", "result=1", "", "me", "rvbeta", "1.0", "", "RvBeta/x");
+        try (var top = Files.list(dir.resolve("scripts"))) {
+            assertThat(top.map(f -> f.getFileName().toString())).containsExactly("rvbeta");
+        }
+        try (var files = Files.list(dir.resolve("scripts/rvbeta"))) {
+            assertThat(files.map(f -> f.getFileName().toString())).containsExactlyInAnyOrder("x.py", "x.meta.json", "README.txt");
+        }
+    }
+
+    @Test
+    void aSaveAfterACaseOnlyRenameElsewhereSaysItWasRenamed() throws Exception {
+        save("report", "Q1", "result=1");
+        String h = Python3ScriptRepository.hashOf(repo.loadScriptByPath("Q1/report"));
+        repo.saveScript("Report", "result=1", "", "me", "Q1", "1.0", "", "Q1/report");
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(h, "report", "result=2", "", "me", "Q1", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class)
+            .hasMessageContaining("renamed to 'Q1/Report'").hasMessageNotContaining("already exists");
+        assertThat(repo.loadScriptByPath("Q1/Report").getCode()).isEqualTo("result=1");
+    }
+
+    @Test
+    void aChangeToOnlyTheDescriptionOrPythonVersionChangesTheVersionStamp() throws Exception {
+        repo.saveScript("d", "result=1", "orig", "me", "Q2", "1.0", "");
+        String h = Python3ScriptRepository.hashOf(repo.loadScriptByPath("Q2/d"));
+        repo.saveScriptIfUnchanged(h, "d", "result=1", "theirs", "me", "Q2", "1.0", "");
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(h, "d", "result=1", "orig", "me", "Q2", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class).hasMessageContaining("changed by someone else");
+        assertThat(repo.loadScriptByPath("Q2/d").getDescription()).isEqualTo("theirs");
+        String h2 = Python3ScriptRepository.hashOf(repo.loadScriptByPath("Q2/d"));
+        repo.saveScriptIfUnchanged(h2, "d", "result=1", "theirs", "me", "Q2", "1.0", "3.12");
+        assertThat(Python3ScriptRepository.hashOf(repo.loadScriptByPath("Q2/d"))).isNotEqualTo(h2);
+    }
+
+    @Test
+    void anOverwriteWithTheAnyVersionStampStillNeedsTheScriptToBeThere() throws Exception {
+        save("o", "Q5", "result=1");
+        repo.saveScriptIfUnchanged(Python3ScriptRepository.ANY_VERSION, "o", "result=2", "", "me", "Q5", "1.0", "");
+        assertThat(repo.loadScriptByPath("Q5/o").getCode()).isEqualTo("result=2");
+        repo.deleteScript("Q5/o");
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(Python3ScriptRepository.ANY_VERSION, "o", "result=3", "", "me", "Q5", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class).hasMessageContaining("no longer there");
+        assertThat(repo.loadScriptByPath("Q5/o")).isNull();
+    }
+
     /**
      * A folder created while the watcher is busy with another change (inside its debounce window) used to go
      * unwatched, so a later delete in it was never noticed and the script stayed in the index.

@@ -185,12 +185,13 @@ public class Python3ScriptRepository {
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
         if (caseRename) {
-            // Move the files to the new case (never delete then write: a failed write would lose the script). In another-case
-            // folder the old folder is then removed if it is left empty, so the folder is not duplicated on Linux.
-            Path oldDir = resolveFolder(normalizeFolder(atDest.getFolderPath()));
-            moveCaseOnly(oldDir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
-            moveCaseOnly(oldDir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
-            removeEmptyFolders(oldDir, dir);
+            // A folder is one folder whatever its case, so a case-only change of the folder renames the folder itself, with
+            // everything in it (other scripts, files that are not scripts), through a temporary name so it also happens on a
+            // case-insensitive file system. Then the script's own files take the new case of its name (never delete then
+            // write: a failed write would lose the script).
+            renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
+            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
+            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
         }
         Files.writeString(pyFile, code == null ? "" : code,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -261,10 +262,13 @@ public class Python3ScriptRepository {
         return out.toString();
     }
 
-    /** The version stamp an editor holds: a SHA-256 of the script's code. A save that sends it is refused if the code has changed. */
+    /**
+     * The version stamp an editor holds: a SHA-256 of the script's code, description and Python version. A save that sends
+     * it is refused if any of them has changed since.
+     */
     public static String hashOf(SavedScript s) {
         try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((s.getCode() == null ? "" : s.getCode()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(stampOf(s).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (byte b : d) {
                 sb.append(String.format("%02x", b));
@@ -274,6 +278,19 @@ public class Python3ScriptRepository {
             throw new IllegalStateException(e);   // SHA-256 is in every JRE
         }
     }
+
+    private static String stampOf(SavedScript s) {
+        // each field length-prefixed, so no two different scripts give the same text
+        StringBuilder b = new StringBuilder();
+        for (String f : new String[] {s.getCode(), s.getDescription(), s.getPythonVersion()}) {
+            String v = f == null ? "" : f;
+            b.append(v.length()).append(':').append(v);
+        }
+        return b.toString();
+    }
+
+    /** An {@code expectedHash} of {@value} overwrites whatever is there, but the script must still be there. */
+    public static final String ANY_VERSION = "*";
 
     /**
      * Saves over the script the editor loaded, but only if it is still what the editor loaded ({@code expectedHash} is
@@ -290,7 +307,16 @@ public class Python3ScriptRepository {
             throw new ScriptConflictException("'" + name + "' is no longer there: it was renamed, moved or deleted since you opened it. "
                 + "Nothing was saved. Use Save As to keep your code.");
         }
-        if (expectedHash != null && !expectedHash.equals(hashOf(there))) {
+        String asked = name == null ? "" : name.trim();
+        String askedFolder = normalizeFolder(folderPath);
+        if (!there.getName().equals(asked) || !there.getFolderPath().equals(askedFolder)) {
+            // the same script, renamed elsewhere with only the case changed (report -> Report): not someone else's script
+            String now = there.getFolderPath().isEmpty() ? there.getName() : there.getFolderPath() + "/" + there.getName();
+            throw new ScriptConflictException("'" + (askedFolder.isEmpty() ? asked : askedFolder + "/" + asked)
+                + "' is no longer there: it was renamed to '" + now + "' since you opened it. Nothing was saved. "
+                + "Open '" + now + "' to edit it, or use Save As to keep your code.");
+        }
+        if (expectedHash != null && !ANY_VERSION.equals(expectedHash) && !expectedHash.equals(hashOf(there))) {
             throw new ScriptConflictException("'" + there.getName() + "' was changed by someone else since you opened it. "
                 + "Nothing was saved. Reload it to see their change, or overwrite it with yours.");
         }
@@ -302,7 +328,9 @@ public class Python3ScriptRepository {
         if (!Files.exists(from) || from.equals(to)) {
             return;
         }
-        if (Files.exists(to) && Files.isSameFile(from, to)) {
+        // on a case-insensitive file system `to` exists because it is `from`: its exact name is not listed in the folder
+        // (isSameFile cannot tell: a FUSE file system may give the two spellings different inode numbers)
+        if (Files.exists(to) && !hasEntryNamed(to.getParent(), to.getFileName().toString())) {
             Path tmp = from.resolveSibling(from.getFileName() + ".renaming");
             Files.move(from, tmp);
             Files.move(tmp, to);
@@ -311,18 +339,59 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** Removes {@code from} and its parents while they are empty, stopping at the scripts root and at the folder now in use. */
-    private void removeEmptyFolders(Path from, Path keep) throws IOException {
-        Path d = from;
-        while (d != null && !d.equals(scriptsDirectory) && Files.isDirectory(d) && !(Files.exists(keep) && Files.isSameFile(d, keep))) {
-            try (var s = Files.list(d)) {
-                if (s.findAny().isPresent()) {
-                    return;
+    /**
+     * Renames each folder segment whose spelling differs only by case ({@code Alpha/Reports} to {@code alpha/reports}) as a
+     * whole directory, through a temporary name. If the new spelling already exists as a separate directory (a case-sensitive
+     * file system holding both), the old one's entries are moved in, and anything that would clash is refused before
+     * anything moves.
+     */
+    private void renameFolderCase(String oldFolder, String newFolder) throws IOException {
+        if (oldFolder.equals(newFolder) || oldFolder.isEmpty()) {
+            return;
+        }
+        String[] o = oldFolder.split("/");
+        String[] n = newFolder.split("/");
+        Path parent = scriptsDirectory;
+        for (int i = 0; i < o.length && i < n.length; i++) {
+            Path from = parent.resolve(o[i]);
+            Path to = parent.resolve(n[i]);
+            if (!o[i].equals(n[i]) && o[i].equalsIgnoreCase(n[i]) && Files.isDirectory(from)) {
+                if (!Files.exists(to) || !hasEntryNamed(parent, n[i])) {
+                    // no separate folder of that exact spelling: on a case-insensitive file system `to` is `from` itself
+                    Path tmp = parent.resolve(o[i] + ".renaming-" + System.nanoTime());
+                    Files.move(from, tmp);
+                    Files.move(tmp, to);
+                } else {
+                    mergeInto(from, to);
                 }
             }
-            Files.delete(d);
-            d = d.getParent();
+            parent = to;
         }
+    }
+
+    /** Whether {@code dir} lists an entry spelled exactly {@code name} (case and all). */
+    private static boolean hasEntryNamed(Path dir, String name) throws IOException {
+        try (var s = Files.list(dir)) {
+            return s.anyMatch(p -> p.getFileName().toString().equals(name));
+        }
+    }
+
+    /** Moves every entry of {@code from} into {@code to}, refusing first (nothing moved) if any name is taken there. */
+    private static void mergeInto(Path from, Path to) throws IOException {
+        java.util.List<Path> entries;
+        try (var s = Files.list(from)) {
+            entries = s.toList();
+        }
+        for (Path e : entries) {
+            if (Files.exists(to.resolve(e.getFileName().toString()))) {
+                throw new ScriptConflictException("Cannot rename folder '" + from.getFileName() + "' to '" + to.getFileName()
+                    + "': both exist and '" + e.getFileName() + "' is in each. Nothing was moved.");
+            }
+        }
+        for (Path e : entries) {
+            Files.move(e, to.resolve(e.getFileName().toString()));
+        }
+        Files.delete(from);
     }
 
     public SavedScript saveScript(String name, String code, String description) throws IOException {

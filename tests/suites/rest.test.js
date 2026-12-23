@@ -371,3 +371,69 @@ test('scripts: __init__ in two folders, the same name in two folders, case-only 
   assert.equal(onDisk('IdA/__init__.py'), null); assert.ok(onDisk('IdB/__init__.py'));
   for (const [f, n] of [['IdB', '__init__'], ['IdWeekly', 'report'], ['IdMoved', 'Renamed']]) await call('POST', `/scripts/delete/${n}?folder=${f}`, {});
 });
+
+// Review 7: N17, N18, N21, N22 and N23, on the real gateway through the routes the page and the Designer use.
+test('scripts: a case-only folder rename carries the folder\'s other files; a save after a case rename says it was renamed; the stamp covers the description; "*" overwrites only what is there', async () => {
+  const SCRIPTS_DIR = '/usr/local/bin/ignition/data/python3-integration/scripts';
+  const save = (b) => call('POST', '/scripts/save', { description: '', ...b });
+  const load = async (folder, name) => (await call('GET', `/scripts/load/${name}?folder=${encodeURIComponent(folder)}`)).json.script;
+  const ls = (rel) => env.exec(`ls -A ${SCRIPTS_DIR}/${rel}`).out.split('\n').filter(Boolean).sort();
+  // N17: RvBeta holds a script and a README; renamed to rvbeta, the README goes with it and no RvBeta is left
+  assert.equal((await save({ name: 'x', code: 'result = 1', folderPath: 'RvBeta' })).json.success, true);
+  env.exec(`echo notes > ${SCRIPTS_DIR}/RvBeta/README.txt`);
+  let r = await save({ name: 'x', code: 'result = 1', folderPath: 'rvbeta', previousPath: 'RvBeta/x' });
+  assert.equal(r.json.success, true, r.text);
+  assert.deepEqual(ls('').filter((f) => /^rvbeta$/i.test(f)), ['rvbeta'], 'one folder, in the new case');
+  assert.deepEqual(ls('rvbeta'), ['README.txt', 'x.meta.json', 'x.py']);
+  env.exec(`rm -rf ${SCRIPTS_DIR}/rvbeta`);
+  // N21: an editor holds Q1/report; someone renames it to Report; the editor's save is told it was renamed
+  assert.equal((await save({ name: 'report', code: 'result = 1', folderPath: 'RvQ1' })).json.success, true);
+  const h1 = (await load('RvQ1', 'report')).hash;
+  assert.equal((await save({ name: 'Report', code: 'result = 1', folderPath: 'RvQ1', previousPath: 'RvQ1/report' })).json.success, true);
+  r = await save({ name: 'report', code: 'result = 2', folderPath: 'RvQ1', expectedHash: h1 });
+  assert.equal(r.status, 409, r.text);
+  assert.match(r.json.error, /renamed to 'RvQ1\/Report'/);
+  assert.doesNotMatch(r.json.error, /already exists/);
+  assert.deepEqual(ls('RvQ1'), ['Report.meta.json', 'Report.py']);
+  assert.match(env.readFile(`${SCRIPTS_DIR}/RvQ1/Report.py`), /result = 1/, 'nothing written');
+  // N22: someone changes only the description; a stale save is refused and their description stays
+  assert.equal((await save({ name: 'd', code: 'result = 1', description: 'orig', folderPath: 'RvQ2' })).json.success, true);
+  const h2 = (await load('RvQ2', 'd')).hash;
+  assert.equal((await save({ name: 'd', code: 'result = 1', description: 'theirs', folderPath: 'RvQ2', expectedHash: h2 })).json.success, true);
+  r = await save({ name: 'd', code: 'result = 1', description: 'orig', folderPath: 'RvQ2', expectedHash: h2 });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /changed by someone else/);
+  assert.match(env.readFile(`${SCRIPTS_DIR}/RvQ2/d.meta.json`), /"description": "theirs"/);
+  // N23: "*" (the pages' Overwrite) replaces a script that is there, and refuses one deleted meanwhile
+  r = await save({ name: 'd', code: 'result = "forced"', description: 'mine', folderPath: 'RvQ2', expectedHash: '*' });
+  assert.equal(r.json.success, true, r.text);
+  assert.match(env.readFile(`${SCRIPTS_DIR}/RvQ2/d.py`), /forced/);
+  await call('POST', '/scripts/delete/d?folder=RvQ2', {});
+  r = await save({ name: 'd', code: 'result = "back"', folderPath: 'RvQ2', expectedHash: '*' });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /no longer there/);
+  assert.equal(env.readFile(`${SCRIPTS_DIR}/RvQ2/d.py`), null, 'a deleted script does not come back');
+  env.exec(`rm -rf ${SCRIPTS_DIR}/RvQ1 ${SCRIPTS_DIR}/RvQ2`);
+});
+
+// N18: CaseFold is a case-insensitive file system (ciopfs, mounted by the rig), as on Windows or macOS. A case-only folder
+// rename must change the folder's own name there too, not just say it did.
+const CASEFOLD = process.env.PY3_CASEFOLD === '1';
+test('scripts: a case-only folder rename on a case-insensitive file system renames the folder', { skip: CASEFOLD ? false : 'needs ciopfs and FUSE on the host running the rig (PY3_CASEFOLD unset)' }, async () => {
+  const SCRIPTS_DIR = '/usr/local/bin/ignition/data/python3-integration/scripts';
+  const save = (b) => call('POST', '/scripts/save', { description: '', ...b });
+  const ls = (rel) => env.exec(`ls -A ${SCRIPTS_DIR}/${rel}`).out.split('\n').filter(Boolean).sort();
+  // the mount really is case-insensitive: a file written as Probe is read back as probe
+  env.exec(`echo 1 > ${SCRIPTS_DIR}/CaseFold/Probe.txt`);
+  assert.equal(env.readFile(`${SCRIPTS_DIR}/CaseFold/probe.txt`), '1\n', 'CaseFold is not case-insensitive');
+  env.exec(`rm -f ${SCRIPTS_DIR}/CaseFold/Probe.txt`);
+  assert.equal((await save({ name: 'one', code: 'result = 1', folderPath: 'CaseFold/Alpha' })).json.success, true);
+  assert.equal((await save({ name: 'two', code: 'result = 2', folderPath: 'CaseFold/Alpha' })).json.success, true);
+  for (const n of ['one', 'two']) {
+    const r = await save({ name: n, code: `result = ${n === 'one' ? 1 : 2}`, folderPath: 'CaseFold/alpha', previousPath: `CaseFold/Alpha/${n}` });
+    assert.equal(r.json.success, true, r.text);
+  }
+  assert.deepEqual(ls('CaseFold'), ['alpha'], 'the folder carries its new case on disk');
+  assert.deepEqual(ls('CaseFold/alpha'), ['one.meta.json', 'one.py', 'two.meta.json', 'two.py']);
+  const list = (await call('GET', '/scripts/list')).json.scripts.filter((s) => /^CaseFold/i.test(s.folderPath || ''));
+  assert.deepEqual([...new Set(list.map((s) => s.folderPath))], ['CaseFold/alpha'], JSON.stringify(list));
+  env.exec(`rm -rf ${SCRIPTS_DIR}/CaseFold/alpha`);
+});

@@ -125,7 +125,29 @@ async function commission(url) {
 
 // Brings a gateway up with the module (and optional project folders), runs fn(ctx), removes the gateway.
 // ctx = { url, password, name, restart(jvmArgs), exec(cmd) , cpFrom, cpTo }
-async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, fn }) {
+// A case-insensitive, case-preserving folder (ciopfs over FUSE), as a Windows or macOS gateway's disk is, mounted into the
+// gateway at scripts/CaseFold. FUSE's name caches are off: a cached name would outlive a rename, which no real disk does. Needs ciopfs and /dev/fuse on this host; returns null (and the test that needs it is skipped,
+// and reported as skipped) when they are not there.
+function mountCaseFold() {
+  if (spawnSync('sh', ['-c', 'command -v ciopfs && test -e /dev/fuse']).status !== 0) return null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-cf-'));
+  const src = path.join(dir, 'src');
+  const mnt = path.join(dir, 'mnt');
+  fs.mkdirSync(src); fs.mkdirSync(mnt);
+  fs.chmodSync(src, 0o777); fs.chmodSync(mnt, 0o777); fs.chmodSync(dir, 0o755);
+  if (spawnSync('ciopfs', ['-o', 'allow_other,entry_timeout=0,negative_timeout=0,attr_timeout=0', src, mnt]).status !== 0) { fs.rmSync(dir, { recursive: true, force: true }); return null; }
+  return {
+    mnt,
+    unmount() {
+      for (const c of [['fusermount3', '-u'], ['fusermount', '-u'], ['umount']]) {
+        if (spawnSync(c[0], [...c.slice(1), mnt]).status === 0) break;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, caseFold = false, fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
   if ('PY3_MODL' in process.env) findModl();   // an empty value is refused here, before any container exists
@@ -155,6 +177,8 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
   }
   sh('docker', ['rm', '-f', name], { allowFail: true });
   const mounts = hostPy ? ['-v', `${hostPy}:/opt/hostpy:ro`] : [];
+  const cf = caseFold ? mountCaseFold() : null;
+  if (cf) mounts.push('-v', `${cf.mnt}:${HOME}/data/python3-integration/scripts/CaseFold`);
   const proxy = noPython === 'offline' ? '' : process.env.PY3_RIG_PROXY;
   const netArgs = [];
   const proxyJvm = [];
@@ -198,6 +222,8 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     docker('cp', path.join(tmp, 'modules.json'), `${name}:${HOME}/data/modules.json`);
     for (const p of projects) docker('cp', p, `${name}:${HOME}/data/projects/${path.basename(p)}`);
     docker('exec', '-u', '0', name, 'chown', '-R', 'ignition:ignition', `${HOME}/user-lib/modules`, `${HOME}/data/modules.json`, `${HOME}/data/projects`, `${HOME}/data/var/ignition`);
+    // docker made the CaseFold mount's parents as root; the module writes there as ignition
+    if (cf) docker('exec', '-u', '0', name, 'chown', 'ignition:ignition', `${HOME}/data/python3-integration`, `${HOME}/data/python3-integration/scripts`, `${HOME}/data/python3-integration/scripts/CaseFold`);
     docker('restart', name);
     if (!signed) {
       await until(url, (s) => s.details === 'COMMISSIONING', 'commissioning screen for the unsigned module');
@@ -217,9 +243,12 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     }
     // a signed (release) run must never go on without the module: it would be quarantined or refused
     if (signed && !module_up) throw new Error(`the module's route never answered: it is quarantined or was refused. Gateway log:\n${sh('docker', ['logs', '--tail', '80', name], { allowFail: true })}`);
-    return await fn(makeCtx(url, password, name));
+    return await fn({ ...makeCtx(url, password, name), caseFold: !!cf });
   } finally {
-    if (!process.env.KEEP_GATEWAY) sh('docker', ['rm', '-f', name], { allowFail: true });
+    if (!process.env.KEEP_GATEWAY) {
+      sh('docker', ['rm', '-f', name], { allowFail: true });
+      if (cf) cf.unmount();
+    }
   }
 }
 
