@@ -35,7 +35,10 @@ const docker = (...a) => sh('docker', a);
 
 function findModl() {
   const dir = path.join(REPO, 'build');
-  const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f)) : [];
+  // The 8.3 file is Python3-X.unsigned.modl; the 2027 file (./gradlew assemble -Ptarget2027) is Python3-X-ignition2027.unsigned.modl.
+  // The IGNITION_IMAGE under test picks which one is installed.
+  const want2027 = /(^|:)2027/.test(IMAGE.split('/').pop());
+  const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f) && f.includes('-ignition2027') === want2027) : [];
   if (found.length !== 1) throw new Error(`expected one Python3-*.unsigned.modl in build/ (run ./gradlew assemble), found ${found.length}`);
   return path.join(dir, found[0]);
 }

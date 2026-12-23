@@ -39,6 +39,21 @@ in: a Perspective page with one button per function, a gateway timer script and 
 
 Unit suite counts and coverage numbers are in [CODE_COVERAGE.md](CODE_COVERAGE.md).
 
+## Two builds: 8.3 and Ignition 2027
+
+The module ships as two files from one source tree. `./gradlew assemble` builds the 8.3 file
+(`Python3-X.unsigned.modl`, required Ignition 8.3.0); `./gradlew assemble -Ptarget2027` builds the 2027 file
+(`Python3-X-ignition2027.unsigned.modl`, required 2027.2.0). Run the live suite once per file against its gateway:
+
+```
+./gradlew assemble && IGNITION_IMAGE=inductiveautomation/ignition:8.3.10 node tests/run.js
+./gradlew assemble -Ptarget2027 && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js
+```
+
+The rig installs the file that matches `IGNITION_IMAGE` (a 2027 image takes the `-ignition2027` file). The suites
+themselves are the same on both versions. The tests assume the host Python (`PY3_RIG_HOST_PYTHON`) is 3.11 and that
+pip may install into it (no `EXTERNALLY-MANAGED` marker).
+
 ## Action inventory
 
 168 actions, one row each; 83 covered by a live test, 85 uncovered. A covered row names the test file. The

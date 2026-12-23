@@ -21,9 +21,13 @@ allprojects {
     group = "com.gaskony"
 }
 
+// -Ptarget2027 builds the Ignition 2027 file (required version 2027.2.0, name ...-ignition2027.modl).
+// The default build is the 8.3 file, unchanged. Same source tree for both.
+val target2027 = project.hasProperty("target2027")
+
 ignitionModule {
     // Include version in filename for version control
-    fileName.set("Python3-${project.version}")
+    fileName.set(if (target2027) "Python3-${project.version}-ignition2027" else "Python3-${project.version}")
 
     name.set("Python 3 Integration")
     id.set("com.gaskony.python3")
@@ -31,7 +35,7 @@ ignitionModule {
 
     moduleDescription.set("Python 3 Integration for Ignition - Gateway Web UI (React) + Designer Script Console (Java Swing). Developed by Gaskony.")
 
-    requiredIgnitionVersion.set("8.3.0")
+    requiredIgnitionVersion.set(if (target2027) "2027.2.0" else "8.3.0")
     requiredFrameworkVersion.set("8")
 
     // Free module - no license required

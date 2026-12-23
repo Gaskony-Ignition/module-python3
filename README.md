@@ -90,6 +90,11 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ## How to use it
 
+**Two files, one per Ignition line.** `Python3-<version>.modl` is for Ignition 8.3 (required version 8.3.0).
+`Python3-<version>-ignition2027.modl` is for Ignition 2027 (required version 2027.2.0). Each gateway refuses the
+other's file, so install the one that matches. They are built from the same source:
+`./gradlew assemble` makes the 8.3 file, `./gradlew assemble -Ptarget2027` the 2027 file.
+
 Download `Python3-<version>.modl` from [Releases](https://github.com/Gaskony-Ignition/module-python3/releases) and install it
 under **Platform → System → Modules**. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
 Script Console):
