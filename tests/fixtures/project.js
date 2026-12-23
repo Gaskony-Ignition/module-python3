@@ -57,6 +57,11 @@ const BUTTONS = [
   ['GetDistributionInfo', 'system.python3.getDistributionInfo()'],
   ['GetExecutionStats', 'system.python3.getExecutionStats()'],
   ['Example', 'system.python3.example()'],
+  ['ResizePool', 'system.python3.resizePool(3)'],
+  ['CheckSyntax', 'system.python3.checkSyntax("x = (")'],
+  ['GetCompletions', 'system.python3.getCompletions("import os\\nos.pa", 2, 5)'],
+  ['GetAvailableVersions', 'system.python3.getAvailableVersions()'],
+  ['GetDefaultVersion', 'system.python3.getDefaultVersion()'],
 ];
 
 function build(outDir) {

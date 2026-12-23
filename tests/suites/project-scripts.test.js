@@ -44,6 +44,11 @@ const EXPECT = {
   GetDistributionInfo: (v) => assert.ok(v.length > 2, v),
   GetExecutionStats: (v) => assert.ok(v.length > 2, v),
   Example: (v) => assert.ok(v.length > 0 && !v.startsWith('ERROR'), v),
+  ResizePool: (v) => assert.ok(!v.startsWith('ERROR'), v),
+  CheckSyntax: (v) => assert.match(v, /error|line|syntax|never closed|'\('/i),
+  GetCompletions: (v) => assert.match(v, /path/),   // os.pa -> path, once jedi is installed (the loop below waits for it)
+  GetAvailableVersions: (v) => assert.match(v, /3\.\d+/),
+  GetDefaultVersion: (v) => assert.match(v, /3\.\d+/),
 };
 
 test('every system.python3 function works from a Perspective event script', async () => {
@@ -58,7 +63,16 @@ test('every system.python3 function works from a Perspective event script', asyn
       await page.getByRole('button', { name, exact: true }).click({ timeout: 30000 });
     }
     for (const [name] of BUTTONS) {
-      const v = await env.waitFor(() => proof(`perspective-${name}`), `perspective-${name}`);
+      let v = await env.waitFor(() => proof(`perspective-${name}`), `perspective-${name}`);
+      if (name === 'GetCompletions') {
+        // jedi is installed in the background after the gateway starts: ask again until it answers
+        for (let i = 0; i < 40 && !/path/.test(v); i++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          clear(`perspective-${name}`);
+          await page.getByRole('button', { name, exact: true }).click();
+          v = await env.waitFor(() => proof(`perspective-${name}`), `perspective-${name}`);
+        }
+      }
       EXPECT[name](v);
     }
   } finally { await browser.close(); }
