@@ -49,7 +49,7 @@ unsigned one. The rig refuses a file without `certificates.p7b` and `signatures.
 the file in `data/var/ignition/modl/`, adds an entry to `data/modules.json` keyed by the module id (`filename`, `onStartup`,
 `certFingerprint` = SHA-1 of the DER of the first certificate in `certificates.p7b`, and `licenseAgreementHash` = CRC-32 of the
 licence file when `module.xml` names one), restarts, waits for `ContextStatus=RUNNING` on `/system/gwinfo` and for the module's
-route to answer, and fails if it does not (quarantined or refused). Status: the refusal of an unsigned file was run; the signed
+route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. Status: the refusal of an unsigned file was run; the signed
 path has **not** been run, because this sandbox has no signing key and one was not made (the project rule is to build unsigned
 here). Run it once on the signed file before relying on it, as a non-root user.
 
