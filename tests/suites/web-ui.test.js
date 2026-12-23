@@ -182,8 +182,8 @@ test('Packages view: searching PyPI shows real results', needNet, async () => {
 // Panes meant to scroll when their content is taller than the window (the content area of a view, lists, the code and
 // output panes). Anything else showing a scroll bar is a layout fault.
 // Exact class names, not substrings. The code editor and the two log lists scroll by design. The Dashboard and Diagnostics
-// content panes hold more than fits in 640 px, so they scroll inside the frame rather than cutting content off.
-const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|diag-body)$/;
+// content panes (and the package list, which grows with every install) hold more than fits in 640 px, so they scroll inside the frame rather than cutting content off.
+const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|diag-body|packages-view__body)$/;
 async function layoutProblems() {
   return page.evaluate((allow) => {
     const ok = { test: (cls) => cls.split(/\s+/).some((t) => new RegExp(allow).test(t)) };
