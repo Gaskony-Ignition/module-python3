@@ -753,6 +753,11 @@ public class Python3RpcHandler implements Python3Rpc {
     /** The Ignition roles of the signed-in user behind the session; empty when they cannot be read. */
     Set<String> sessionRoles(ClientReqSession session) {
         Object u = session.getAttribute(ClientReqSession.SESSION_USER);
+        // Ignition 8.3 stores a ClientReqSession.User here (a Designer or Vision login through the classic or the
+        // identity-provider path); an AuthenticatedUser is accepted too.
+        if (u instanceof ClientReqSession.User) {
+            return new java.util.LinkedHashSet<>(((ClientReqSession.User) u).getRoles());
+        }
         if (u instanceof com.inductiveautomation.ignition.common.user.AuthenticatedUser) {
             return new java.util.LinkedHashSet<>(((com.inductiveautomation.ignition.common.user.AuthenticatedUser) u).getRoles());
         }

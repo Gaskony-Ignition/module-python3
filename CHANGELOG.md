@@ -41,6 +41,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- The RPC role check read the session's roles from the wrong type, so every Designer save, rename, move and delete and every
+  Vision exec/eval/callModule would have been refused, Administrator included. It reads `ClientReqSession.User` now.
 - Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the
   Dashboard), all N processes busy (raise the pool size), ran longer than N s, stopped by the CPU limit (and the setting).
 - A package install that failed on a second Python used to report plain success; the result now names each Python that

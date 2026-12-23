@@ -239,3 +239,9 @@ for the client scope (`moduleDependencies` in `build.gradle.kts`).
 3. Save As a new foldered script, then right-click it in the Project Browser, **Rename**, and confirm the renamed script's
    `.meta.json` keeps `pythonVersion`.
 4. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
+
+**Designer RPC with a real signed-in session: awaiting the Designer run.** The RPC role gate reads the roles from the
+session's `ClientReqSession.User` (what Ignition 8.3 stores at login). `RpcRoleGateTest` runs that real read against a
+mocked `User`; a live check needs a Designer or Vision session, which the rig cannot open without a Designer, so
+steps 2 to 4 above (an Administrator's Designer save, rename and delete work; a user with no author role is refused) are
+the live check and have not been run.

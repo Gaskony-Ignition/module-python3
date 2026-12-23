@@ -120,4 +120,37 @@ class RpcRoleGateTest {
         handler(true, Set.of("Administrator"), hook).saveScript("new", "result=1", "d", "me", "", "1.0", "3.13");
         assertThat(repo.loadScript("new").getPythonVersion()).isEqualTo("3.13");
     }
+
+    /** Runs the real role read (no override) against the session attribute Ignition 8.3 sets at login. */
+    private static Python3RpcHandler realRoleHandler(Object authUser, boolean designer, GatewayHook hook) {
+        ClientReqSession s = session(designer);
+        when(s.getAttribute(ClientReqSession.SESSION_USER)).thenReturn(authUser);
+        return new Python3RpcHandler(hook) {
+            @Override ClientReqSession currentSession() { return s; }
+        };
+    }
+
+    @Test
+    void rolesAreReadFromTheClientReqSessionUserIgnitionStoresAtLogin() throws Exception {
+        ClientReqSession.User user = mock(ClientReqSession.User.class);
+        when(user.getRoles()).thenReturn(com.google.common.collect.ImmutableList.of("Administrator"));
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        Python3RpcHandler h = realRoleHandler(user, true, hook);
+        assertThat(h.sessionRoles(h.currentSession())).containsExactly("Administrator");
+        h.saveScript("real", "result=1", "", "me", "", "1.0", "");     // an Administrator's Designer save works
+        assertThat(repo.listScripts()).hasSize(1);
+        h.deleteScript("real");
+        assertThat(repo.listScripts()).isEmpty();
+        assertThatCode(() -> realRoleHandler(user, false, hook).requireScriptingRole("exec")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aUserWithoutAnAuthorRoleIsStillRefusedWithTheRealRead() {
+        ClientReqSession.User user = mock(ClientReqSession.User.class);
+        when(user.getRoles()).thenReturn(com.google.common.collect.ImmutableList.of("Operator"));
+        Python3RpcHandler h = realRoleHandler(user, true, mock(GatewayHook.class));
+        assertThatThrownBy(() -> h.requireAuthorRole("save scripts")).isInstanceOf(SecurityException.class);
+    }
 }
