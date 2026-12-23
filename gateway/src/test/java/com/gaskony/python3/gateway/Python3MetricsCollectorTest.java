@@ -34,19 +34,7 @@ class Python3MetricsCollectorTest {
         assertThat(scripts).isEmpty();
     }
 
-    @Test
-    void defaultConstructor_getHistoricalMetrics_returnsList() {
-        Python3MetricsCollector mc = new Python3MetricsCollector();
-        List<Map<String, Object>> history = mc.getHistoricalMetrics();
-        assertThat(history).isNotNull();
-    }
 
-    @Test
-    void defaultConstructor_getHealthAlerts_returnsList() {
-        Python3MetricsCollector mc = new Python3MetricsCollector();
-        List<Map<String, Object>> alerts = mc.getHealthAlerts();
-        assertThat(alerts).isNotNull();
-    }
 
     @Test
     void getGatewayImpact_returnsNonNullMap() {

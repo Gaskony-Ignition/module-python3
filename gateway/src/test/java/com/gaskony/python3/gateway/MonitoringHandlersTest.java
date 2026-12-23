@@ -238,25 +238,9 @@ class MonitoringHandlersTest {
 
     // ===== handleGetHistoricalMetrics =====
 
-    @Test
-    void handleGetHistoricalMetrics_returnsEmptyHistory() {
-        JsonObject result = handlers.handleGetHistoricalMetrics(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.get("success").getAsBoolean()).isTrue();
-        assertThat(result.has("historical_metrics")).isTrue();
-    }
 
     // ===== handleGetHealthAlerts =====
 
-    @Test
-    void handleGetHealthAlerts_returnsEmptyAlerts() {
-        JsonObject result = handlers.handleGetHealthAlerts(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.get("success").getAsBoolean()).isTrue();
-        assertThat(result.has("alerts")).isTrue();
-    }
 
     // ===== handleGetVersions (with null poolManager — uses scriptModule fallback) =====
 
@@ -305,27 +289,9 @@ class MonitoringHandlersTest {
 
     // ===== handleGetCircuitBreakerStatus — null processPool path =====
 
-    @Test
-    void handleGetCircuitBreakerStatus_nullProcessPool_returnsError() {
-        when(scriptModule.getProcessPool()).thenReturn(null);
-
-        JsonObject result = handlers.handleGetCircuitBreakerStatus(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.has("error")).isTrue();
-    }
 
     // ===== handleGetAlertManagerStatus — null processPool path =====
 
-    @Test
-    void handleGetAlertManagerStatus_nullProcessPool_returnsError() {
-        when(scriptModule.getProcessPool()).thenReturn(null);
-
-        JsonObject result = handlers.handleGetAlertManagerStatus(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.has("error")).isTrue();
-    }
 
     // ===== handleSetPoolSize =====
 

@@ -65,47 +65,8 @@ public final class Python3RestEndpoints {
     private static final int MAX_SCRIPT_NAME_LENGTH = 255;
     private static final int MAX_FOLDER_PATH_LENGTH = 1000;
 
-    // Security: IP whitelisting for ADMIN mode (v2.15.9) — delegated to IpWhitelist instance (v3.7.1)
-    private static final IpWhitelist IP_WHITELIST = new IpWhitelist(true); // skipLoad=true; load() called in mountRoutes
-
     private Python3RestEndpoints() {
         // Private constructor for utility class
-    }
-
-    /**
-     * Load the IP whitelist from the system property.
-     * Delegates to {@link IpWhitelist#load()}. Called once from {@link #mountRoutes}.
-     */
-    static void loadIPWhitelist() {
-        IP_WHITELIST.load();
-    }
-
-    /**
-     * Validate request IP against the whitelist (if enabled).
-     * Only enforced for ADMIN mode requests. Delegates to {@link IpWhitelist#validate}.
-     */
-    static void validateIPWhitelist(RequestContext req, SecurityMode securityMode) throws SecurityException {
-        IP_WHITELIST.validate(req, securityMode);
-    }
-
-    /** @see IpWhitelist#isAllowed(String) */
-    static boolean isIPAllowed(String clientIP) {
-        return IP_WHITELIST.isAllowed(clientIP);
-    }
-
-    /** @see IpWhitelist#isInCIDR(String, String) */
-    static boolean isIPInCIDR(String ip, String cidr) {
-        return IP_WHITELIST.isInCIDR(ip, cidr);
-    }
-
-    /** @see IpWhitelist#tolong(String) */
-    static long ipToLong(String ip) {
-        return IpWhitelist.tolong(ip);
-    }
-
-    /** @see IpWhitelist#getClientIPAddress(RequestContext) */
-    static String getClientIPAddress(RequestContext req) {
-        return IP_WHITELIST.getClientIPAddress(req);
     }
 
     /**
@@ -143,8 +104,6 @@ public final class Python3RestEndpoints {
      * <ul>
      *   <li>{@link SecurityMode#DESIGNER_ADMIN}: caller authenticated via
      *       Designer/Administrator role</li>
-     *   <li>{@link SecurityMode#ADMIN}: caller authenticated via the legacy
-     *       admin API key</li>
      *   <li>Unauthenticated/invalid token: throws {@link SecurityException}
      *       (handled by the route's standard wrapper as a 401/403)</li>
      * </ul>
@@ -166,12 +125,6 @@ public final class Python3RestEndpoints {
         }
 
         SecurityMode mode = securityService.determineSecurityMode(req);
-
-        // Enforce HTTPS requirement for ADMIN mode
-        securityService.enforceHttpsRequirement(mode, req);
-
-        // v2.15.9: Enforce IP whitelist for ADMIN mode
-        validateIPWhitelist(req, mode);
 
         return mode;
     }
@@ -664,8 +617,6 @@ public final class Python3RestEndpoints {
     public static void mountRoutes(RouteGroup routes) {
         logger.info("Mounting Python3 REST API routes (Ignition 8.3 OpenAPI compliant)");
 
-        // v2.15.9: Initialize IP whitelist for ADMIN mode protection
-        loadIPWhitelist();
 
         EndpointContext ctx = new EndpointContext(
             scriptModule, scriptRepository, packageManager, securityService,
@@ -820,51 +771,11 @@ public final class Python3RestEndpoints {
             .accessControl(Python3RestEndpoints::checkReadPermission)
             .mount();
 
-        // GET /data/python3integration/api/v1/metrics/historical - Get historical metrics (NEW v1.16.0)
-        routes.newRoute(ApiEndpoints.ROUTE_METRICS_HISTORICAL)
-            .handler(monitoring::handleGetHistoricalMetrics)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/metrics/alerts - Get active health alerts (NEW v1.16.0)
-        routes.newRoute(ApiEndpoints.ROUTE_METRICS_ALERTS)
-            .handler(monitoring::handleGetHealthAlerts)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
         // GET /data/python3integration/api/v1/monitoring/metrics - Get enhanced metrics (NEW v2.14.0 Phase 2 Week 3-4)
         routes.newRoute(ApiEndpoints.ROUTE_MONITORING_METRICS)
             .handler(monitoring::handleGetEnhancedMetrics)
             .method(HttpMethod.GET)
             .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/circuit-breaker - Get circuit breaker status (NEW v2.14.0 Phase 2 Week 3-4)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_CIRCUIT_BREAKER)
-            .handler(monitoring::handleGetCircuitBreakerStatus)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/alerts - Get alert manager status (NEW v2.14.0 Phase 2 Week 3-4)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_ALERTS)
-            .handler(monitoring::handleGetAlertManagerStatus)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/prometheus - Get Prometheus metrics (NEW v2.15.0 Phase 3 Week 1-2)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_PROMETHEUS)
-            .handler(monitoring::handleGetPrometheusMetrics)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)  // Handler will override content-type to text/plain
             .accessControl(Python3RestEndpoints::checkReadPermission)
             .mount();
 

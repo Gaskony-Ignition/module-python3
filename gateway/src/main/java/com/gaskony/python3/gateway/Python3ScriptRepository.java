@@ -42,10 +42,8 @@ import java.util.stream.Collectors;
  * not an Ignition project resource. The legacy single {@code index.json} blob is
  * migrated to the per-file layout automatically on first startup.</p>
  *
- * <p>Because the {@code .py} file is now the source of truth and filesystem write
- * access is the trust boundary, the HMAC signature is recomputed from the file's
- * current contents on load — so a hand-edited script always verifies. The signature
- * remains in the API/RPC responses for compatibility.</p>
+ * <p>The {@code .py} file is the source of truth and filesystem write access is the
+ * trust boundary, so a hand-edited script loads as written.</p>
  */
 public class Python3ScriptRepository {
 
@@ -132,9 +130,8 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * Loads a saved script by name. Signature verification is preserved for
-     * compatibility; in file-backed mode the signature is recomputed on load, so a
-     * hand-edited script verifies cleanly (the file is the source of truth).
+     * Loads a saved script by name. The {@code .py} file is the source of truth, so a
+     * hand-edited script loads as written (filesystem access is the trust boundary).
      */
     public SavedScript loadScript(String name) {
         String sanitizedName = sanitizeName(name);
@@ -144,18 +141,6 @@ public class Python3ScriptRepository {
             return null;
         }
 
-        boolean enforceSignatures = Boolean.parseBoolean(
-                System.getProperty("ignition.python3.enforce.signatures", "false"));
-        if (script.getSignature() != null) {
-            boolean valid = Python3ScriptSigner.verifyScript(script.getCode(), script.getSignature());
-            if (!valid) {
-                if (enforceSignatures) {
-                    logger.error("SECURITY: Script signature verification FAILED for: {} - possible tampering!", name);
-                    throw new SecurityException("Script signature verification failed for: " + name);
-                }
-                logger.warn("SECURITY: Script signature mismatch for {} (enforcement disabled)", name);
-            }
-        }
         return script;
     }
 
@@ -316,10 +301,8 @@ public class Python3ScriptRepository {
             }
         }
 
-        // File is the source of truth: derive a fresh signature so hand-edits verify.
-        String signature = Python3ScriptSigner.signScript(code);
         return new SavedScript(sanitizeName(name), name, code, description, author,
-                createdDate, fileTime(pyFile), folderPath, version, signature);
+                createdDate, fileTime(pyFile), folderPath, version);
     }
 
     private String fileTime(Path p) {
@@ -518,11 +501,10 @@ public class Python3ScriptRepository {
         private final String lastModified;
         private final String folderPath;
         private final String version;
-        private final String signature;
 
         public SavedScript(String id, String name, String code, String description,
                            String author, String createdDate, String lastModified,
-                           String folderPath, String version, String signature) {
+                           String folderPath, String version) {
             this.id = id;
             this.name = name;
             this.code = code;
@@ -532,14 +514,6 @@ public class Python3ScriptRepository {
             this.lastModified = lastModified;
             this.folderPath = folderPath;
             this.version = version;
-            this.signature = signature;
-        }
-
-        public SavedScript(String id, String name, String code, String description,
-                           String author, String createdDate, String lastModified,
-                           String folderPath, String version) {
-            this(id, name, code, description, author, createdDate, lastModified,
-                    folderPath, version, null);
         }
 
         public String getId() {
@@ -568,11 +542,7 @@ public class Python3ScriptRepository {
         }
         public String getVersion() {
             return version;
-        }
-        public String getSignature() {
-            return signature;
-        }
-    }
+        }    }
 
     public static class ScriptMetadata {
         private final String id;

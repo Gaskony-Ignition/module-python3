@@ -95,12 +95,7 @@ public final class ApiEndpoints {
 
     public static final String METRICS = "/metrics";
     public static final String METRICS_SCRIPT_METRICS = "/metrics/script-metrics";
-    public static final String METRICS_HISTORICAL = "/metrics/historical";
-    public static final String METRICS_ALERTS = "/metrics/alerts";
     public static final String MONITORING_METRICS = "/monitoring/metrics";
-    public static final String MONITORING_CIRCUIT_BREAKER = "/monitoring/circuit-breaker";
-    public static final String MONITORING_ALERTS = "/monitoring/alerts";
-    public static final String MONITORING_PROMETHEUS = "/monitoring/prometheus";
 
     // =========================================================================
     // Script management endpoint segments
@@ -166,12 +161,7 @@ public final class ApiEndpoints {
     public static final String ROUTE_COMPLETIONS               = API_V1_PREFIX + COMPLETIONS;
     public static final String ROUTE_METRICS                   = API_V1_PREFIX + METRICS;
     public static final String ROUTE_METRICS_SCRIPT_METRICS    = API_V1_PREFIX + METRICS_SCRIPT_METRICS;
-    public static final String ROUTE_METRICS_HISTORICAL        = API_V1_PREFIX + METRICS_HISTORICAL;
-    public static final String ROUTE_METRICS_ALERTS            = API_V1_PREFIX + METRICS_ALERTS;
     public static final String ROUTE_MONITORING_METRICS        = API_V1_PREFIX + MONITORING_METRICS;
-    public static final String ROUTE_MONITORING_CIRCUIT_BREAKER = API_V1_PREFIX + MONITORING_CIRCUIT_BREAKER;
-    public static final String ROUTE_MONITORING_ALERTS         = API_V1_PREFIX + MONITORING_ALERTS;
-    public static final String ROUTE_MONITORING_PROMETHEUS     = API_V1_PREFIX + MONITORING_PROMETHEUS;
     public static final String ROUTE_SCRIPTS_SAVE              = API_V1_PREFIX + SCRIPTS_SAVE;
     public static final String ROUTE_SCRIPTS_LOAD              = API_V1_PREFIX + SCRIPTS_LOAD;
     public static final String ROUTE_SCRIPTS_LIST              = API_V1_PREFIX + SCRIPTS_LIST;

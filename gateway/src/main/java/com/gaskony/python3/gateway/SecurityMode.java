@@ -18,8 +18,8 @@ package com.gaskony.python3.gateway;
  * <ul>
  *   <li>{@link #DESIGNER_ADMIN}: caller authenticated as a Designer or
  *       Administrator via the Ignition session/role chain.</li>
- *   <li>{@link #ADMIN}: caller authenticated via the legacy admin API key /
- *       {@code X-Python3-Admin-Key} header (kept for backward compatibility).</li>
+ *   <li>{@link #ADMIN}: the label the pool and bridge use for internal calls such as the
+ *       version probe. No REST caller gets it: the admin API key was removed in 5.0.0.</li>
  * </ul>
  *
  * <p>For real isolation between users and Gateway-host privileges, deploy the
@@ -43,11 +43,9 @@ public enum SecurityMode {
     DESIGNER_ADMIN("DESIGNER_ADMIN"),
 
     /**
-     * Full Python capabilities, granted via the legacy admin API key path.
+     * Full Python capabilities for internal callers (version probe, pool warm-up).
      *
-     * <p>Functionally equivalent to {@link #DESIGNER_ADMIN}; preserved as a
-     * separate value so audit logs can distinguish browser/Designer logins
-     * from headless API-key callers.</p>
+     * <p>Functionally equivalent to {@link #DESIGNER_ADMIN}.</p>
      */
     ADMIN("ADMIN");
 

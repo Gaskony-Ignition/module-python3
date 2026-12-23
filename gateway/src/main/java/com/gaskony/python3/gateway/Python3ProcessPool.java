@@ -41,8 +41,6 @@ public class Python3ProcessPool {
 
     // Monitoring components (v2.14.0 - Phase 2 Week 3-4)
     private MetricsCollector metricsCollector;
-    private CircuitBreaker circuitBreaker;
-    private AlertManager alertManager;
 
     /**
      * Create a new process pool
@@ -59,11 +57,9 @@ public class Python3ProcessPool {
 
         // Initialize monitoring components (v2.14.0 Phase 2 Week 3-4)
         this.metricsCollector = new MetricsCollector();
-        this.circuitBreaker = new CircuitBreaker();
-        this.alertManager = new AlertManager();
 
         logger.info("Initializing Python 3 process pool with {} processes", poolSize);
-        logger.info("Monitoring: MetricsCollector, CircuitBreaker, AlertManager initialized");
+        logger.info("Monitoring: MetricsCollector initialized");
 
         // Create initial pool
         for (int i = 0; i < poolSize; i++) {
@@ -125,12 +121,6 @@ public class Python3ProcessPool {
             throw new IllegalStateException("Process pool is shutdown");
         }
 
-        // Check circuit breaker before borrowing (v2.14.0)
-        if (!circuitBreaker.allowRequest()) {
-            metricsCollector.recordTimeoutWait();
-            throw new IllegalStateException("Circuit breaker is OPEN - too many recent failures");
-        }
-
         long startWait = System.currentTimeMillis();
         Python3Executor executor = availableExecutors.poll(timeout, timeUnit);
         long waitTime = System.currentTimeMillis() - startWait;
@@ -143,8 +133,6 @@ public class Python3ProcessPool {
 
         if (executor == null) {
             metricsCollector.recordTimeoutWait();
-            // Alert on pool exhaustion
-            alertManager.alertPoolExhaustion(poolSize, availableExecutors.size());
             throw new TimeoutException("No Python executor available within " + timeout + " " + timeUnit);
         }
 
@@ -161,7 +149,6 @@ public class Python3ProcessPool {
                 }
             } catch (IOException e) {
                 logger.error("Failed to replace unhealthy executor", e);
-                alertManager.alertExecutorCrash("Failed to replace unhealthy executor: " + e.getMessage());
                 throw new TimeoutException("No healthy executor available");
             }
         }
@@ -190,7 +177,6 @@ public class Python3ProcessPool {
                 replaceExecutor(executor);
             } catch (IOException e) {
                 logger.error("Failed to replace unhealthy executor", e);
-                alertManager.alertExecutorCrash("Failed to replace unhealthy executor: " + e.getMessage());
             }
         } else {
             if (!availableExecutors.offer(executor)) {
@@ -235,7 +221,6 @@ public class Python3ProcessPool {
             long responseTime = System.currentTimeMillis() - startTime;
             // A Python exception is a failed script, not a pool fault: count it, but leave the breaker alone.
             metricsCollector.recordExecution(result.isSuccess(), responseTime);
-            circuitBreaker.recordSuccess();
 
             // Check for slow execution warnings
             if (responseTime > 5000) {
@@ -247,21 +232,11 @@ public class Python3ProcessPool {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
             throw new Python3Exception("Failed to acquire executor: " + e.getMessage(), e);
         } catch (Python3Exception e) {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
-
-            // Alert on circuit breaker state change
-            if (circuitBreaker.getState() == CircuitBreaker.State.OPEN) {
-                alertManager.alertCircuitBreakerOpened(
-                    circuitBreaker.getFailureCount(),
-                    60 // 60 second window (from CircuitBreaker default)
-                );
-            }
             throw e;
         } finally {
             if (executor != null) {
@@ -297,28 +272,17 @@ public class Python3ProcessPool {
             long responseTime = System.currentTimeMillis() - startTime;
             // A Python exception is a failed script, not a pool fault: count it, but leave the breaker alone.
             metricsCollector.recordExecution(result.isSuccess(), responseTime);
-            circuitBreaker.recordSuccess();
 
             return result;
         } catch (InterruptedException | TimeoutException e) {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
             throw new Python3Exception("Failed to acquire executor: " + e.getMessage(), e);
         } catch (Python3Exception e) {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
-
-            // Alert on circuit breaker state change
-            if (circuitBreaker.getState() == CircuitBreaker.State.OPEN) {
-                alertManager.alertCircuitBreakerOpened(
-                    circuitBreaker.getFailureCount(),
-                    60 // 60 second window (from CircuitBreaker default)
-                );
-            }
             throw e;
         } finally {
             if (executor != null) {
@@ -361,28 +325,17 @@ public class Python3ProcessPool {
             long responseTime = System.currentTimeMillis() - startTime;
             // A Python exception is a failed script, not a pool fault: count it, but leave the breaker alone.
             metricsCollector.recordExecution(result.isSuccess(), responseTime);
-            circuitBreaker.recordSuccess();
 
             return result;
         } catch (InterruptedException | TimeoutException e) {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
             throw new Python3Exception("Failed to acquire executor: " + e.getMessage(), e);
         } catch (Python3Exception e) {
             // Record failure metrics (v2.14.0 Phase 2 Week 3-4)
             long responseTime = System.currentTimeMillis() - startTime;
             metricsCollector.recordExecution(false, responseTime);
-            circuitBreaker.recordFailure();
-
-            // Alert on circuit breaker state change
-            if (circuitBreaker.getState() == CircuitBreaker.State.OPEN) {
-                alertManager.alertCircuitBreakerOpened(
-                    circuitBreaker.getFailureCount(),
-                    60 // 60 second window (from CircuitBreaker default)
-                );
-            }
             throw e;
         } finally {
             if (executor != null) {
@@ -515,10 +468,6 @@ public class Python3ProcessPool {
                 logger.warn("HIGH UTILIZATION: Process pool is {}% utilized ({}/{} executors in use). " +
                     "Consider increasing pool size if this persists.",
                     String.format("%.1f", utilizationPercent), inUseCount, totalSize);
-
-                if (alertManager != null) {
-                    alertManager.alertPoolExhaustion(totalSize, availableCount);
-                }
             }
 
             // Warn if health is degraded (<90%)
@@ -526,19 +475,11 @@ public class Python3ProcessPool {
                 logger.warn("DEGRADED HEALTH: Only {}% of executors are healthy ({}/{} healthy). " +
                     "Unhealthy executors will be replaced.",
                     String.format("%.1f", healthPercent), healthyCount, totalSize);
-
-                if (alertManager != null) {
-                    alertManager.alertExecutorHealthDegraded((int) healthPercent,
-                        String.format("%d/%d executors healthy", healthyCount, totalSize));
-                }
             }
 
             // Critical: All executors unhealthy
             if (healthyCount == 0) {
                 logger.error("CRITICAL: All executors are unhealthy! Python execution may fail.");
-                if (alertManager != null) {
-                    alertManager.alertExecutorCrash("All executors unhealthy - pool non-functional");
-                }
             }
 
         } catch (Exception e) {
@@ -723,21 +664,5 @@ public class Python3ProcessPool {
         return metricsCollector;
     }
 
-    /**
-     * Get circuit breaker.
-     * @return Circuit breaker
-     * @since v2.14.0 Phase 2 Week 3-4
-     */
-    public CircuitBreaker getCircuitBreaker() {
-        return circuitBreaker;
-    }
 
-    /**
-     * Get alert manager.
-     * @return Alert manager
-     * @since v2.14.0 Phase 2 Week 3-4
-     */
-    public AlertManager getAlertManager() {
-        return alertManager;
-    }
 }

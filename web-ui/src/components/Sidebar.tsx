@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import {
   LayoutDashboard, Code2, FileCode,
   Layers, Package, BarChart3, ChevronLeft, ChevronRight,
-  ExternalLink, ScrollText
+  ScrollText
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -120,16 +120,6 @@ function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
           <span className="nav-sidebar-version-text">v{moduleVersion}</span>
         </div>
       )}
-
-      <button
-        className="nav-sidebar-dedicated-btn"
-        onClick={() => window.open('/res/python3integration/standalone.html', '_blank')}
-        title="Open dedicated full-page Python 3 IDE"
-        aria-label="Open dedicated full-page Python 3 IDE"
-      >
-        <ExternalLink size={14} />
-        <span className="nav-sidebar-dedicated-label">Dedicated Page</span>
-      </button>
 
       <button
         className="nav-sidebar-toggle"

@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Integration tests for v2.15.9 security enhancements.
@@ -241,13 +242,6 @@ class Python3SecurityIntegrationTest {
         try {
             System.setProperty("user.home", tempDir.toString());
 
-            // Configure admin API key (64+ chars with entropy)
-            String adminKey = "TestAdmin123!@#SecureKey456$%^RandomData789&*()MoreEntropy012+-=ABCDEF";
-            System.setProperty("ignition.python3.admin.apikey", adminKey);
-
-            // Configure IP whitelist
-            System.setProperty("ignition.python3.admin.ip.whitelist", "192.168.1.0/24");
-
             // Create security service (loads persistent key, validates API key)
             securityService = new Python3SecurityService(mockGatewayHook);
 
@@ -260,9 +254,9 @@ class Python3SecurityIntegrationTest {
             SecurityMode mode = securityService.validateApiToken(token);
             assertThat(mode).isEqualTo(SecurityMode.DESIGNER_ADMIN);
 
-            // Verify admin API key works
-            SecurityMode adminMode = securityService.validateApiToken(adminKey);
-            assertThat(adminMode).isEqualTo(SecurityMode.ADMIN);
+            // The old admin API key is no longer a credential
+            assertThatThrownBy(() -> securityService.validateApiToken("TestAdmin123!@#SecureKey456$%^RandomData789&*()MoreEntropy012+-=ABCDEF"))
+                .isInstanceOf(SecurityException.class);
 
         } finally {
             System.setProperty("user.home", originalHome);

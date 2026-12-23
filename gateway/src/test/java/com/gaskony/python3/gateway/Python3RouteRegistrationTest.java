@@ -47,6 +47,6 @@ class Python3RouteRegistrationTest {
 
     @Test
     void executeRouteIsStillMounted() {
-        assertThat(mountedPaths()).contains(ApiEndpoints.ROUTE_EXEC).hasSize(39);
+        assertThat(mountedPaths()).contains(ApiEndpoints.ROUTE_EXEC).hasSize(34);
     }
 }

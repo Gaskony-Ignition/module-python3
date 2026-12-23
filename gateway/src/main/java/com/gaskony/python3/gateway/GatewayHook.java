@@ -487,7 +487,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
     @Override
     public Optional<String> getMountedResourceFolder() {
         // Serve web UI resources from classpath at /res/python3integration/
-        // Contains Python3IDE.js (webpack UMD bundle) and standalone.html
+        // Contains Python3IDE.js (webpack UMD bundle)
         return Optional.of("mounted");
     }
 
