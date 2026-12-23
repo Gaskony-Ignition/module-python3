@@ -253,6 +253,16 @@ class ScriptIdentityTest {
     }
 
     @Test
+    void movingTheLastScriptsOutOfAFolderRemovesTheEmptyFolders() throws Exception {
+        save("a", "Old/Sub", "result=1");
+        save("b", "Old", "result=2");
+        repo.saveScript("a", "result=1", "", "me", "New/Sub", "1.0", "", "Old/Sub/a");
+        repo.saveScript("b", "result=2", "", "me", "New", "1.0", "", "Old/b");
+        assertThat(Files.exists(dir.resolve("scripts/Old"))).isFalse();
+        assertThat(Files.exists(dir.resolve("scripts/New/Sub/a.py"))).isTrue();
+    }
+
+    @Test
     void aSaveAfterACaseOnlyRenameElsewhereSaysItWasRenamed() throws Exception {
         save("report", "Q1", "result=1");
         String h = Python3ScriptRepository.hashOf(repo.loadScriptByPath("Q1/report"));

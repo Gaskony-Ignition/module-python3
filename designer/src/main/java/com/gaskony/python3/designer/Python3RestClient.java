@@ -156,49 +156,6 @@ public class Python3RestClient {
     }
 
     /**
-     * Evaluates a Python expression on the Gateway.
-     *
-     * @param expression the Python expression to evaluate
-     * @param variables variables to pass to the Python environment
-     * @return execution result with the expression value or error
-     * @throws IOException if the HTTP request fails
-     */
-    public ExecutionResult evaluateExpression(String expression, Map<String, Object> variables) throws IOException {
-        return evaluateExpression(expression, variables, null);
-    }
-
-    /**
-     * Evaluates a Python expression on the Gateway with a specific Python version.
-     *
-     * @param expression the Python expression to evaluate
-     * @param variables variables to pass to the Python environment
-     * @param pythonVersion Python version to use (e.g., "3.11"), null for default
-     * @return execution result with the expression value or error
-     * @throws IOException if the HTTP request fails
-     * @since v3.1.0
-     */
-    public ExecutionResult evaluateExpression(String expression, Map<String, Object> variables, String pythonVersion) throws IOException {
-        logger.debug("Evaluating Python expression via Gateway RPC: {} (version: {})",
-            expression, pythonVersion != null ? pythonVersion : "default");
-
-        // Build variables JSON object
-        JsonObject varsJson = new JsonObject();
-        if (variables != null) {
-            for (Map.Entry<String, Object> entry : variables.entrySet()) {
-                addToJson(varsJson, entry.getKey(), entry.getValue());
-            }
-        }
-
-        // Evaluate via authenticated Gateway RPC (v4.2.0). Coerce null version to ""
-        // (the proto RPC serializer rejects null arguments; blank = default pool).
-        final String version = pythonVersion != null ? pythonVersion : "";
-        String response = callRpc(() -> rpc().eval(expression, varsJson.toString(), version));
-
-        // Parse response
-        return parseExecutionResult(response);
-    }
-
-    /**
      * Gets the current Python process pool statistics.
      *
      * @return pool statistics

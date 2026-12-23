@@ -1125,6 +1125,11 @@ public class Python3ScriptConsole extends JPanel {
             }
         });
 
+        // The editor binds Ctrl+Enter itself (RSyntaxTextArea: complete word), and a focused component's own binding wins over
+        // the window's: so Ctrl+Enter is bound on the editor too, or it never runs the script while the cursor is in the code.
+        codeEditor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "execute");
+        codeEditor.getActionMap().put("execute", actionMap.get("execute"));
+
         // Ctrl+S -> Save
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save");
         actionMap.put("save", new AbstractAction() {

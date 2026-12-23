@@ -149,7 +149,7 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
 
     @Override
     public boolean confirmDelete(List<? extends AbstractNavTreeNode> selectedNodes) {
-        return DarkDialog.showConfirm(null,
+        return DarkDialog.showConfirm(rootNavNode.getDesignerContext().getFrame(),
             "Delete folder '" + folderName + "' and all scripts within it?",
             "Confirm Delete Folder");
     }

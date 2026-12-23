@@ -151,7 +151,7 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
 
     @Override
     public boolean confirmDelete(List<? extends AbstractNavTreeNode> selectedNodes) {
-        return DarkDialog.showConfirm(null,
+        return DarkDialog.showConfirm(rootNavNode.getDesignerContext().getFrame(),
             "Delete script '" + metadata.getName() + "'?", "Confirm Delete");
     }
 
@@ -225,6 +225,8 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     }
                 } catch (Exception ex) {
                     logger.error("Failed to export script", ex);
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to export script: " + reason(ex), "Export Script");
                 }
             }
         }.execute();

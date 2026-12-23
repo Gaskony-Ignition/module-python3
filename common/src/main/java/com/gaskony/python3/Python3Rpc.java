@@ -64,15 +64,6 @@ public interface Python3Rpc {
     String exec(String code, String variablesJson, String pythonVersion) throws Exception;
 
     /**
-     * Evaluate a Python expression.
-     *
-     * @param variablesJson JSON object of variables (may be {@code null}/blank)
-     * @param pythonVersion target Python version (may be {@code null}/blank for default)
-     * @return JSON {@code {"success":...,"result":...,"error":...}} — see REST POST /eval.
-     */
-    String eval(String expression, String variablesJson, String pythonVersion) throws Exception;
-
-    /**
      * The {@code system.python3.*} scripting functions for the Designer Script Console and Vision
      * clients. Any authenticated client session may call it, as any project script may; the
      * gateway's {@code ignition.python3.scriptingFunctions.allowed} opt-out applies.

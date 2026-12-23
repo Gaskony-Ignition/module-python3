@@ -252,28 +252,6 @@ public class Python3RpcHandler implements Python3Rpc {
         return response.toString();
     }
 
-    @Override
-    public String eval(String expression, String variablesJson, String pythonVersion) throws Exception {
-        requireDesignerSession();
-        Map<String, Object> variables = parseVariables(variablesJson);
-        Python3RestEndpoints.validateCode(expression);
-        Python3RestEndpoints.auditLog("PYTHON_EVAL", expression);
-
-        JsonObject response = new JsonObject();
-        try {
-            Python3ScriptModule sm = hook.getScriptModule();
-            // See exec() above: the trusted path skips the runtime scripting opt-out gate,
-            // which does not apply to authenticated Designer sessions.
-            Object result = sm.evalTrusted(expression, variables, pythonVersion);
-            response.addProperty("success", true);
-            response.addProperty("result", result != null ? result.toString() : null);
-        } catch (Exception e) {
-            response.addProperty("success", false);
-            response.addProperty("error", e.getMessage());
-        }
-        return response.toString();
-    }
-
     /**
      * {@code system.python3.*} for the Designer Script Console and Vision clients. The gateway decides who may call
      * ({@link #requireScriptingRole}): a Designer session may; a Vision client user needs an author role for exec, eval

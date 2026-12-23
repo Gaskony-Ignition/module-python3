@@ -212,6 +212,8 @@ public class Python3ScriptRepository {
             Path oldDir = resolveFolder(normalizeFolder(source.getFolderPath()));
             Files.deleteIfExists(oldDir.resolve(fileBase(source.getName()) + PY_EXT));
             Files.deleteIfExists(oldDir.resolve(fileBase(source.getName()) + META_EXT));
+            // a folder renamed or emptied by moves is not left behind as an empty directory
+            removeEmptyFolders(oldDir, dir);
         }
 
         reloadFromDisk();
@@ -394,6 +396,21 @@ public class Python3ScriptRepository {
         Files.delete(from);
     }
 
+    /** Removes {@code from} and its parents while they are empty, stopping at the scripts root and at {@code keep}. */
+    private void removeEmptyFolders(Path from, Path keep) throws IOException {
+        Path d = from;
+        while (d != null && d.startsWith(scriptsDirectory) && !d.equals(scriptsDirectory) && Files.isDirectory(d)
+                && !(Files.exists(keep) && Files.isSameFile(d, keep))) {
+            try (var s = Files.list(d)) {
+                if (s.findAny().isPresent()) {
+                    return;
+                }
+            }
+            Files.delete(d);
+            d = d.getParent();
+        }
+    }
+
     public SavedScript saveScript(String name, String code, String description) throws IOException {
         return saveScript(name, code, description, "Unknown", "", "1.0");
     }
@@ -488,6 +505,7 @@ public class Python3ScriptRepository {
         Path dir = resolveFolder(script.getFolderPath());
         Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + PY_EXT));
         Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + META_EXT));
+        removeEmptyFolders(dir, scriptsDirectory);   // a folder whose last script was deleted goes with it
         reloadFromDisk();
         logger.info("Script deleted: {}", name);
         return true;

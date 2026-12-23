@@ -235,27 +235,6 @@ class Python3RpcHandlerTest {
         }
     }
 
-    @Test
-    void eval_success_returnsResult() throws Exception {
-        when(scriptModule.evalTrusted(eq("1+1"), anyMap(), isNull())).thenReturn("2");
-
-        JsonObject json = parse(handler.eval("1+1", null, null));
-
-        assertThat(json.get("success").getAsBoolean()).isTrue();
-        assertThat(json.get("result").getAsString()).isEqualTo("2");
-    }
-
-    @Test
-    void eval_failure_returnsErrorMessage() throws Exception {
-        when(scriptModule.evalTrusted(anyString(), anyMap(), anyString()))
-            .thenThrow(new RuntimeException("nope"));
-
-        JsonObject json = parse(handler.eval("bad", "{}", ""));
-
-        assertThat(json.get("success").getAsBoolean()).isFalse();
-        assertThat(json.get("error").getAsString()).isEqualTo("nope");
-    }
-
     // -------------------------------------------------------------------------
     // Monitoring
     // -------------------------------------------------------------------------
