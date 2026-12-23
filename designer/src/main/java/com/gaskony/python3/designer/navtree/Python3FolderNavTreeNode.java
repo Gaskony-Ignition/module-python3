@@ -109,7 +109,8 @@ public class Python3FolderNavTreeNode extends AbstractNavTreeNode {
                             full.getDescription(),
                             full.getAuthor() != null ? full.getAuthor() : "Unknown",
                             updatedPath,
-                            full.getVersion() != null ? full.getVersion() : "1.0");
+                            full.getVersion() != null ? full.getVersion() : "1.0",
+                            full.pythonVersion());
                     }
                 }
                 return null;

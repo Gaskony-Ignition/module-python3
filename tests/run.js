@@ -58,8 +58,21 @@ const fixture = require('./fixtures/project');
     });
   }
   if (notRun.length) {
-    console.log(`\nNOT RUN: ${notRun.length} test(s) were skipped, so what they check is UNVERIFIED by this run:`);
+    console.log(`\nNOT A RELEASE RUN: ${notRun.length} test(s) were skipped (they need outbound network), so what they check is UNVERIFIED by this run:`);
     for (const n of notRun) console.log(`  - ${n}`);
+  }
+  // Third gateway: no Python configured, so the module downloads its own at first start (needs the network; fails without it).
+  if (!process.env.TEST_FILE || process.env.TEST_FILE.startsWith('download-') || process.env.TEST_FILE.includes('restart')) {
+    await withGateway({
+      name: 'py3-e2e-download',
+      noPython: true,
+      fn: async (g) => {
+        const dir = path.join(__dirname, 'suites-download');
+        const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js')).sort();
+        const r = runTests(['--test', '--test-concurrency=1', '--test-timeout=900000', ...files.map((f) => path.join(dir, f))], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name });
+        if (r.status !== 0) failed = true;
+      },
+    });
   }
   process.exit(failed ? 1 : (notRun.length ? 3 : 0));
 })().catch((e) => { console.error(e); process.exit(1); });

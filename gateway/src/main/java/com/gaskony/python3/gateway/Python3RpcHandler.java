@@ -106,15 +106,20 @@ public class Python3RpcHandler implements Python3Rpc {
         o.addProperty("lastModified", script.getLastModified());
         o.addProperty("folderPath", script.getFolderPath());
         o.addProperty("version", script.getVersion());
+        o.addProperty("pythonVersion", script.getPythonVersion());
         response.add("script", o);
         return response.toString();
     }
 
     @Override
     public String saveScript(String name, String code, String description,
-                             String author, String folderPath, String version) throws Exception {
+                             String author, String folderPath, String version, String pythonVersion) throws Exception {
         requireDesignerSession();
         requireAuthorRole("save scripts");
+        // the same limits REST applies
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
         Python3ScriptRepository repo = hook.getScriptRepository();
         if (repo == null) {
             return ApiResponse.error("Script repository not initialized").toString();
@@ -136,7 +141,7 @@ public class Python3RpcHandler implements Python3Rpc {
                 ver = existing.getVersion();
             }
         }
-        repo.saveScript(name, code, desc, author, folder, ver);
+        repo.saveScript(name, code, desc, author, folder, ver, pythonVersion);
         Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + folderPath);
 
         JsonObject response = new JsonObject();

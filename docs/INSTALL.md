@@ -49,7 +49,7 @@ Add `wrapper.java.additional.N=-D<name>=<value>` lines to `ignition.conf`, then 
 | `ignition.python3.autodownload` | `true` | Download Python when none is configured |
 | `ignition.python3.poolsize` | `3` | Warm Python processes per version (1 to 20) |
 | `ignition.python3.max.memory.mb` | `2048` | Address-space cap per process |
-| `ignition.python3.max.cpu.seconds` | `60` | CPU seconds one execution may use (Linux and macOS; each execution gets the full allowance) |
+| `ignition.python3.max.cpu.seconds` | `60` | CPU seconds one execution may use. Linux and macOS only (not enforced on Windows). Each execution gets the full allowance. It is a guard against runaway loops, not a sandbox: a script can lift it for itself. A script that passes it sees "The script used more than the CPU limit of N s for one run and was stopped"; raise this setting if it needs longer |
 | `ignition.python3.scriptingFunctions.allowed` | `true` | `false` switches `system.python3.*` off for project scripts |
 | `ignition.python3.roles.author` | `Administrator,Designer` | Role names allowed to save and call scripts and to use the web page. Administrator roles always count |
 | `ignition.python3.roles.admin` | `Administrator` | Role names allowed to change the pool size |
@@ -59,8 +59,15 @@ Add `wrapper.java.additional.N=-D<name>=<value>` lines to `ignition.conf`, then 
 
 ## Upgrading from 4.x
 
-5.0.0 removes the outside-the-gateway REST execution (the admin API key, the `X-Python3-Admin-Key` header, the IP
-allow-list and trusted-proxy settings), script signing, the Prometheus endpoint, alert rules, circuit breaker and
-history routes (and the Grafana dashboard), and the standalone page. Remove `ignition.python3.admin.*` lines and
-`ignition.python3.enforce.signatures` from `ignition.conf`; they now do nothing. Python 3.9 and 3.10 are no longer
-offered (both are end of life); a gateway with one installed keeps it. See [CHANGELOG.md](../CHANGELOG.md).
+5.0.0 removes the outside-the-gateway REST execution, script signing, the Prometheus endpoint, alert rules, circuit
+breaker and history routes (and the Grafana dashboard), and the standalone page.
+
+- **Remove these lines from `ignition.conf`**: `ignition.python3.admin.apikey`, `.admin.requirehttps`,
+  `.admin.ip.whitelist`, `.admin.trusted.proxies` and `ignition.python3.enforce.signatures`. They now do nothing; the
+  gateway log warns once at start-up for each one still set.
+- **Automation that called the REST API with the admin key stops working.** It must sign in to the gateway like a
+  person and use `POST /auth/session` (see [REST_API.md](REST_API.md)). Remote execution without a login no longer exists.
+- Saved scripts keep working: a `signature` field in an old `.meta.json` is ignored.
+- Python 3.9 and 3.10 are no longer offered (both are end of life); a gateway with one installed keeps it.
+
+See [CHANGELOG.md](../CHANGELOG.md).

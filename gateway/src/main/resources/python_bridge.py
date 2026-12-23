@@ -129,7 +129,9 @@ except ImportError:
             # Set CPU time limit (in 100-nanosecond intervals)
             cpu_time_100ns = MAX_CPU_SECONDS * 10_000_000  # Convert seconds to 100ns units
             extendedInfo.BasicLimitInformation.PerProcessUserTimeLimit = cpu_time_100ns
-            extendedInfo.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME
+            # No CPU time limit here: a Job Object's PerProcessUserTimeLimit is cumulative for the life of the
+            # process, so it would kill a warm worker after 60 s of CPU spread over many runs. The per-run
+            # limit (arm_cpu_limit) is Linux and macOS only; memory is still capped.
 
             # Apply limits to Job Object
             JobObjectExtendedLimitInformation = 9  # Constant for extended limit info class

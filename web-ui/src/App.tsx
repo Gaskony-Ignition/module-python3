@@ -54,6 +54,7 @@ function AppContent() {
   const [activeView, setActiveView] = useState<string>('dashboard')
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'auth_required'>('connecting')
   const [toasts, setToasts] = useState<ToastEntry[]>([])
+  const wrapperRef = useRef<HTMLDivElement>(null)
   const [ideDirty, setIdeDirty] = useState(false)
   const [ideVisited, setIdeVisited] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
@@ -118,6 +119,23 @@ function AppContent() {
 
   useEffect(() => { if (activeView === 'ide') setIdeVisited(true) }, [activeView])
 
+  // The gateway page this module is mounted in does not give it a height, so `height: 100%` resolved to more than
+  // the window (769 px in a 640 px window), pushing the status bar and the sidebar's collapse button out of sight.
+  // Fit the module to what is left of the window below wherever it starts.
+  useEffect(() => {
+    const fit = () => {
+      const el = wrapperRef.current
+      if (!el) return
+      const top = el.getBoundingClientRect().top
+      el.style.height = `${Math.max(320, window.innerHeight - top)}px`
+      el.style.overflow = 'hidden'
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const t = window.setTimeout(fit, 500)   // the gateway shell can still be settling
+    return () => { window.removeEventListener('resize', fit); window.clearTimeout(t) }
+  }, [connectionStatus])
+
   const renderView = () => {
     switch (activeView) {
       case 'dashboard':
@@ -164,7 +182,7 @@ function AppContent() {
   }
 
   return (
-    <div className="app-wrapper">
+    <div className="app-wrapper" ref={wrapperRef}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <div className="app-container">
         <ModuleHeader />

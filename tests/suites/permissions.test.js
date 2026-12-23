@@ -49,6 +49,10 @@ test('that user cannot save, delete, call a script or resize the pool, even from
     ['POST', '/scripts/delete/perm_plain', {}, /delete scripts/],
     ['POST', '/call-script', { scriptPath: 'Fixture/add', args: [1, 2] }, /run saved scripts/],
     ['POST', '/pool-size', { size: 2 }, /change the pool size/],
+    ['POST', '/check-syntax', { code: 'x=1' }, /run Python/],
+    ['POST', '/completions', { code: 'import os\nos.', line: 2, column: 3 }, /run Python/],
+    ['GET', '/example', undefined, /run Python/],
+    ['GET', '/packages/search-pypi?q=requests', undefined, /search PyPI/],
   ];
   for (const [m, p, b, msg] of cases) {
     const r = await u.call(m, p, b);

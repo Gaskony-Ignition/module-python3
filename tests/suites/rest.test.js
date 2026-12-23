@@ -174,7 +174,8 @@ test('packages: catalog, status, install, verify, uninstall (bundled wheels, no 
 });
 
 test('GET /packages/search-pypi finds packages by name and /packages/pypi-info describes one', needNet, async () => {
-  let r = await call('GET', '/packages/search-pypi?q=requests');
+  // the first search starts the one-off download of PyPI's project list in the background and says so
+  let r = await env.waitFor(async () => { const x = await call('GET', '/packages/search-pypi?q=requests'); return x.json && x.json.count > 0 ? x : null; }, 'PyPI search results', 180);
   assert.equal(r.json.success, true, r.text);
   assert.ok(r.json.count >= 5, r.text);
   assert.equal(r.json.results[0].name.toLowerCase(), 'requests');
@@ -230,9 +231,14 @@ test('the CPU limit applies to each execution, not to a process for its whole li
   assert.equal(after.healthy, before.healthy, 'no worker was killed');
 });
 
-test('one execution that exceeds the CPU limit is stopped, and the pool carries on', async () => {
-  const r = await call('POST', '/exec', { code: burn(30) });
+test('one execution that exceeds the CPU limit is stopped within seconds, says why, and the pool carries on', async () => {
+  const t0 = Date.now();
+  const r = await call('POST', '/exec', { code: burn(10) });   // the rig's limit is 3 s; the read timeout is 30 s
+  const took = Date.now() - t0;
   assert.equal(r.json.success, false, r.text);
+  assert.ok(took < 6000, `stopped by the CPU limit after ${took} ms, not by running to its end`);
+  assert.match(r.json.error, /CPU limit of 3 s/, r.text);
+  assert.match(r.json.error, /ignition\.python3\.max\.cpu\.seconds/, r.text);
   const ok = await env.waitFor(async () => { const x = await call('POST', '/exec', { code: 'result = 1' }); return x.json.success ? x : null; }, 'pool serving again', 60);
   assert.match(ok.json.result, /^1/);
 });

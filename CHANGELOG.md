@@ -22,7 +22,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ### Added
 - **`system.python3.*` in the Designer Script Console and in Vision client scripts**, with script hints, over module
-  RPC (new `client` scope and hook). The docs told users to try them there; they did not exist.
+  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. **Not yet run against a real Designer or Vision client.**
 - `callScript(path, args)` (two arguments). Jython chooses overloads by argument count and the natural call failed
   with "expected 1 or 3 args; got 2". `callScript(path, args, kwargs, pythonVersion)` runs on a chosen Python, and a
   script runs on the Python saved with it. An unavailable version is now an error, not a silent fallback to the default.
@@ -41,6 +41,18 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the
+  Dashboard), all N processes busy (raise the pool size), ran longer than N s, stopped by the CPU limit (and the setting).
+- A package install that failed on a second Python used to report plain success; the result now names each Python that
+  did not get it, and a system Python that refuses pip (PEP 668) says so and what to do. A Python added later does not
+  receive earlier packages; the install message says so.
+- On Windows the per-process CPU limit was cumulative and would kill a warm worker after 60 s in total; it is gone there
+  (memory is still capped). The per-run CPU limit is Linux and macOS only, and is a runaway guard, not a sandbox.
+- `/check-syntax`, `/completions` and `/example` need an author role like `/exec`; PyPI search too, and its first
+  download of the project list runs on its own thread, not the request's.
+- A removed 4.x setting still present is warned about once each at start-up.
+- A Designer save now applies the same name, code and folder limits as the web page and carries the script's Python
+  (the RPC takes `pythonVersion`; rename and folder move keep it).
 - **Who may use `system.python3.*` over RPC is decided on the gateway.** A Vision client user needs an author role for
   `exec`, `eval` and `callModule` (`ignition.python3.roles.client.exec`); `callScript` of a saved script needs only a
   signed-in user (`ignition.python3.roles.client.script`). A Designer session may use all. Saving or deleting a
@@ -50,7 +62,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - `web-ui/package-lock.json` carried an old version; `syncVersion` now updates it.
 - Saving a script loaded from a folder wrote a second copy at the top level and blanked its description.
 - Installing a Python version said "success" but its processes did not start until a restart; uninstalling now stops
-  them. An installed version no longer becomes the default after a restart.
+  them. The default Python is saved at first start (`data/python3-integration/default-python.txt`) and used after every
+  restart, so a Python installed later from the Versions page cannot replace the one the module downloaded (an earlier
+  4.x-to-5.0.0 build of this entry fixed that only when `ignition.python3.path` was set).
+- The module's page was taller than the window (769 px in 640 px), pushing the status bar and the sidebar's collapse
+  button out of sight; it now fits the window.
 - `ignition.python3.path` was honoured only when the file was inside a venv; any working interpreter now wins, as documented.
 - ARM Linux gateways were offered the x86-64 build (`linux-arm64` now).
 - The CPU limit (`RLIMIT_CPU`) was set once per warm process, so a worker died after 60 s of CPU spread over many

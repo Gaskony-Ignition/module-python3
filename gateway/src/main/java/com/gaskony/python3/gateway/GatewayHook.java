@@ -122,6 +122,8 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         // have no blocking I/O and several downstream consumers (e.g. REST handler
         // wiring inside #mountRouteHandlers) need them set.
 
+        RemovedSettings.warn();
+
         // Initialize audit logger (v2.6.0)
         String logsDir = System.getProperty("ignition.logs.dir", "logs");
         auditLogger = new Python3AuditLogger(logsDir);
@@ -173,7 +175,16 @@ public class GatewayHook extends AbstractGatewayModuleHook {
                 // ignition.python3.path or venv, else one it downloaded, else the system's) is the
                 // default. It is resolved first so that installing another Python from the Versions
                 // page never changes which one is the default after a restart.
-                String pythonPath = distributionManager.getPythonPath();
+                // Order: what the administrator configured; else the interpreter chosen at first start (saved,
+                // so a Python installed later from the Versions page cannot take its place on restart); else resolve.
+                String pythonPath = distributionManager.getExplicitPython();
+                if (pythonPath == null) {
+                    pythonPath = distributionManager.readSavedDefault();
+                }
+                if (pythonPath == null) {
+                    pythonPath = distributionManager.getPythonPath();
+                    distributionManager.saveDefault(pythonPath);
+                }
                 String detectedVersion = detectPythonVersion(pythonPath);
                 configuredVersions.put(detectedVersion, pythonPath);
                 if (defaultPythonVersion == null) {
@@ -641,17 +652,28 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             Process process = pb.start();
 
             // Take the last line that looks like a version: some interpreters print site-packages
-            // warnings first, and the first line used to be read as the version (falling back to 3.11).
-            String versionLine = null;
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
-                String l;
-                while ((l = reader.readLine()) != null) {
-                    if (l.trim().matches("\\d+\\.\\d+")) {
-                        versionLine = l;
+            // warnings first. The read is bounded: an interpreter that hangs must not block start-up.
+            final String[] last = {null};
+            Thread reader = new Thread(() -> {
+                try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String l;
+                    while ((l = r.readLine()) != null) {
+                        if (l.trim().matches("\\d+\\.\\d+")) {
+                            last[0] = l;
+                        }
                     }
+                } catch (java.io.IOException ignored) {
+                    // the process ended or was killed
                 }
+            }, "Python3-VersionProbe");
+            reader.setDaemon(true);
+            reader.start();
+            reader.join(5000);
+            if (reader.isAlive()) {
+                process.destroyForcibly();
             }
+            String versionLine = last[0];
 
             boolean exited = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
             if (exited && process.exitValue() == 0 && versionLine != null) {

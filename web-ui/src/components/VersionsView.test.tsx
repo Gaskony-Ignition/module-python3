@@ -44,7 +44,7 @@ describe('VersionsView', () => {
     fireEvent.click(await screen.findByTitle('Install Python 3.13'))
 
     await waitFor(() =>
-      expect(showToast).toHaveBeenCalledWith('Python version installed successfully', 'success')
+      expect(showToast).toHaveBeenCalledWith('Installed Python 3.13', 'success')
     )
     const [call] = callsTo(fetchMock, '/api/v1/distributions/install')
     expect(call[1]?.method).toBe('POST')

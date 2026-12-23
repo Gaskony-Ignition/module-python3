@@ -76,10 +76,10 @@ class RpcRoleGateTest {
         Python3ScriptRepository repo = new Python3ScriptRepository(dir);
         when(hook.getScriptRepository()).thenReturn(repo);
         Python3RpcHandler none = handler(true, Set.of("Operator"), hook);
-        assertThatThrownBy(() -> none.saveScript("x", "result=1", "", "me", "", "1.0")).isInstanceOf(SecurityException.class).hasMessageContaining("save scripts");
+        assertThatThrownBy(() -> none.saveScript("x", "result=1", "", "me", "", "1.0", "")).isInstanceOf(SecurityException.class).hasMessageContaining("save scripts");
         assertThatThrownBy(() -> none.deleteScript("x")).isInstanceOf(SecurityException.class).hasMessageContaining("delete scripts");
         assertThat(repo.listScripts()).isEmpty();
-        handler(true, Set.of("Designer"), hook).saveScript("x", "result=1", "", "me", "", "1.0");
+        handler(true, Set.of("Designer"), hook).saveScript("x", "result=1", "", "me", "", "1.0", "");
         assertThat(repo.listScripts()).hasSize(1);
     }
 
@@ -89,12 +89,35 @@ class RpcRoleGateTest {
         Python3ScriptRepository repo = new Python3ScriptRepository(dir);
         when(hook.getScriptRepository()).thenReturn(repo);
         repo.saveScript("keep", "result=1", "a description", "me", "Reports/Daily", "2.0", "3.12");
-        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", "", "me", "", "");
+        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", "", "me", "", "", "");
         Python3ScriptRepository.SavedScript s = repo.loadScript("keep");
         assertThat(s.getCode()).isEqualTo("result=2");
         assertThat(s.getFolderPath()).isEqualTo("Reports/Daily");
         assertThat(s.getDescription()).isEqualTo("a description");
         assertThat(s.getVersion()).isEqualTo("2.0");
         assertThat(s.getPythonVersion()).isEqualTo("3.12");
+    }
+
+    @Test
+    void anRpcSaveAppliesTheSameLimitsAsRest() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        Python3RpcHandler h = handler(true, Set.of("Administrator"), hook);
+        assertThatThrownBy(() -> h.saveScript("../escape", "result=1", "", "me", "", "1.0", ""))
+            .isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> h.saveScript("ok", "result=1", "", "me", "../../up", "1.0", ""))
+            .isInstanceOf(RuntimeException.class);
+        assertThat(repo.listScripts()).isEmpty();
+    }
+
+    @Test
+    void renamingOverRpcCarriesThePythonAcrossWhenTheClientSendsIt() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        repo.saveScript("old", "result=1", "d", "me", "", "1.0", "3.13");
+        handler(true, Set.of("Administrator"), hook).saveScript("new", "result=1", "d", "me", "", "1.0", "3.13");
+        assertThat(repo.loadScript("new").getPythonVersion()).isEqualTo("3.13");
     }
 }

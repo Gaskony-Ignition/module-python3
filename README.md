@@ -72,12 +72,12 @@ level — no need to leave the Designer to see what the module is doing.*
 
 | Feature | What it gives you |
 | ------- | ------------------ |
-| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers), the Designer Script Console and Vision client scripts — via `exec`, `eval`, `callScript`, `callModule` |
+| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers); the Designer Script Console and Vision client scripts are supported but have not yet been run against a real Designer or Vision client — via `exec`, `eval`, `callScript`, `callModule` |
 | Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete from Jedi on the gateway (Ctrl+Space), Save As with a folder, unsaved-change markers, and inline output — no Designer needed |
 | Designer Script Console + Project Browser | A native Designer editor plus a "Python 3 Scripts" node in the project tree, for developers who live in the Designer |
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
 | Multiple installable Python versions | 3.11–3.14 installed side by side; installing one starts it at once; a script runs on the version saved with it, or the one you pass to `callScript` |
-| Package management | Search and install PyPI packages per Python version, from the gateway UI |
+| Package management | Search PyPI and install packages from the gateway UI into every installed Python (a Python added later needs them installed again) |
 | REST API | 35 routes under `/data/python3integration/api/v1/` for the web page (a gateway login is required; there is no API key). Listed in [docs/REST_API.md](docs/REST_API.md) |
 | File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |

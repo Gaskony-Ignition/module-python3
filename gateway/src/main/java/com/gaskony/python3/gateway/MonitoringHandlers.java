@@ -17,9 +17,7 @@ import java.util.Properties;
  * Handles REST API endpoints for monitoring, diagnostics, metrics, logs, and distributions.
  *
  * Covers: version, pool-stats, pool-size, health, versions, diagnostics, metrics,
- * metrics/gateway-impact, metrics/script-metrics, metrics/historical, metrics/alerts,
- * monitoring/metrics, monitoring/circuit-breaker, monitoring/alerts,
- * monitoring/prometheus, logs, distributions, distributions/install, distributions/uninstall.
+ * metrics/gateway-impact, metrics/script-metrics, monitoring/metrics, status, logs, distributions, distributions/install, distributions/uninstall.
  *
  * Created in v3.6.15 as part of Phase 2 refactoring of Python3RestEndpoints.
  */
@@ -510,7 +508,8 @@ class MonitoringHandlers {
             response.addProperty("pythonPath", execPath);
             response.addProperty("poolStarted", poolStarted);
             response.addProperty("message", "Python " + version + " installed"
-                    + (poolStarted ? " and ready to use." : ".") + poolNote);
+                    + (poolStarted ? " and ready to use." : ".") + poolNote
+                    + " Packages installed earlier are not copied into it: install them again from Packages.");
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });

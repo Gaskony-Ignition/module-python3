@@ -576,7 +576,8 @@ public class Python3RestClient {
                 getJsonString(scriptJson, "createdDate"),
                 getJsonString(scriptJson, "lastModified"),
                 getJsonString(scriptJson, "folderPath"),
-                getJsonString(scriptJson, "version")
+                getJsonString(scriptJson, "version"),
+                getJsonString(scriptJson, "pythonVersion")
             );
             return script;
         }
@@ -597,6 +598,12 @@ public class Python3RestClient {
      */
     public void saveScript(String name, String code, String description,
                           String author, String folderPath, String version) throws IOException {
+        saveScript(name, code, description, author, folderPath, version, null);
+    }
+
+    /** As above; {@code pythonVersion} null or blank keeps the Python already saved with the script. */
+    public void saveScript(String name, String code, String description,
+                          String author, String folderPath, String version, String pythonVersion) throws IOException {
         logger.debug("Saving script: {} in folder: {}", name, folderPath);
 
         // The proto RPC serializer rejects null arguments; normalise optional fields to "".
@@ -604,7 +611,8 @@ public class Python3RestClient {
         final String auth = author != null ? author : "";
         final String folder = folderPath != null ? folderPath : "";
         final String ver = version != null ? version : "";
-        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver));
+        final String pyVer = pythonVersion != null ? pythonVersion : "";
+        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver, pyVer));
         JsonObject json = JsonParser.parseString(response).getAsJsonObject();
 
         if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {

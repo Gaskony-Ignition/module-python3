@@ -67,7 +67,6 @@ public final class ApiEndpoints {
     // Shell endpoint segments
     // =========================================================================
 
-    public static final String SHELL_EXEC = "/shell-exec";
 
     // =========================================================================
     // Status / diagnostic endpoint segments
@@ -149,7 +148,6 @@ public final class ApiEndpoints {
     public static final String ROUTE_CALL_MODULE               = API_V1_PREFIX + CALL_MODULE;
     public static final String ROUTE_CALL_SCRIPT               = API_V1_PREFIX + CALL_SCRIPT;
     public static final String ROUTE_EXAMPLE                   = API_V1_PREFIX + EXAMPLE;
-    public static final String ROUTE_SHELL_EXEC                = API_V1_PREFIX + SHELL_EXEC;
     public static final String ROUTE_POOL_STATS                = API_V1_PREFIX + POOL_STATS;
     public static final String ROUTE_POOL_SIZE                 = API_V1_PREFIX + POOL_SIZE;
     public static final String ROUTE_HEALTH                    = API_V1_PREFIX + HEALTH;

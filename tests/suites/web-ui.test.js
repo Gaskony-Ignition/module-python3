@@ -48,7 +48,8 @@ test('IDE: Run shows the printed output and the result; Ctrl+Enter runs too', as
   await openIde();
   await setCode("print('hello ui')\nresult = 6 * 7");
   await page.getByRole('button', { name: 'Run script' }).click();
-  await page.getByText('hello ui').first().waitFor({ timeout: 30000 });
+  // generous: the pool may still be warming up after the restart test
+  await page.getByText('hello ui').first().waitFor({ timeout: 120000 });
   assert.match(await output(), /hello ui/); assert.match(await output(), /42/);
   await setCode("print('second run')");
   await editor().click();
@@ -172,4 +173,51 @@ test('Packages view: searching PyPI shows real results', needNet, async () => {
   await page.getByPlaceholder('Search PyPI packages...').fill('requests');
   // the first result is the package itself, with its real summary from PyPI
   await page.getByText('Python HTTP for Humans.').first().waitFor({ timeout: 120000 });
+});
+
+// Layout at 1366x640: the module's page must not make the whole page scroll, must not show scroll bars on panels that
+// are not meant to scroll, and must not push anything past the edge of the frame it is in.
+// Panes meant to scroll when their content is taller than the window (the content area of a view, lists, the code and
+// output panes). Anything else showing a scroll bar is a layout fault.
+const SCROLLERS = /cm-scroller|output|log|tree|menu|modal|code-editor|scripts-list|detail|dashboard-view|packages-view__body|versions-view|diag/i;
+async function layoutProblems() {
+  return page.evaluate((allow) => {
+    const ok = new RegExp(allow, 'i');
+    const root = document.querySelector('.app-wrapper');
+    const out = [];
+    const se = document.scrollingElement;
+    if (se.scrollHeight > se.clientHeight + 1) out.push(`whole page scrolls vertically (${se.scrollHeight} > ${se.clientHeight})`);
+    if (se.scrollWidth > se.clientWidth + 1) out.push(`whole page scrolls horizontally (${se.scrollWidth} > ${se.clientWidth})`);
+    const frame = root.getBoundingClientRect();
+    const scrollsInside = (el) => { for (let e = el.parentElement; e && e !== root; e = e.parentElement) { const o = getComputedStyle(e); if (/auto|scroll/.test(o.overflowY) || /auto|scroll/.test(o.overflowX)) return true; } return false; };
+    for (const el of root.querySelectorAll('*')) {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const cls = typeof el.className === 'string' ? el.className : '';
+      if ((/auto|scroll/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 1) || (/auto|scroll/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 1)) {
+        if (!ok.test(cls)) out.push(`stray scroll bar on .${cls.split(' ')[0] || el.tagName}`);
+      }
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0 || scrollsInside(el)) continue;
+      if (r.right > frame.right + 1 || r.bottom > frame.bottom + 1) out.push(`cut off: .${cls.split(' ')[0] || el.tagName} ends at ${Math.round(r.right)}x${Math.round(r.bottom)} beyond the frame ${Math.round(frame.right)}x${Math.round(frame.bottom)}`);
+    }
+    return [...new Set(out)];
+  }, SCROLLERS.source);
+}
+
+for (const view of ['Dashboard', 'IDE', 'Python Versions', 'Packages']) {
+  test(`layout at 1366x640: ${view} has no page scroll, no stray scroll bars, nothing cut off`, async () => {
+    await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
+    await page.getByRole('button', { name: view, exact: true }).click({ timeout: 30000 });
+    await page.waitForTimeout(2500);   // let the view load its data
+    assert.deepEqual(await layoutProblems(), []);
+  });
+}
+
+test('layout at 1366x640: the sidebar fits and its collapse control is reachable', async () => {
+  await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
+  await page.getByRole('button', { name: 'Collapse sidebar' }).waitFor({ timeout: 30000 });
+  const box = await page.getByRole('button', { name: 'Collapse sidebar' }).boundingBox();
+  assert.ok(box && box.y + box.height <= 640, `collapse control at y=${box && box.y} is inside the 640 px viewport`);
+  assert.deepEqual(await layoutProblems(), []);
 });

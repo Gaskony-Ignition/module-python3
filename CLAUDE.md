@@ -53,9 +53,9 @@ Saved scripts are **file-backed and gateway-global** (not Ignition project
 resources): each is a `<Name>.py` (source of truth) + `<Name>.meta.json` sidecar
 under `data/python3-integration/scripts/<folderPath>/`. A `WatchService` in
 `Python3ScriptRepository` hot-reloads on any create/edit/delete (~1s, no module
-restart). Signatures are recomputed from file contents on load, so hand-edited
-files always verify (filesystem write access is the trust boundary) — to add
-scripts out-of-band, just drop `.py` files into the folder tree.
+restart). Hand-edited files load as written (filesystem write access is the trust
+boundary; there is no script signing since 5.0.0) — to add scripts out-of-band,
+just drop `.py` files into the folder tree.
 
 ## Module-specific gotchas
 

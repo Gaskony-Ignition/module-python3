@@ -42,6 +42,8 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
   const [detailLoading, setDetailLoading] = useState<string | null>(null)
   const [selectedVersions, setSelectedVersions] = useState<Record<string, string>>({})
   const debounceRef = useRef<number | null>(null)
+  const retryRef = useRef<number | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const doSearch = useCallback(async (q: string) => {
     if (!q.trim()) {
@@ -51,6 +53,7 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
     }
     setLoading(true)
     setError(null)
+    setNotice(null)
     setSearched(true)
     try {
       const data = await apiGet<SearchResponse>(
@@ -61,6 +64,13 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
         setResults([])
       } else {
         setResults(data.results || [])
+        // The first search ever makes the gateway fetch PyPI's project list in the background; ask again until it is ready.
+        const warning = (data as { warning?: string }).warning
+        setNotice(warning || null)
+        if (warning) {
+          if (retryRef.current) window.clearTimeout(retryRef.current)
+          retryRef.current = window.setTimeout(() => doSearch(q), 5000)
+        }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Search failed')
@@ -78,7 +88,10 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
       return
     }
     debounceRef.current = window.setTimeout(() => doSearch(query), 500)
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current) }
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current)
+      if (retryRef.current) window.clearTimeout(retryRef.current)
+    }
   }, [query, doSearch])
 
   const handleToggleExpand = useCallback(async (pkgName: string) => {
@@ -125,6 +138,9 @@ function PyPISearchPanel({ onInstall, installing }: Props) {
         {loading && <Loader size={14} className="pypi-search__spinner" />}
       </div>
 
+      {notice && !error && (
+        <div className="pypi-search__notice" role="status">{notice}</div>
+      )}
       {error && (
         <div className="pypi-search__error">
           <AlertCircle size={14} />

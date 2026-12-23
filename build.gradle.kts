@@ -50,8 +50,13 @@ ignitionModule {
         mapOf(
             "com.gaskony.python3.gateway.GatewayHook" to "G",
             "com.gaskony.python3.designer.DesignerHook" to "D",
-            "com.gaskony.python3.client.ClientHook" to "C"  // Designer hook for IDE UI
+            "com.gaskony.python3.client.ClientHook" to "C"  // Vision client scope: system.python3.* over RPC
         )
+    )
+
+    // ClientHook extends the Vision client hook class, so the client scope needs the Vision module.
+    moduleDependencies.putAll(
+        mapOf("com.inductiveautomation.vision" to "C")
     )
 
     // Module signing configuration

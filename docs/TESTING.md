@@ -18,13 +18,15 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
+The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
+
 Optional environment: `PY3_RIG_HOST_PYTHON=<dir with bin/python3>` mounts a Python into the container and points
 the module at it, for machines whose containers cannot reach GitHub. `PY3_RIG_PROXY` and `PY3_RIG_CA` run the
 container on the host network with an HTTP proxy and its CA, for machines that only have a proxy. Tests that need
 the internet (PyPI search, installing a Python) are marked and **skipped, and reported as skipped, when the gateway
 cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
 
-**A run that skips tests is not a pass.** `node tests/run.js` ends with a `NOT RUN:` list of every skipped test and exits
+**A run that skips tests is not a pass, and is not a release run.** `node tests/run.js` ends with a `NOT A RELEASE RUN:` list of every skipped test and exits
 with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
 `GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
 (including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
@@ -33,7 +35,7 @@ Python Versions install and uninstall; and the restart test (an installed Python
 The gateway's decision on who may use the Designer and Vision RPC (`Python3RpcHandler`) cannot be exercised by a live suite
 here, since a Designer or Vision session cannot be opened; it is covered by `RpcRoleGateTest.java` with the session supplied.
 
-Live suites: `tests/suites/` (project scripts, REST, permissions, web page, restart) and `tests/suites-offline/`
+Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart with the module's own downloaded Python) and `tests/suites-offline/`
 (first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run
 in: a Perspective page with one button per function, a gateway timer script and a tag-change script.
 
@@ -215,3 +217,25 @@ client RPC paths, which need a Designer or Vision session.
 | Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites/restart.test.js` | Live (Docker gateway) |
 | CSRF token expiry cleanup | Background job | uncovered |  |
 | Executor timeout watchdog thread | Background job | uncovered |  |
+
+## Not run here: the Designer and the Vision client
+
+**Vision client.** I looked for a way to launch a Vision client headless on the rig and could not: the client launcher
+is a Java Web Start-style download that needs a licensed Vision session, a display, and the launcher jar from the
+gateway, none of which this environment provides (there is no Xvfb/launcher setup and the 2-hour trial gateway has no
+Vision licence for clients). So every Vision row is uncovered, the Vision hook has never been started in a client, and the
+gateway-side role gate for it is covered only by `RpcRoleGateTest.java`. The module declares a dependency on the Vision module
+for the client scope (`moduleDependencies` in `build.gradle.kts`).
+
+**Designer: steps to run by hand on a real Designer (Tools menu, Script Console)**
+1. Open **Tools -> Python 3 Script Console**. In the Designer's own Script Console run
+   `system.python3.callScript("Fixture/add", [20, 22])` (after saving a script `Fixture/add` with `result = args[0] + args[1]`
+   from the web page). Expect `42.0`. Run `system.python3.exec("result = 6 * 7")`, `eval("6 * 7")`, and
+   `callModule("math", "sqrt", [1764])`; each should return `42.0`. Check the tooltips for `system.python3.` show the hints.
+2. In the module's console, load a script that was saved on the web page in a folder with a Python version
+   (`Reports/Daily`, version 3.12, description "x"), change one line and **Save**. In the gateway container check
+   `data/python3-integration/scripts/Reports/Daily/<name>.meta.json`: `pythonVersion` is still `3.12`, the description is still `x`, and
+   there is no copy of the script at the top level.
+3. Save As a new foldered script, then right-click it in the Project Browser, **Rename**, and confirm the renamed script's
+   `.meta.json` keeps `pythonVersion`.
+4. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.

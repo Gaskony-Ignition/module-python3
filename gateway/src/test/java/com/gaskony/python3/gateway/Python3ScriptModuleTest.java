@@ -192,7 +192,7 @@ class Python3ScriptModuleTest {
         // When/Then
         assertThatThrownBy(() -> scriptModule.exec("result = 42"))
             .isInstanceOf(RuntimeException.class)
-            .hasMessageContaining("Python 3 process pool is not initialized");
+            .hasMessageContaining("Python 3 is not running");
     }
 
     @Test
@@ -290,7 +290,7 @@ class Python3ScriptModuleTest {
         // When/Then
         assertThatThrownBy(() -> scriptModule.eval("2 + 2"))
             .isInstanceOf(RuntimeException.class)
-            .hasMessageContaining("Python 3 process pool is not initialized");
+            .hasMessageContaining("Python 3 is not running");
     }
 
     // ========== callModule() Tests ==========
@@ -345,7 +345,7 @@ class Python3ScriptModuleTest {
         // When/Then
         assertThatThrownBy(() -> scriptModule.callModule("math", "sqrt", Arrays.asList(16)))
             .isInstanceOf(RuntimeException.class)
-            .hasMessageContaining("Python 3 process pool is not initialized");
+            .hasMessageContaining("Python 3 is not running");
     }
 
     // ========== isAvailable() Tests ==========

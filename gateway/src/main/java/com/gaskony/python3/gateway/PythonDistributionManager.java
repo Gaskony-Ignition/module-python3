@@ -496,6 +496,44 @@ public class PythonDistributionManager {
     /** Where the interpreter in use came from, in words for the status view. */
     private volatile String lastSource;
 
+    /** An interpreter named by -Dignition.python3.venv / .path / IGNITION_PYTHON3_PATH that works, else null. */
+    public String getExplicitPython() {
+        return detectVirtualEnv();
+    }
+
+    private Path savedDefaultFile() {
+        return moduleDataDir.resolve("default-python.txt");
+    }
+
+    /** The interpreter chosen at first start, if it is still there; the default stays it when others are installed. */
+    public String readSavedDefault() {
+        try {
+            Path f = savedDefaultFile();
+            if (Files.exists(f)) {
+                String p = Files.readString(f).trim();
+                if (!p.isEmpty() && isPythonValid(p)) {
+                    lastSource = "the Python chosen when the module first started";
+                    return p;
+                }
+            }
+        } catch (IOException e) {
+            logger.warn("Could not read the saved default Python: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    /** Remember the default so installing another Python from the Versions page never replaces it. */
+    public void saveDefault(String pythonPath) {
+        try {
+            Files.createDirectories(moduleDataDir);
+            if (!Files.exists(savedDefaultFile())) {
+                Files.writeString(savedDefaultFile(), pythonPath);
+            }
+        } catch (IOException e) {
+            logger.warn("Could not save the default Python: {}", e.getMessage());
+        }
+    }
+
     public String getLastSource() {
         return lastSource;
     }
@@ -541,7 +579,14 @@ public class PythonDistributionManager {
             return venvPath;
         }
 
-        // Priority 2: Check installed distributions (multi-version)
+        // Priority 2: Check if embedded Python already extracted (legacy path)
+        if (isEmbeddedPythonInstalled()) {
+            logger.info("Using embedded Python: {}", pythonExecutable);
+            lastSource = "the Python this module downloaded earlier";
+            return pythonExecutable;
+        }
+
+        // Priority 3: Check installed distributions (multi-version)
         if (!installedVersionPaths.isEmpty()) {
             // Prefer 3.11 if available, otherwise use the latest installed
             String preferred = installedVersionPaths.get("3.11");
@@ -558,13 +603,6 @@ public class PythonDistributionManager {
             logger.info("Using installed distribution Python {}: {}", latest, latestPath);
             lastSource = "a Python installed from the Versions page";
             return latestPath;
-        }
-
-        // Priority 3: Check if embedded Python already extracted (legacy path)
-        if (isEmbeddedPythonInstalled()) {
-            logger.info("Using embedded Python: {}", pythonExecutable);
-            lastSource = "the Python this module downloaded earlier";
-            return pythonExecutable;
         }
 
         // Priority 4: Download if enabled (prioritize self-contained distribution)

@@ -384,6 +384,7 @@ class ExecutionHandlers {
      */
     JsonObject handleCheckSyntax(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("check-syntax", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
             String code = requestBody.has("code") ? requestBody.get("code").getAsString() : "";
 
@@ -427,6 +428,7 @@ class ExecutionHandlers {
      */
     JsonObject handleGetCompletions(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("completions", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
             String code = requestBody.has("code") ? requestBody.get("code").getAsString() : "";
             int line = requestBody.has("line") ? requestBody.get("line").getAsInt() : 1;
@@ -474,6 +476,7 @@ class ExecutionHandlers {
      */
     JsonObject handleExample(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("example", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             Python3RestEndpoints.auditLog("PYTHON_EXAMPLE", "Example test execution");
 
             String result = ctx.scriptModule.example();

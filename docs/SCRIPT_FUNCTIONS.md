@@ -2,7 +2,7 @@
 
 Available in gateway-scope Jython (Perspective, tag-change, timer, startup, message-handler and other gateway
 event scripts, and the gateway scope of a project script library), in the Designer's Script Console, and in
-Vision client scripts. In the Designer and Vision client, `exec`, `eval`, `callModule` and `callScript` run on the
+Vision client scripts (those two scopes have not yet been run against a real Designer or Vision client). In the Designer and Vision client, `exec`, `eval`, `callModule` and `callScript` run on the
 gateway over the module's authenticated channel and return the same values.
 
 Numbers come back as floats (`42.0`), lists as lists, dicts as dicts, anything else as text.
@@ -35,9 +35,12 @@ A Python error raises a Java `RuntimeException` in Jython whose message holds Py
 
 ## Limits
 
-Each execution may use `ignition.python3.max.cpu.seconds` of CPU (default 60) and the process may map
-`ignition.python3.max.memory.mb` (default 2048); a script that exceeds the CPU allowance is killed and its process
-replaced. Calls queue when every process in the pool is busy.
+Each execution may use `ignition.python3.max.cpu.seconds` of CPU (default 60; Linux and macOS only). A script that
+passes it is stopped and sees "The script used more than the CPU limit of N s for one run and was stopped"; raise the
+setting if it needs longer. It is a guard against runaway loops, not a sandbox, and a script can lift it for itself. A
+process may map `ignition.python3.max.memory.mb` (default 2048). A run longer than the execution timeout is stopped
+with "The script ran longer than N s". Calls queue when every process in the pool is busy and fail with "All N Python
+processes were busy" (raise the pool size, or shorten long scripts). With no Python the error says why and what to do.
 
 ## Who can call
 

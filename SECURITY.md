@@ -35,6 +35,9 @@ The gateway web page and its routes need a signed-in gateway user. Within that:
 Setting the role names lets a gateway whose identity provider calls its roles something else grant access.
 A signed-in user without the role is refused with a message naming the roles that would work.
 
+A session token from `/auth/session` stays valid for up to 8 hours, even if the user's role is removed in that time
+(the gateway re-reads roles when a token is issued and for the routes that change something, but not for every other request).
+
 There is no API key. Since 5.0.0 nothing outside a logged-in gateway session or a Designer session can run code
 through the module. Remote automation has to log in to the gateway like a person.
 

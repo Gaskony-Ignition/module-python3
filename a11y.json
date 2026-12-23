@@ -2,7 +2,7 @@
   "_comment": "web URLs are absolute: replace GATEWAY with the test gateway host before running a11y-gate.sh",
   "gateway": "rig",
   "web": [
-    "http://GATEWAY:8088/res/python3integration/standalone.html"
+    "http://GATEWAY:8088/app/python3-ide"
   ],
   "login": true,
   "exceptions": []

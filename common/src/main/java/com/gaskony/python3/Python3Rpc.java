@@ -34,9 +34,9 @@ public interface Python3Rpc {
     /** @return JSON {@code {"success":true,"script":{...}}} — see REST GET /scripts/load/:name. */
     String loadScript(String name) throws Exception;
 
-    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. */
+    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. {@code pythonVersion}: blank keeps the script's saved Python. */
     String saveScript(String name, String code, String description,
-                      String author, String folderPath, String version) throws Exception;
+                      String author, String folderPath, String version, String pythonVersion) throws Exception;
 
     /** @return JSON {@code {"success":...,"message":"..."}} — see REST POST /scripts/delete/:name. */
     String deleteScript(String name) throws Exception;

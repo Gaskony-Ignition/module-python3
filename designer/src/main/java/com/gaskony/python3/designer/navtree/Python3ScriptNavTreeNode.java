@@ -88,7 +88,8 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                 restClient.saveScript(trimmed, script.getCode(), script.getDescription(),
                     script.getAuthor() != null ? script.getAuthor() : "Unknown",
                     script.getFolderPath() != null ? script.getFolderPath() : "",
-                    script.getVersion() != null ? script.getVersion() : "1.0");
+                    script.getVersion() != null ? script.getVersion() : "1.0",
+                    script.pythonVersion());
                 restClient.deleteScript(oldName);
                 return null;
             }

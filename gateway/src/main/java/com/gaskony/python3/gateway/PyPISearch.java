@@ -61,7 +61,7 @@ class PyPISearch {
     }
 
     /** Best matches first: the exact name, then names that start with the query, then names that contain it. */
-    List<JsonObject> search(String query, int limit) throws IOException, InterruptedException {
+    List<JsonObject> search(String query, int limit) throws IOException {
         String q = normalize(query.trim());
         if (q.isEmpty()) {
             return List.of();
@@ -136,12 +136,48 @@ class PyPISearch {
         }
     }
 
-    /** Download the project-name list if there is none or it is older than a week. */
-    private synchronized void ensureNames() throws IOException, InterruptedException {
-        if (Files.exists(namesFile)
-                && Duration.between(Files.getLastModifiedTime(namesFile).toInstant(), java.time.Instant.now()).compareTo(MAX_AGE) < 0) {
+    /** Thrown on the first search, while the project list is still being downloaded in the background. */
+    static class IndexBuildingException extends IOException {
+        IndexBuildingException() {
+            super("PyPI's project list is being downloaded for the first time (about 10 MB); search again in a minute.");
+        }
+    }
+
+    private volatile boolean refreshing;
+
+    /**
+     * Make sure there is a project-name list. The download runs on its own thread, never on the request thread:
+     * with no list yet the search says so and the next one works; with a stale list the old one is used while a new one downloads.
+     */
+    private void ensureNames() throws IOException {
+        boolean exists = Files.exists(namesFile);
+        boolean fresh = exists
+                && Duration.between(Files.getLastModifiedTime(namesFile).toInstant(), java.time.Instant.now()).compareTo(MAX_AGE) < 0;
+        if (fresh) {
             return;
         }
+        synchronized (this) {
+            if (!refreshing) {
+                refreshing = true;
+                Thread t = new Thread(() -> {
+                    try {
+                        downloadNames();
+                    } catch (Exception e) {
+                        logger.warn("Could not download the PyPI project list: {}", e.getMessage());
+                    } finally {
+                        refreshing = false;
+                    }
+                }, "Python3-PyPI-Index");
+                t.setDaemon(true);
+                t.start();
+            }
+        }
+        if (!exists) {
+            throw new IndexBuildingException();
+        }
+    }
+
+    private void downloadNames() throws IOException, InterruptedException {
         logger.info("Downloading the PyPI project list for package search");
         Files.createDirectories(namesFile.getParent());
         HttpRequest req = HttpRequest.newBuilder().uri(URI.create(baseUrl + "/simple/"))

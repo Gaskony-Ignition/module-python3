@@ -133,7 +133,8 @@ public class Python3ProcessPool {
 
         if (executor == null) {
             metricsCollector.recordTimeoutWait();
-            throw new TimeoutException("No Python executor available within " + timeout + " " + timeUnit);
+            throw new TimeoutException("All " + poolSize + " Python processes were busy for " + timeout + " " + timeUnit.toString().toLowerCase()
+                + ". Raise the pool size (Dashboard, or -Dignition.python3.poolsize) or shorten long scripts.");
         }
 
         // Double-check executor is healthy

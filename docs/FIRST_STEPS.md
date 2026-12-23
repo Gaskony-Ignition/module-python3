@@ -45,8 +45,9 @@ argument. See [SECURITY.md](../SECURITY.md).
 ## 4. Packages
 
 **Packages** lists what is installed and offers `jedi` (autocomplete), `web` (`requests`) and the other bundled sets
-without a network. **Search PyPI** finds any package by name and installs it with pip. Packages are installed into every Python
-you have installed, in the gateway OS user's own site-packages folder for that Python.
+without a network. **Search PyPI** finds any package by name and installs it with pip. A package is installed into every Python that is installed when you install it, using pip into the gateway OS
+user's own site-packages folder for each Python; the result names any Python it could not be installed into. A Python
+you add later does not receive packages installed earlier: install them again.
 
 ## 5. In the Designer
 

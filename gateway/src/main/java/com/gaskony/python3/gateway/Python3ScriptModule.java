@@ -86,6 +86,26 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         return gatewayHook.getProcessPool();
     }
 
+    /**
+     * What a script sees when there is no pool: why (from the same status the Dashboard shows) and the first thing to do.
+     */
+    String poolUnavailableMessage() {
+        try {
+            Map<String, Object> st = getPythonStatus();
+            Object state = st.get("state");
+            if ("starting".equals(state)) {
+                return "Python 3 is still starting; try again in a few seconds.";
+            }
+            if ("failed".equals(state)) {
+                Object fix = st.get("fix") instanceof List && !((List<?>) st.get("fix")).isEmpty() ? ((List<?>) st.get("fix")).get(0) : "";
+                return "No Python 3 is running: " + st.get("reason") + " " + fix;
+            }
+        } catch (RuntimeException e) {
+            // fall through to the generic text
+        }
+        return "Python 3 is not running. Open the module's Dashboard for the reason.";
+    }
+
     /** Whether a Python was found and a pool is running; see {@link GatewayHook#getPythonStatus()}. */
     public Map<String, Object> getPythonStatus() {
         return gatewayHook.getPythonStatus();
@@ -262,7 +282,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         try {
             Python3ProcessPool pool = getProcessPool();
             if (pool == null) {
-                String errorMsg = "Python 3 process pool is not initialized. Check Gateway logs for initialization errors.";
+                String errorMsg = poolUnavailableMessage();
                 logger.error(errorMsg);
                 errorMessage = errorMsg;
                 throw new RuntimeException(errorMsg);
@@ -495,7 +515,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         try {
             Python3ProcessPool pool = getProcessPool();
             if (pool == null) {
-                String errorMsg = "Python 3 process pool is not initialized. Check Gateway logs for initialization errors.";
+                String errorMsg = poolUnavailableMessage();
                 logger.error(errorMsg);
                 errorMessage = errorMsg;
                 throw new RuntimeException(errorMsg);
@@ -689,7 +709,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
         try {
             Python3ProcessPool pool = getProcessPool();
             if (pool == null) {
-                String errorMsg = "Python 3 process pool is not initialized. Check Gateway logs for initialization errors.";
+                String errorMsg = poolUnavailableMessage();
                 logger.error(errorMsg);
                 throw new RuntimeException(errorMsg);
             }
@@ -1005,7 +1025,7 @@ public class Python3ScriptModule implements Python3RpcFunctions {
             Python3ProcessPool pool = (wantVersion != null && !wantVersion.isBlank())
                     ? getPoolForVersion(wantVersion) : getProcessPool();
             if (pool == null) {
-                String errorMsg = "Python 3 process pool is not initialized. Check Gateway logs for initialization errors.";
+                String errorMsg = poolUnavailableMessage();
                 logger.error(errorMsg);
                 throw new RuntimeException(errorMsg);
             }

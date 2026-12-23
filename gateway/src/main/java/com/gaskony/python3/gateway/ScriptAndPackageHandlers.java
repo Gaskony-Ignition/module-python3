@@ -532,6 +532,8 @@ class ScriptAndPackageHandlers {
         JsonArray results = new JsonArray();
 
         try {
+            // Searching makes the gateway download from pypi.org, so it needs the same role as installing.
+            Python3RestEndpoints.requireRole(req, "search PyPI", false);
             PyPISearch search = pypiSearch();
             for (JsonObject pkg : search.search(query, 30)) {
                 results.add(pkg);
@@ -546,6 +548,17 @@ class ScriptAndPackageHandlers {
             logger.debug("REST API: /packages/search-pypi found {} results for '{}'", results.size(), query);
             return response;
 
+        } catch (SecurityException e) {
+            res.setStatus(403);
+            return ApiResponse.error(e.getMessage());
+        } catch (PyPISearch.IndexBuildingException e) {
+            JsonObject response = new JsonObject();
+            response.addProperty("success", true);
+            response.addProperty("query", query);
+            response.addProperty("count", 0);
+            response.add("results", new JsonArray());
+            response.addProperty("warning", e.getMessage());
+            return response;
         } catch (Exception e) {
             logger.error("REST API: /packages/search-pypi failed for query '{}'", query, e);
             // A search that could not run is an error, not "no results": the UI shows the reason.

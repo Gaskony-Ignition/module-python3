@@ -18,7 +18,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  *
  * Tests verify:
  * - CSRF token validation (Phase 3.1)
- * - IP whitelisting enforcement (Phase 3.2)
  * - Persistent HMAC signing key (Phase 3.3)
  * - Mandatory resource limits (Phase 3.4)
  * - Runtime resource monitoring (Phase 3.5)
@@ -37,7 +36,6 @@ class Python3SecurityIntegrationTest {
     void setUp() {
         // Clear any existing system properties
         System.clearProperty("ignition.python3.admin.apikey");
-        System.clearProperty("ignition.python3.admin.ip.whitelist");
 
         mockGatewayHook = org.mockito.Mockito.mock(GatewayHook.class);
     }
@@ -46,49 +44,10 @@ class Python3SecurityIntegrationTest {
     void tearDown() {
         // Cleanup system properties
         System.clearProperty("ignition.python3.admin.apikey");
-        System.clearProperty("ignition.python3.admin.ip.whitelist");
     }
 
     // ============================================================
     // Phase 3.2: IP Whitelisting Tests
-    // ============================================================
-
-    @Test
-    void testIPWhitelisting_SingleIP_Allowed() {
-        // Setup: Configure IP whitelist for specific IP
-        System.setProperty("ignition.python3.admin.ip.whitelist", "192.168.1.100");
-        securityService = new Python3SecurityService(mockGatewayHook);
-
-        // Implementation would require mocking RequestContext with IP
-        // This test verifies the system property is read correctly
-        assertThat(System.getProperty("ignition.python3.admin.ip.whitelist"))
-            .isEqualTo("192.168.1.100");
-    }
-
-    @Test
-    void testIPWhitelisting_CIDRRange() {
-        // Setup: Configure IP whitelist with CIDR range
-        System.setProperty("ignition.python3.admin.ip.whitelist", "192.168.1.0/24,10.0.0.0/8");
-        securityService = new Python3SecurityService(mockGatewayHook);
-
-        // Verify configuration is set
-        assertThat(System.getProperty("ignition.python3.admin.ip.whitelist"))
-            .contains("192.168.1.0/24")
-            .contains("10.0.0.0/8");
-    }
-
-    @Test
-    void testIPWhitelisting_NotConfigured_AllowsAllIPs() {
-        // Setup: No IP whitelist configured (default behavior)
-        securityService = new Python3SecurityService(mockGatewayHook);
-
-        // Verify no whitelist property set (backward compatible - all IPs allowed)
-        assertThat(System.getProperty("ignition.python3.admin.ip.whitelist"))
-            .isNull();
-    }
-
-    // ============================================================
-    // Phase 3.3: Persistent HMAC Signing Key Tests
     // ============================================================
 
     @Test
