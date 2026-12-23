@@ -237,10 +237,19 @@ the Vision module for the client scope (`moduleDependencies` in `build.gradle.kt
    there is no copy of the script at the top level.
 3. Save As a new foldered script, then right-click it in the Project Browser, **Rename**, and confirm the renamed script's
    `.meta.json` keeps `pythonVersion`.
-4. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
+4. **Same name in two places** (the Console used to save by bare name). From the web page save `report` at the top level
+   (`result = "top"`), `report` in folder `Weekly` (`result = "weekly"`), and `__init__` in folders `Alpha` and `Beta`.
+   In the Project Browser open `Weekly/report` in the Console (the bar says `Script: Weekly/report`), change it, **Save**:
+   `Weekly/report.py` on the gateway has the edit and the top-level `report.py` still says `top`. Open the top-level `report`,
+   edit, Save: only it changes. Open `Alpha/__init__`, edit, Save: `Alpha/__init__.py` changed, `Beta/__init__.py` did not, and
+   no top-level `__init__.py` appeared. The Console's **Load** list shows `Weekly/report` and `report` as separate entries.
+   Rename `Weekly/report` in the Project Browser: the top-level `report` stays. Rename the folder `Alpha`: `Beta/__init__.py`
+   stays. Delete `Beta/__init__` from the Project Browser: `Alpha/...` stays. Save As `report` at the top level while
+   `Report` already exists there: the Console shows a dialog with the refusal (not "Saved").
+5. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
 
 **Designer RPC with a real signed-in session: awaiting the Designer run.** The RPC role gate reads the roles from the
 session's `ClientReqSession.User` (what Ignition 8.3 stores at login). `RpcRoleGateTest` runs that real read against a
 mocked `User`; a live check needs a Designer or Vision session, which the rig cannot open without a Designer, so
-steps 2 to 4 above (an Administrator's Designer save, rename and delete work; a user with no author role is refused) are
+steps 2 to 5 above (an Administrator's Designer save, rename and delete work; a user with no author role is refused) are
 the live check and have not been run.

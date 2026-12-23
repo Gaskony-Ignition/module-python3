@@ -46,6 +46,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   the script at its own folder and name; a move or rename happens only when the caller names the script being moved
   (`previousPath`, RPC and REST); a same-name save that differs only by case in one folder is refused (409); a bare name found in
   several folders is ambiguous for load and delete (409) until the folder is given. The web page and the Designer pass the folder.
+  The Designer Script Console still loaded and saved by bare name (so saving `Weekly/report` overwrote a top-level `report`, and
+  a refused load of an ambiguous `__init__` was read as "new script" and written to the top level). It now keeps the loaded
+  script's exact path (`Folder/Name`, or `/Name` at the top level, which never matches a folder's script), a refused load or
+  save is shown as an error, only "not found" means a new script, and the Load list shows `Folder/Name`.
 - The RPC role check read the session's roles from the wrong type, so every Designer save, rename, move and delete and every
   Vision exec/eval/callModule would have been refused, Administrator included. It reads `ClientReqSession.User` now.
 - Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the
