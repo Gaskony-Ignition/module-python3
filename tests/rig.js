@@ -41,6 +41,8 @@ function sh(cmd, args, opts = {}) {
 const docker = (...a) => sh('docker', a);
 
 function findModl() {
+  // an empty PY3_MODL must not fall back to the unsigned build: a release run that silently tests the wrong file is worse than none
+  if ('PY3_MODL' in process.env && !process.env.PY3_MODL) throw new Error('PY3_MODL is set but empty');
   if (process.env.PY3_MODL) return path.resolve(process.env.PY3_MODL);
   const dir = path.join(REPO, 'build');
   const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f)) : [];
@@ -56,18 +58,32 @@ function isSigned(modl) {
   const names = sh('unzip', ['-Z1', modl]).split('\n');
   return names.includes('certificates.p7b') && names.includes('signatures.properties');
 }
-// SHA-1 (hex) of the DER of the first certificate in the module's certificates.p7b
+// SHA-1 (hex) of the DER of the first certificate in the module's certificates.p7b. The file's real form varies, so four are
+// read, in this order: (1) PEM text with CERTIFICATE blocks (what a real signed module ships, whatever the name says);
+// (2) PEM PKCS7; (3) DER PKCS7; (4) one bare DER X.509.
 function certFingerprint(modl) {
-  const p7b = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'py3-p7b-')), 'certificates.p7b');
   const r = spawnSync('unzip', ['-p', modl, 'certificates.p7b'], { maxBuffer: 16 * 1024 * 1024 });
-  if (r.status !== 0) throw new Error('certificates.p7b could not be read from the module');
-  fs.writeFileSync(p7b, r.stdout);
-  let pem = spawnSync('openssl', ['pkcs7', '-inform', 'DER', '-in', p7b, '-print_certs'], { encoding: 'utf8' });
-  if (pem.status !== 0) pem = spawnSync('openssl', ['pkcs7', '-in', p7b, '-print_certs'], { encoding: 'utf8' });
-  const first = ((pem.stdout || '').match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/) || [])[0];
-  if (!first) throw new Error(`no certificate could be read from certificates.p7b: ${pem.stderr}`);
-  const der = Buffer.from(first.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, ''), 'base64');
-  return crypto.createHash('sha1').update(der).digest('hex');
+  if (r.status !== 0 || !r.stdout.length) throw new Error('certificates.p7b could not be read from the module');
+  return fingerprintOf(r.stdout);
+}
+function fingerprintOf(buf) {
+  const BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/;
+  const text = buf.toString('latin1');
+  let first = (text.match(BLOCK) || [])[0];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-p7b-'));
+  const file = path.join(dir, 'in');
+  fs.writeFileSync(file, buf);
+  const openssl = (args) => spawnSync('openssl', args, { encoding: 'utf8' });
+  if (!first && text.includes('-----BEGIN PKCS7-----')) first = (openssl(['pkcs7', '-in', file, '-print_certs']).stdout.match(BLOCK) || [])[0];
+  if (!first) first = (openssl(['pkcs7', '-inform', 'DER', '-in', file, '-print_certs']).stdout.match(BLOCK) || [])[0];
+  if (first) {
+    const der = Buffer.from(first.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, ''), 'base64');
+    return crypto.createHash('sha1').update(der).digest('hex');
+  }
+  // a bare DER certificate: it must parse as one
+  const x = openssl(['x509', '-inform', 'DER', '-in', file, '-noout']);
+  if (x.status === 0) return crypto.createHash('sha1').update(buf).digest('hex');
+  throw new Error('no certificate could be read from certificates.p7b (tried PEM, PEM PKCS7, DER PKCS7 and DER X.509)');
 }
 // CRC-32 (a number) of the licence file module.xml names, or undefined when it names none
 function licenseHash(modl) {
@@ -112,6 +128,7 @@ async function commission(url) {
 async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
+  if ('PY3_MODL' in process.env) findModl();   // an empty value is refused here, before any container exists
   if (process.env.PY3_MODL) {
     if (!fs.existsSync(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} does not exist`);
     if (!isSigned(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} is not signed (no certificates.p7b and signatures.properties); a release run needs the signed module`);
@@ -232,4 +249,4 @@ function makeCtx(url, password, name) {
 }
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'py3-fx-'));
-module.exports = { withGateway, tmp, REPO, until, status, HOME, MODULE_ID };
+module.exports = { fingerprintOf, withGateway, tmp, REPO, until, status, HOME, MODULE_ID };
