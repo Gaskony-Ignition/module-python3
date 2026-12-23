@@ -138,6 +138,8 @@ class RpcRoleGateTest {
         assertThat(repo.loadScriptByPath("Alpha/__init__").getCode()).isEqualTo("result='alpha edited'");
         assertThat(repo.loadScriptByPath("Beta/__init__").getCode()).isEqualTo("result='beta'");
         assertThat(repo.loadScriptByPath("/__init__")).isNull();
+        // "/__init__" means the top level only: there is none, so a new script is saved there, never one from a folder
+        assertThat(h.loadScript("/__init__")).contains("\"success\":false");
     }
 
     @Test
