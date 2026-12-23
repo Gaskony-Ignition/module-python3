@@ -166,7 +166,21 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         long start = System.nanoTime();
         try {
             // Load configured Python versions (v3.1.0)
-            Map<String, String> configuredVersions = loadConfiguredVersions();
+            Map<String, String> configuredVersions = new java.util.LinkedHashMap<>(loadConfiguredVersions());
+
+            if (configuredVersions.isEmpty()) {
+                // Single-version mode: the interpreter the module resolves (an explicit
+                // ignition.python3.path or venv, else one it downloaded, else the system's) is the
+                // default. It is resolved first so that installing another Python from the Versions
+                // page never changes which one is the default after a restart.
+                String pythonPath = distributionManager.getPythonPath();
+                String detectedVersion = detectPythonVersion(pythonPath);
+                configuredVersions.put(detectedVersion, pythonPath);
+                if (defaultPythonVersion == null) {
+                    defaultPythonVersion = detectedVersion;
+                }
+                logger.info("Default Python {} at {}", detectedVersion, pythonPath);
+            }
 
             // Also add any versions installed via the distribution manager
             for (String installedVersion : distributionManager.getInstalledVersions()) {
@@ -177,17 +191,6 @@ public class GatewayHook extends AbstractGatewayModuleHook {
                         logger.info("Found installed distribution: Python {} at {}", installedVersion, execPath);
                     }
                 }
-            }
-
-            if (configuredVersions.isEmpty()) {
-                // Single-version mode (backward compatible)
-                String pythonPath = distributionManager.getPythonPath();
-                String detectedVersion = detectPythonVersion(pythonPath);
-                configuredVersions.put(detectedVersion, pythonPath);
-                if (defaultPythonVersion == null) {
-                    defaultPythonVersion = detectedVersion;
-                }
-                logger.info("Single Python version mode: {} at {}", detectedVersion, pythonPath);
             }
 
             if (defaultPythonVersion == null) {

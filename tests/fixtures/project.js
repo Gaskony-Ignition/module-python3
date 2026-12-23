@@ -23,12 +23,41 @@ const proof = (name, expr) => [
   `\tif not os.path.isdir('${OUT}'): os.makedirs('${OUT}')`,
   `\ttry:`,
   `\t\tvalue = ${expr}`,
-  `\texcept Exception, e:`,
-  `\t\tvalue = 'ERROR: ' + str(e)`,
+  // A bare except: Jython 2.7 does not catch a Java exception with `except Exception`.
+  `\texcept:`,
+  `\t\timport sys`,
+  `\t\tvalue = 'ERROR: ' + str(sys.exc_info()[1])`,
+  `\ttry:`,
+  `\t\ttext = value if isinstance(value, basestring) else json.dumps(value)`,
+  `\texcept Exception:`,
+  `\t\ttext = str(value)`,
   `\tf = open('${OUT}/${name}.txt', 'w')`,
-  `\tf.write(json.dumps(value) if not isinstance(value, basestring) else value)`,
+  `\tf.write(text)`,
   `\tf.close()`,
 ].join('\n') + '\n';
+
+// Every system.python3 function a project script can call, one Perspective button each. A button's
+// event script writes what the call returned (or "ERROR: ..." when it raised) to perspective-<name>.txt.
+const BUTTONS = [
+  ['CallScript', 'system.python3.callScript("Fixture/add", [20, 22])'],
+  ['CallScriptKw', 'system.python3.callScript("Fixture/kw", [], {"x": 5})'],
+  ['CallScriptVersion', 'system.python3.callScript("Fixture/add", [1, 1], {}, "3.11")'],
+  ['CallScriptBadVersion', 'system.python3.callScript("Fixture/add", [1, 1], {}, "2.7")'],
+  ['CallScriptMissing', 'system.python3.callScript("Fixture/nope")'],
+  ['Exec', 'system.python3.exec("result = 6 * 7")'],
+  ['ExecVars', 'system.python3.exec("result = a * b", {"a": 6, "b": 7})'],
+  ['ExecError', 'system.python3.exec("raise ValueError(\'boom\')")'],
+  ['Eval', 'system.python3.eval("6 * 7")'],
+  ['EvalVars', 'system.python3.eval("a + b", {"a": 40, "b": 2})'],
+  ['CallModule', 'system.python3.callModule("math", "sqrt", [1764])'],
+  ['IsAvailable', 'system.python3.isAvailable()'],
+  ['GetVersion', 'system.python3.getVersion()'],
+  ['GetPoolStats', 'system.python3.getPoolStats()'],
+  ['GetAvailableScripts', 'system.python3.getAvailableScripts()'],
+  ['GetDistributionInfo', 'system.python3.getDistributionInfo()'],
+  ['GetExecutionStats', 'system.python3.getExecutionStats()'],
+  ['Example', 'system.python3.example()'],
+];
 
 function build(outDir) {
   const root = path.join(outDir, 'Py3Fixture');
@@ -42,12 +71,7 @@ function build(outDir) {
   const view = {
     custom: {}, params: {}, props: { defaultSize: { height: 640, width: 1366 } },
     root: {
-      children: [
-        btn('CallScript', proof('perspective-callScript', 'system.python3.callScript("Fixture/add", [20, 22])')),
-        btn('Exec', proof('perspective-exec', 'system.python3.exec("result = 6 * 7")')),
-        btn('Eval', proof('perspective-eval', 'system.python3.eval("6 * 7")')),
-        btn('CallModule', proof('perspective-callModule', 'system.python3.callModule("math", "sqrt", [1764])')),
-      ],
+      children: BUTTONS.map(([name, expr]) => btn(name, proof(`perspective-${name}`, expr))),
       meta: { name: 'root' },
       props: { direction: 'column', style: { height: '100%', width: '100%' } },
       type: 'ia.container.flex',
@@ -79,6 +103,7 @@ function build(outDir) {
 // The saved Python 3 scripts the fixture calls (dropped into the module's script folder).
 const scripts = {
   'Fixture/add': 'result = args[0] + args[1]\n',
+  'Fixture/kw': 'result = kwargs["x"] * 2\n',
 };
 
-module.exports = { build, scripts, OUT };
+module.exports = { build, scripts, OUT, BUTTONS };

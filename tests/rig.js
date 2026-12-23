@@ -8,6 +8,10 @@
 //      arguments); on the next start the commissioning page asks to trust the unsigned certificate
 //      and accept the licence, which commission() clicks through with Playwright.
 //
+// Network: containers normally reach GitHub and PyPI directly. On a machine that only has an HTTP
+// proxy, set PY3_RIG_PROXY=http://host:port and PY3_RIG_CA=<pem bundle the proxy re-signs with>;
+// the rig then runs the container on the host network and gives the JVM and pip the proxy.
+//
 // Python for the module: by default the module provisions its own (downloads from GitHub).
 // PY3_RIG_HOST_PYTHON=/usr/local makes the rig bind-mount that prefix and point the module at
 // <prefix>/bin/python3 instead; that is for machines whose containers cannot reach GitHub.
@@ -65,11 +69,11 @@ async function commission(url) {
 
 // Brings a gateway up with the module (and optional project folders), runs fn(ctx), removes the gateway.
 // ctx = { url, password, name, restart(jvmArgs), exec(cmd) , cpFrom, cpTo }
-async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }) {
+async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
   let password = crypto.randomBytes(15).toString('base64url');
-  const hostPy = process.env.PY3_RIG_HOST_PYTHON;
+  const hostPy = noPython ? '' : process.env.PY3_RIG_HOST_PYTHON;
   const pyArgs = hostPy ? [`-Dignition.python3.path=/opt/hostpy/bin/python3`] : [];
   // Development only: REUSE_GATEWAY=1 keeps one gateway between runs (the new .modl and the
   // projects are re-copied and the gateway restarted). KEEP_GATEWAY=1 leaves it running.
@@ -90,10 +94,24 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }
   }
   sh('docker', ['rm', '-f', name], { allowFail: true });
   const mounts = hostPy ? ['-v', `${hostPy}:/opt/hostpy:ro`] : [];
-  docker('run', '-d', '--name', name, '--label', `py3rig.password=${password}`, '-p', `${port}:8088`, '-m', '3g', ...mounts,
+  const proxy = noPython === 'offline' ? '' : process.env.PY3_RIG_PROXY;
+  const netArgs = [];
+  const proxyJvm = [];
+  if (proxy) {
+    const u = new URL(proxy);
+    const jks = makeTrustStore(process.env.PY3_RIG_CA);
+    netArgs.push('--network', 'host', '-v', `${jks}:/opt/proxy-ca.jks:ro`, '-v', `${process.env.PY3_RIG_CA}:/opt/proxy-ca.pem:ro`,
+      '-e', `HTTPS_PROXY=${proxy}`, '-e', `HTTP_PROXY=${proxy}`, '-e', 'NO_PROXY=localhost,127.0.0.1',
+      '-e', 'PIP_CERT=/opt/proxy-ca.pem', '-e', 'SSL_CERT_FILE=/opt/proxy-ca.pem');
+    proxyJvm.push(`-Dhttps.proxyHost=${u.hostname}`, `-Dhttps.proxyPort=${u.port}`, '-Dhttp.nonProxyHosts=localhost|127.0.0.1',
+      '-Djavax.net.ssl.trustStore=/opt/proxy-ca.jks', '-Djavax.net.ssl.trustStorePassword=changeit', '-Djdk.http.auth.tunneling.disabledSchemes=');
+  } else {
+    netArgs.push('-p', `${port}:8088`);
+  }
+  docker('run', '-d', '--name', name, '--label', `py3rig.password=${password}`, ...netArgs, '-m', '3g', ...mounts,
     '-e', 'ACCEPT_IGNITION_EULA=Y', '-e', 'GATEWAY_ADMIN_USERNAME=admin', '-e', `GATEWAY_ADMIN_PASSWORD=${password}`,
     '-e', 'IGNITION_EDITION=standard', '-e', 'TZ=UTC',
-    IMAGE, '-n', 'py3', '-m', '2048', '--', '-Dignition.allowunsignedmodules=true', ...pyArgs, ...jvmArgs);
+    IMAGE, '-n', 'py3', '-m', '2048', '--', '-Dignition.allowunsignedmodules=true', ...pyArgs, ...proxyJvm, ...jvmArgs);
   try {
     await until(url, (s) => s.state === 'RUNNING', 'RUNNING after first start');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-e2e-'));
@@ -119,6 +137,19 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], fn }
   } finally {
     if (!process.env.KEEP_GATEWAY) sh('docker', ['rm', '-f', name], { allowFail: true });
   }
+}
+
+// A Java trust store holding the proxy's CA bundle (the JVM must trust what the proxy re-signs with).
+function makeTrustStore(pemFile) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-ca-'));
+  const jks = path.join(dir, 'proxy-ca.jks');
+  const certs = fs.readFileSync(pemFile, 'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
+  certs.forEach((c, i) => {
+    const f = path.join(dir, `c${i}.pem`);
+    fs.writeFileSync(f, c + '\n');
+    sh('keytool', ['-importcert', '-noprompt', '-alias', `ca${i}`, '-file', f, '-keystore', jks, '-storepass', 'changeit'], { allowFail: true });
+  });
+  return jks;
 }
 
 function makeCtx(url, password, name) {

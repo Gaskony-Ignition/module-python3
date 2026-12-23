@@ -141,7 +141,7 @@ function VersionsView({ gatewayUrl, showToast }: Props) {
         '/api/v1/distributions/install', { version }, 120_000
       )
       if (data.success) {
-        showToast('Python version installed successfully', 'success')
+        showToast(data.message || 'Python version installed successfully', 'success')
         await fetchVersions()
       } else {
         showToast(data.error || data.message || 'Installation failed', 'error')
@@ -167,7 +167,7 @@ function VersionsView({ gatewayUrl, showToast }: Props) {
         '/api/v1/distributions/uninstall', { version }, 120_000
       )
       if (data.success) {
-        showToast('Python version uninstalled successfully', 'success')
+        showToast(data.message || 'Python version uninstalled successfully', 'success')
         await fetchVersions()
       } else {
         showToast(data.error || data.message || 'Uninstall failed', 'error')

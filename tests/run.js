@@ -12,6 +12,8 @@ const fixture = require('./fixtures/project');
   let failed = false;
   await withGateway({
     projects,
+    // Gateways whose identity provider does not call its roles Administrator/Designer name their own.
+    jvmArgs: ['-Dignition.python3.roles.author=Py3Author'],
     fn: async (g) => {
       // Saved Python 3 scripts the fixture project calls; the module hot-loads dropped .py files.
       const scripts = tmp();
@@ -25,6 +27,7 @@ const fixture = require('./fixtures/project');
       g.exec(`chown -R ignition:ignition ${g.HOME}/data/python3-integration`, 'root');
       const dir = path.join(__dirname, 'suites');
       const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js') && (!process.env.TEST_FILE || f === process.env.TEST_FILE)).sort();
+      if (process.env.TEST_FILE && process.env.TEST_FILE.startsWith('offline-')) return;
       const args = ['--test', '--test-concurrency=1', '--test-timeout=600000'];
       if (process.env.TEST_PATTERN) args.push('--test-name-pattern', process.env.TEST_PATTERN);
       const r = spawnSync(process.execPath, [...args, ...files.map((f) => path.join(dir, f))], {
@@ -34,5 +37,22 @@ const fixture = require('./fixtures/project');
       if (r.status !== 0) failed = true;
     },
   });
+  // Second gateway: no Python and no network, the first hour of a locked-down plant server.
+  if (!process.env.TEST_FILE || process.env.TEST_FILE.startsWith('offline-')) {
+    await withGateway({
+      name: 'py3-e2e-offline',
+      noPython: 'offline',
+      jvmArgs: ['-Dignition.python3.roles.author=Nobody', '-Dignition.python3.roles.admin=Nobody'],
+      fn: async (g) => {
+        const dir = path.join(__dirname, 'suites-offline');
+        const files = fs.readdirSync(dir).filter((f) => f.endsWith('.test.js')).sort();
+        const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-timeout=600000', ...files.map((f) => path.join(dir, f))], {
+          stdio: 'inherit',
+          env: { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name },
+        });
+        if (r.status !== 0) failed = true;
+      },
+    });
+  }
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

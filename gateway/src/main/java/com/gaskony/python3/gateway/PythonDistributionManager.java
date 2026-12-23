@@ -538,7 +538,6 @@ public class PythonDistributionManager {
         String venvPath = detectVirtualEnv();
         if (venvPath != null) {
             logger.info("Using virtual environment Python: {}", venvPath);
-            lastSource = "a virtual environment (ignition.python3.venv)";
             return venvPath;
         }
 
@@ -626,6 +625,7 @@ public class PythonDistributionManager {
                 String pythonPath = venvPath.toString();
                 if (isPythonValid(pythonPath)) {
                     logger.info("Virtual environment detected: {}", venvDir);
+                    lastSource = "the virtual environment in ignition.python3.venv";
                     return pythonPath;
                 } else {
                     logger.warn("Virtual environment Python is invalid: {}", pythonPath);

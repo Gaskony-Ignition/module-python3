@@ -26,4 +26,12 @@ async function waitFor(fn, what, seconds = 60) {
   throw new Error(`timed out waiting for ${what}`);
 }
 
-module.exports = { url: URL_, password: PASSWORD, container: CONTAINER, exec, readFile, waitFor };
+// Restart the gateway container and wait until it is running again.
+async function restart() {
+  spawnSync('docker', ['restart', CONTAINER], { encoding: 'utf8' });
+  await waitFor(async () => {
+    try { const j = await (await fetch(`${URL_}/StatusPing`)).json(); return j.state === 'RUNNING' && !j.details; } catch (e) { return false; }
+  }, 'gateway running again', 240);
+}
+
+module.exports = { restart, url: URL_, password: PASSWORD, container: CONTAINER, exec, readFile, waitFor };

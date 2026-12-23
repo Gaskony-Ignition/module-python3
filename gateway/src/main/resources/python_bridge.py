@@ -41,6 +41,18 @@ def arm_cpu_limit():
         pass  # Windows uses a Job Object below; nothing to arm per request
 
 
+def refresh_user_site():
+    """Make a user site-packages directory created after start-up importable."""
+    try:
+        import site
+        user_site = site.getusersitepackages()
+        if user_site and os.path.isdir(user_site) and user_site not in sys.path:
+            site.addsitedir(user_site)
+        importlib.invalidate_caches()
+    except Exception:
+        pass
+
+
 # Apply resource limits (Unix/Linux and Windows)
 try:
     import platform
@@ -490,6 +502,11 @@ class PythonBridge:
     def process_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
         """Process a request and return response"""
         arm_cpu_limit()
+        # Packages are installed into the user site (~/.local/lib/pythonX.Y/site-packages). Python adds
+        # that directory to sys.path at start-up only if it already exists, and the first package
+        # (Jedi, installed in the background on first boot) creates it, so every warm process missed
+        # it and completions failed until the module was restarted.
+        refresh_user_site()
         command = request.get('command')
 
         # ``security_mode`` is accepted for protocol back-compat but ignored

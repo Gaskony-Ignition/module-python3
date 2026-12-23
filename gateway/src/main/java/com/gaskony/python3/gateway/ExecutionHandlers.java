@@ -112,6 +112,7 @@ class ExecutionHandlers {
                 // Authenticated but lacks any role we recognise → no token at all.
                 logger.warn("/auth/session denied: authenticated user (client_id={}) lacks Designer/Administrator role; "
                         + "actual roles: {}", clientId, roles);
+                res.setStatus(403);
                 return ApiResponse.error(Python3RestEndpoints.roleMessage("use Python 3", false));
             }
 

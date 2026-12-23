@@ -1,0 +1,206 @@
+// Every REST route on a real gateway: what an unauthenticated caller gets, what a logged-in
+// administrator gets, and the routes that no longer exist. The administrator is the gateway's
+// own `admin` user logged in through the real login page; calls are made from that browser session.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const env = require('../lib/env');
+const { chromium, login, pageFetch, bare, API, AUTH } = require('../lib/gateway');
+
+const NETWORK = !!process.env.PY3_RIG_PROXY || process.env.PY3_RIG_NETWORK === '1';
+const needNet = { skip: NETWORK ? false : 'needs outbound network (set PY3_RIG_PROXY, or PY3_RIG_NETWORK=1 when containers have internet)' };
+
+let browser; let page; let hdrs;
+const call = (m, p, b) => pageFetch(page, m, API + p, b, hdrs);
+
+test.before(async () => {
+  browser = await chromium.launch();
+  ({ page } = await login(browser, env.url, env.password));
+  const s = await pageFetch(page, 'POST', AUTH, { client_id: 'rest-suite' });
+  assert.equal(s.status, 200, s.text);
+  hdrs = { Authorization: `Bearer ${s.json.api_token}`, 'X-CSRF-Token': s.json.token };
+});
+test.after(async () => { await browser.close(); });
+
+test('POST /auth/session issues a token to the administrator', async () => {
+  const r = await pageFetch(page, 'POST', AUTH, { client_id: 'x' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.success, true);
+  assert.ok(r.json.token && r.json.api_token && r.json.expires_in > 0);
+  assert.equal(r.json.security_mode, 'DESIGNER_ADMIN');
+});
+
+test('every route refuses a caller with no credentials', async () => {
+  const gets = ['version', 'pool-stats', 'health', 'status', 'versions', 'diagnostics', 'metrics', 'gateway-impact', 'metrics/script-metrics',
+    'monitoring/metrics', 'logs', 'scripts/list', 'scripts/available', 'scripts/load/x', 'packages/catalog', 'packages/status',
+    'packages/search-pypi?q=x', 'packages/pypi-info/x', 'distributions', 'example'];
+  const posts = ['exec', 'eval', 'call-module', 'call-script', 'check-syntax', 'completions', 'pool-size', 'scripts/save', 'scripts/delete/x',
+    'packages/install/x', 'packages/uninstall/x', 'packages/verify', 'distributions/install', 'distributions/uninstall'];
+  for (const p of gets) { const r = await bare(env.url, 'GET', API + '/' + p); assert.ok([401, 403].includes(r.status), `GET ${p} -> ${r.status}`); }
+  for (const p of posts) { const r = await bare(env.url, 'POST', API + '/' + p, { code: 'result=1' }); assert.ok([401, 403].includes(r.status), `POST ${p} -> ${r.status}`); }
+  const a = await bare(env.url, 'POST', AUTH, { client_id: 'x' });
+  assert.ok([401, 403].includes(a.status), `auth/session -> ${a.status}`);
+});
+
+test('the old admin key and its header open nothing', async () => {
+  for (const h of [{ 'X-Python3-Admin-Key': 'x'.repeat(70) }, { Authorization: 'Bearer ' + 'aB3$'.repeat(20) }]) {
+    const r = await bare(env.url, 'POST', API + '/exec', { code: 'result = 1' }, h);
+    assert.ok([401, 403].includes(r.status) || r.json?.success === false, `${JSON.stringify(h).slice(0, 30)} -> ${r.status} ${r.text}`);
+  }
+});
+
+test('the removed routes and the standalone page are gone', async () => {
+  for (const p of ['monitoring/prometheus', 'metrics/historical', 'metrics/alerts', 'monitoring/circuit-breaker', 'monitoring/alerts', 'shell-exec']) {
+    const r = await call('GET', '/' + p);
+    assert.equal(r.status, 404, `${p} -> ${r.status}`);
+  }
+  const page404 = await bare(env.url, 'GET', '/res/python3integration/standalone.html');
+  assert.equal(page404.status, 404);
+});
+
+test('GET /version, /pool-stats, /health, /status report a running Python', async () => {
+  let r = await call('GET', '/version');
+  assert.equal(r.json.available, true); assert.match(r.json.pythonVersion, /^3\.\d+/);
+  assert.match(r.json.moduleVersion, /^5\./);
+  r = await call('GET', '/pool-stats');
+  assert.ok(r.json.poolSize >= 1 && r.json.healthy >= 1, r.text);
+  r = await call('GET', '/health');
+  assert.equal(r.json.healthy, true);
+  r = await call('GET', '/status');
+  assert.equal(r.json.state, 'ready'); assert.equal(r.json.pythonFound, 'true' === String(r.json.pythonFound) || r.json.pythonFound === true);
+  assert.ok(r.json.pythonPath && r.json.source, r.text);
+});
+
+test('GET /versions, /diagnostics, /metrics, /gateway-impact, /metrics/script-metrics, /monitoring/metrics, /logs answer', async () => {
+  let r = await call('GET', '/versions'); assert.ok(r.json.versions.includes(r.json.default), r.text);
+  r = await call('GET', '/diagnostics'); assert.equal(r.status, 200); assert.ok(r.json && typeof r.json === 'object');
+  r = await call('GET', '/metrics'); assert.equal(r.status, 200); assert.ok(r.json.success !== false, r.text);
+  r = await call('GET', '/gateway-impact'); assert.equal(r.status, 200); assert.ok(r.json.success !== false, r.text);
+  r = await call('GET', '/metrics/script-metrics'); assert.equal(r.json.success, true);
+  r = await call('GET', '/monitoring/metrics'); assert.equal(r.json.success, true); assert.ok('totalExecutions' in r.json);
+  r = await call('GET', '/logs'); assert.equal(r.status, 200); assert.ok(r.json.success !== false, r.text);
+});
+
+test('POST /exec runs code, returns the result, the printed output and variables; reports errors', async () => {
+  let r = await call('POST', '/exec', { code: "print('hi')\nresult = 6*7" });
+  assert.equal(r.json.success, true); assert.match(r.json.result, /^42/); assert.match(r.json.output, /hi/);
+  r = await call('POST', '/exec', { code: 'result = n + 1', variables: { n: 4 } });
+  assert.match(r.json.result, /^5/);
+  r = await call('POST', '/exec', { code: 'x = ' });
+  assert.equal(r.json.success, false); assert.match(r.json.error, /SyntaxError/);
+  r = await call('POST', '/exec', { code: '' });
+  assert.equal(r.json.success, false);
+});
+
+test('POST /eval, /call-module, /check-syntax, /completions, GET /example', async () => {
+  let r = await call('POST', '/eval', { expression: 'a*2', variables: { a: 21 } }); assert.match(r.json.result, /^42/);
+  r = await call('POST', '/eval', { expression: '' }); assert.equal(r.json.success, false);
+  r = await call('POST', '/call-module', { module: 'math', function: 'sqrt', args: [16] }); assert.match(r.json.result, /^4/);
+  r = await call('POST', '/call-module', { module: 'math', function: 'nope', args: [] }); assert.equal(r.json.success, false);
+  r = await call('POST', '/check-syntax', { code: 'def f(:\n  pass' }); assert.ok(r.json.errors.length >= 1 && r.json.errors[0].line === 1, r.text);
+  r = await call('POST', '/check-syntax', { code: 'x = 1' }); assert.deepEqual(r.json.errors, []);
+  // Jedi is installed in the background after start; wait for it
+  const texts = await env.waitFor(async () => {
+    const c = await call('POST', '/completions', { code: 'import os\nos.pa', line: 2, column: 5 });
+    const t = (c.json.completions || []).map((x) => x.text);
+    return t.includes('path') ? t : null;
+  }, 'completions offering os.path', 120);
+  assert.ok(texts.includes('path'));
+  r = await call('GET', '/example'); assert.equal(r.json.success, true); assert.match(r.json.result, /Python 3 is working/);
+});
+
+test('scripts: save, list, load, available, call-script, delete', async () => {
+  const name = 'rest_suite_script';
+  let r = await call('POST', '/scripts/save', { name, code: 'result = args[0] * kwargs["k"]', description: 'rest suite', folderPath: 'RestSuite/Sub', pythonVersion: '3.11' });
+  assert.equal(r.json.success, true, r.text); assert.equal(r.json.script.folderPath, 'RestSuite/Sub');
+  const file = env.exec('find /usr/local/bin/ignition/data/python3-integration/scripts -name "rest_suite_script*"').out;
+  assert.match(file, /RestSuite\/Sub\/rest_suite_script\.py/); assert.match(file, /rest_suite_script\.meta\.json/);
+  assert.match(env.readFile('/usr/local/bin/ignition/data/python3-integration/scripts/RestSuite/Sub/rest_suite_script.py'), /args\[0\]/);
+  r = await call('GET', '/scripts/list');
+  const listed = r.json.scripts.find((s) => s.name === name);
+  assert.ok(listed && listed.folderPath === 'RestSuite/Sub' && listed.pythonVersion === '3.11', r.text);
+  r = await call('GET', '/scripts/load/' + name);
+  assert.equal(r.json.script.code, 'result = args[0] * kwargs["k"]'); assert.equal(r.json.script.description, 'rest suite');
+  r = await call('GET', '/scripts/available'); assert.ok(JSON.stringify(r.json).includes(name), r.text);
+  r = await call('POST', '/call-script', { scriptPath: 'RestSuite/Sub/' + name, args: [6], kwargs: { k: 7 } });
+  assert.equal(r.json.success, true, r.text); assert.match(r.json.result, /^42/);
+  r = await call('POST', '/call-script', { scriptPath: 'RestSuite/Sub/' + name, args: [6], kwargs: { k: 7 }, version: '2.7' });
+  assert.equal(r.json.success, false); assert.match(r.json.error, /2\.7/);
+  r = await call('POST', '/call-script', { scriptPath: '' }); assert.equal(r.json.success, false);
+  r = await call('POST', '/scripts/delete/' + name, {});
+  assert.equal(r.json.success, true, r.text);
+  assert.equal(env.exec('ls /usr/local/bin/ignition/data/python3-integration/scripts/RestSuite/Sub/').out.includes('rest_suite_script'), false);
+  r = await call('POST', '/scripts/delete/' + name, {}); assert.equal(r.json.success, false);
+});
+
+test('POST /pool-size resizes the pool and refuses out-of-range sizes', async () => {
+  let r = await call('POST', '/pool-size', { size: 2 });
+  assert.equal(r.json.success, true, r.text);
+  const stats = await env.waitFor(async () => { const s = await call('GET', '/pool-stats'); return s.json.poolSize === 2 ? s.json : null; }, 'pool size 2');
+  assert.equal(stats.poolSize, 2);
+  r = await call('POST', '/pool-size', { size: 3 }); assert.equal(r.json.success, true);
+  r = await call('POST', '/pool-size', { size: 9999 }); assert.equal(r.status, 400);
+  r = await call('POST', '/pool-size', {}); assert.equal(r.status, 400);
+});
+
+test('packages: catalog, status, install, verify, uninstall (bundled wheels, no network)', async () => {
+  let r = await call('GET', '/packages/catalog');
+  assert.ok(r.json.packages && Object.keys(r.json.packages).length >= 2, r.text);
+  const name = Object.keys(r.json.packages).find((k) => k !== 'jedi');
+  r = await call('POST', '/packages/install/' + name, {});
+  assert.equal(r.json.success, true, r.text);
+  r = await call('GET', '/packages/status');
+  assert.ok(r.json.installed.includes(name), r.text);
+  r = await call('POST', '/packages/verify', {});
+  assert.equal(r.json.success, true);
+  // really importable in the pool
+  const catalog = (await call('GET', '/packages/catalog')).json.packages[name];
+  const imp = await call('POST', '/exec', { code: `import ${catalog.importName}\nresult = ${catalog.importName}.__name__` });
+  assert.equal(imp.json.success, true, imp.text);
+  r = await call('POST', '/packages/uninstall/' + name, {});
+  assert.equal(r.json.success, true, r.text);
+  r = await call('GET', '/packages/status');
+  assert.ok(!r.json.installed.includes(name), r.text);
+});
+
+test('GET /packages/search-pypi finds packages by name and /packages/pypi-info describes one', needNet, async () => {
+  let r = await call('GET', '/packages/search-pypi?q=requests');
+  assert.equal(r.json.success, true, r.text);
+  assert.ok(r.json.count >= 5, r.text);
+  assert.equal(r.json.results[0].name.toLowerCase(), 'requests');
+  assert.match(r.json.results[0].version, /^\d/); assert.ok(r.json.results[0].summary.length > 0);
+  r = await call('GET', '/packages/search-pypi?q=zzzz-no-such-package-qqqq'); assert.equal(r.json.count, 0);
+  r = await call('GET', '/packages/search-pypi?q='); assert.equal(r.json.count, 0);
+  r = await call('GET', '/packages/pypi-info/requests');
+  assert.equal(r.json.success, true); assert.ok(r.json.package.versions.length > 10);
+  r = await call('GET', '/packages/pypi-info/zzzz-no-such-package-qqqq'); assert.equal(r.json.success, false);
+});
+
+test('GET /distributions lists the supported CPython lines for this platform', async () => {
+  const r = await call('GET', '/distributions');
+  assert.equal(r.status, 200, r.text);
+  const text = JSON.stringify(r.json);
+  for (const v of ['3.11', '3.12', '3.13', '3.14']) assert.ok(text.includes(`"${v}"`), `${v} listed`);
+  for (const v of ['3.9', '3.10']) assert.ok(!text.includes(`"${v}"`), `${v} (end of life) not listed`);
+});
+
+test('distributions: installing 3.12 starts its pool at once, scripts can pick it, uninstalling stops it', needNet, async () => {
+  let r = await call('POST', '/distributions/install', { version: '3.12' });
+  assert.equal(r.json.success, true, r.text); assert.equal(r.json.poolStarted, true, r.text);
+  assert.match(r.json.message, /ready to use/);
+  r = await call('GET', '/versions'); assert.ok(r.json.versions.includes('3.12'), r.text);
+  r = await call('POST', '/exec', { code: 'import sys\nresult = sys.version_info.minor', version: '3.12' });
+  assert.match(r.json.result, /^12/, r.text);
+  await call('POST', '/scripts/save', { name: 'rest_v312', code: 'import sys\nresult = sys.version_info.minor', pythonVersion: '3.12' });
+  r = await call('POST', '/call-script', { scriptPath: 'rest_v312' });
+  assert.match(r.json.result, /^12/, 'the script runs on the Python saved with it: ' + r.text);
+  r = await call('POST', '/call-script', { scriptPath: 'rest_v312', version: '3.11' });
+  assert.match(r.json.result, /^11/, 'an explicit version wins: ' + r.text);
+  await call('POST', '/scripts/delete/rest_v312', {});
+  r = await call('POST', '/distributions/uninstall', { version: '3.12' });
+  assert.equal(r.json.success, true, r.text); assert.doesNotMatch(r.json.message, /restart/i);
+  r = await call('GET', '/versions'); assert.ok(!r.json.versions.includes('3.12'), r.text);
+  r = await call('POST', '/exec', { code: 'result = 1', version: '3.12' });
+  assert.equal(r.json.success, false, 'no silent fallback to the default: ' + r.text);
+  r = await call('POST', '/distributions/uninstall', { version: '3.11' });
+  assert.equal(r.json.success, false, 'the default version cannot be uninstalled: ' + r.text);
+});
