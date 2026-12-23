@@ -39,9 +39,6 @@ release decision.
 ![Diagnostics view showing process pool utilisation, execution metrics for 49 real runs (47 successful, 2 failed from scripts that raised, a 4.08% error rate) at a 36 ms average with a 380 ms max latency, and a live module log of recent calls](docs/images/diagnostics-view.png)
 *Diagnostics: pool utilisation, execution counts and latency, and the module's own log stream — including the per-call audit trail (mode, code hash, duration) — filterable by level.*
 
-![Python Versions view listing Python 3.9 through 3.13, with 3.11 (the default, showing its install path), 3.12 and 3.13 installed and the rest available to install](docs/images/python-versions-view.png)
-*Multiple Python versions can be installed side by side; scripts pick which one they run against.*
-
 ![Gateway dashboard showing module health as Healthy, a pool of three processes, the running Python version and real execution counts — 48 runs at a 36 ms average and a 4.2% error rate from two scripts that raised](docs/images/gateway-dashboard.png)
 *The landing dashboard: module health, process pool, the running Python version and execution counts at a glance.*
 
@@ -55,7 +52,7 @@ Output pane shows what the run printed, then the result dict it returned.*
 a bolted-on window — it gets its own tree icons and its own right-click menu
 alongside the built-in nodes like Perspective and Transaction Groups.*
 
-![The Designer's Tools menu with a "Python 3 Script Console v4.6.6" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
+![The Designer's Tools menu with a "Python 3 Script Console" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
 *The module registers itself in the Designer's own Tools menu, versioned
 alongside the rest of the built-in tools.*
 
@@ -75,13 +72,13 @@ level — no need to leave the Designer to see what the module is doing.*
 
 | Feature | What it gives you |
 | ------- | ------------------ |
-| `system.python3.*` scripting functions | Call Python 3 from any Jython scope — Perspective bindings, tag events, gateway timers — via `exec`, `eval`, `callScript`, `callModule` |
-| Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete and inline output — no Designer needed |
+| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers), the Designer Script Console and Vision client scripts — via `exec`, `eval`, `callScript`, `callModule` |
+| Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete from Jedi on the gateway (Ctrl+Space), Save As with a folder, unsaved-change markers, and inline output — no Designer needed |
 | Designer Script Console + Project Browser | A native Designer editor plus a "Python 3 Scripts" node in the project tree, for developers who live in the Designer |
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
-| Multiple installable Python versions | 3.9–3.13 installed side by side; each script picks which one it runs against |
+| Multiple installable Python versions | 3.11–3.14 installed side by side; installing one starts it at once; a script runs on the version saved with it, or the one you pass to `callScript` |
 | Package management | Search and install PyPI packages per Python version, from the gateway UI |
-| REST API | 39 routes under `/data/python3integration/api/v1/`: execute (`POST /exec`, `/eval`, `/call-module`, `/call-script`, `/check-syntax`, `/completions`; `GET /example`), saved scripts (`/scripts/*`), packages (`/packages/*`), Python versions (`/versions`, `/distributions*`), monitoring (`/health`, `/version`, `/pool-stats`, `/pool-size`, `/diagnostics`, `/metrics*`, `/monitoring/*`, `/logs`), session token (`POST /auth/session`). Execute routes are token-gated and HTTPS-required for admin mode |
+| REST API | 35 routes under `/data/python3integration/api/v1/` for the web page (a gateway login is required; there is no API key). Listed in [docs/REST_API.md](docs/REST_API.md) |
 | File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |
 
@@ -93,46 +90,37 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ## How to use it
 
-```bash
-./gradlew clean build --no-daemon
-# Install build/Python3-5.0.0.modl via Gateway > Config > System > Modules
-```
-
-Then, from any Jython scope (Script Console, a tag event, a Perspective binding):
+Download `Python3-<version>.modl` from [Releases](https://github.com/Gaskony-Ignition/module-python3/releases) and install it
+under **Platform → System → Modules**. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
+Script Console):
 
 ```python
-result = system.python3.exec("import requests; result = requests.get('https://example.com').status_code")
-print(result)  # 200
+total = system.python3.exec("import statistics\nresult = statistics.mean([3, 5, 10])")
 ```
 
-Or open the browser IDE at **Config → Python 3 → IDE** (`/app/python3-ide` on
-the gateway) to write, run and save scripts without touching a project. See
-[docs/getting-started/QUICK_START.md](docs/getting-started/QUICK_START.md)
-and [docs/getting-started/INSTALLATION.md](docs/getting-started/INSTALLATION.md)
-for the full walkthrough.
+Or open the browser IDE at **Home → Python 3 → IDE** (`/app/python3-ide` on the gateway) to write, run and save
+scripts without touching a project. Start with [docs/INSTALL.md](docs/INSTALL.md) and
+[docs/FIRST_STEPS.md](docs/FIRST_STEPS.md).
 
 ---
 
 ## Documentation
 
-- **REST API**: [docs/api/REST_API.md](docs/api/REST_API.md)
-- **Architecture**: [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md)
-- **Security model**: [SECURITY.md](SECURITY.md)
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md) — release history
+- [Install](docs/INSTALL.md) · [First steps](docs/FIRST_STEPS.md) · [Script functions](docs/SCRIPT_FUNCTIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+- **Security (read before installing)**: [SECURITY.md](SECURITY.md) — anyone who can edit a project or holds the allowed role can run any code as the gateway's OS user, there is no sandbox, and by default the gateway downloads executables from GitHub and PyPI
+- [REST API](docs/REST_API.md) · [Changelog](CHANGELOG.md) · [Index of all docs](docs/README.md)
 
 ## For developers
 
 ```bash
-# Build module
-./gradlew clean build --no-daemon
-
-# Test with Docker
-docker-compose up -d
-# Access at http://localhost:9088
+./gradlew assemble --no-daemon                       # build/Python3-<version>.unsigned.modl
+./gradlew test --no-daemon                           # unit tests
+(cd web-ui && npm test)                              # web page unit tests
+(cd tests && npm ci && npx playwright install chromium) && node tests/run.js   # live suites: needs Docker and Node
 ```
 
-- **Version workflow**: [docs/development/VERSION_WORKFLOW.md](docs/development/VERSION_WORKFLOW.md)
-- **Testing guide**: [docs/development/TESTING.md](docs/development/TESTING.md)
+The live suites start a throwaway Ignition 8.3 gateway in Docker, install the module, and drive it with a real
+browser; see [docs/TESTING.md](docs/TESTING.md) for what they cover and what is not covered.
 
 ## External resources
 

@@ -53,6 +53,12 @@ public class Python3ScriptRepository {
     private static final String META_EXT = ".meta.json";
 
     private final Path scriptsDirectory;
+
+    /** The module's data folder (data/python3-integration); scripts live in its scripts/ subfolder. */
+    public Path getBaseDirectory() {
+        return scriptsDirectory.getParent();
+    }
+
     private final Path legacyIndexFile;
 
     /** Replaced atomically on each reload; reads always see a consistent snapshot. */

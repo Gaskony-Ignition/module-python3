@@ -204,3 +204,24 @@ test('distributions: installing 3.12 starts its pool at once, scripts can pick i
   r = await call('POST', '/distributions/uninstall', { version: '3.11' });
   assert.equal(r.json.success, false, 'the default version cannot be uninstalled: ' + r.text);
 });
+
+// The rig runs with -Dignition.python3.max.cpu.seconds=3. A warm process used to die once its cumulative CPU
+// reached the limit (RLIMIT_CPU was set once at start), however short each execution was.
+const burn = (seconds) => `import time\nt = time.process_time()\nwhile time.process_time() - t < ${seconds}:\n    pass\nresult = 'done'`;
+
+test('the CPU limit applies to each execution, not to a process for its whole life', async () => {
+  const before = (await call('GET', '/pool-stats')).json;
+  for (let i = 0; i < 12; i++) {   // 12 x ~1 s of CPU across 3 processes: 4 s each, over the 3 s limit if it were cumulative
+    const r = await call('POST', '/exec', { code: burn(1) });
+    assert.equal(r.json.success, true, `execution ${i + 1}: ${r.text}`);
+  }
+  const after = (await call('GET', '/pool-stats')).json;
+  assert.equal(after.healthy, before.healthy, 'no worker was killed');
+});
+
+test('one execution that exceeds the CPU limit is stopped, and the pool carries on', async () => {
+  const r = await call('POST', '/exec', { code: burn(30) });
+  assert.equal(r.json.success, false, r.text);
+  const ok = await env.waitFor(async () => { const x = await call('POST', '/exec', { code: 'result = 1' }); return x.json.success ? x : null; }, 'pool serving again', 60);
+  assert.match(ok.json.result, /^1/);
+});

@@ -108,6 +108,12 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
   } else {
     netArgs.push('-p', `${port}:8088`);
   }
+  if (noPython === 'offline') {
+    // A locked-down plant server: the names the module downloads from do not answer.
+    for (const h of ['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com', 'pypi.org', 'files.pythonhosted.org']) {
+      netArgs.push('--add-host', `${h}:127.0.0.1`);
+    }
+  }
   docker('run', '-d', '--name', name, '--label', `py3rig.password=${password}`, ...netArgs, '-m', '3g', ...mounts,
     '-e', 'ACCEPT_IGNITION_EULA=Y', '-e', 'GATEWAY_ADMIN_USERNAME=admin', '-e', `GATEWAY_ADMIN_PASSWORD=${password}`,
     '-e', 'IGNITION_EDITION=standard', '-e', 'TZ=UTC',

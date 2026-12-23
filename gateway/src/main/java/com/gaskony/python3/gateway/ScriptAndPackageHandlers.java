@@ -561,7 +561,9 @@ class ScriptAndPackageHandlers {
     private synchronized PyPISearch pypiSearch() {
         if (pypiSearch == null) {
             String base = System.getProperty("ignition.python3.pypi.url", "https://pypi.org");
-            java.nio.file.Path dir = java.nio.file.Paths.get(System.getProperty("ignition.python3.data.dir", "data/python3-integration"));
+            // next to the saved scripts, in the module's own data folder
+            java.nio.file.Path dir = ctx.scriptRepository != null ? ctx.scriptRepository.getBaseDirectory()
+                    : java.nio.file.Paths.get("data", "python3-integration");
             pypiSearch = new PyPISearch(base, dir.resolve("pypi-project-names.txt"));
         }
         return pypiSearch;

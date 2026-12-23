@@ -13,7 +13,7 @@ const fixture = require('./fixtures/project');
   await withGateway({
     projects,
     // Gateways whose identity provider does not call its roles Administrator/Designer name their own.
-    jvmArgs: ['-Dignition.python3.roles.author=Py3Author'],
+    jvmArgs: ['-Dignition.python3.roles.author=Py3Author', '-Dignition.python3.max.cpu.seconds=3'],
     fn: async (g) => {
       // Saved Python 3 scripts the fixture project calls; the module hot-loads dropped .py files.
       const scripts = tmp();

@@ -12,10 +12,10 @@ A release is justified only by the charter's Maintenance Policy.
 
 Bridges Ignition's Jython 2.7 to real Python 3 via a pool of warm subprocesses.
 Exposes `system.python3.*` scripting functions, a REST API, a Gateway Web UI (React),
-and a Designer IDE / Script Console (Java Swing).
+a Designer IDE / Script Console (Java Swing), and `system.python3.*` in the Designer and Vision client scopes (module RPC, `Python3ClientFunctions`).
 
 - **Module ID**: `com.gaskony.python3`
-- **Scopes**: Common (GD) + Gateway + Designer, plus `web-ui/` React bundle
+- **Scopes**: Common (GCD) + Gateway + Designer + Client (Vision, `client/`), plus `web-ui/` React bundle
 - **Version**: single source of truth is `version = "..."` in `build.gradle.kts`,
   propagated by `syncVersion`; never edit the propagated copies by hand.
 
@@ -43,6 +43,7 @@ stderr pipe buffer fills and deadlocks the subprocess.
 | `designer/.../Python3ScriptConsole.java`, `managers/`, `navtree/`, `ui/` | Designer Script Console + Project Browser nodes |
 | `web-ui/` | Gateway Web UI (React + TS, webpack UMD) |
 | `docs/` | See `docs/README.md` for the index |
+| `tests/` | Live suites: `node tests/run.js` runs a throwaway gateway in Docker and a real browser against it (see `docs/TESTING.md`) |
 
 Build output: `build/Python3-{version}.modl`.
 
@@ -71,6 +72,7 @@ scripts out-of-band, just drop `.py` files into the folder tree.
   `ModernTheme` constants — **never `UIManager.put()`** (it pollutes the whole
   Designer, not just this module's components). Use `Themeable`,
   `ComponentThemeHelper`, `BaseModuleDialog`; preference keys in `PreferenceKeys`.
+- **Jython catches**: a Java exception is not caught by `except Exception:` in Jython 2.7; fixtures use a bare `except:`.
 - **Gson**: gateway JSON uses Ignition's bundled Gson
   (`com.inductiveautomation.ignition.common.gson.*`) via `ApiResponse.success()/error()`.
 - **Subprocesses**: terminate the pool in `shutdown()`; never `waitFor()` without a
@@ -80,8 +82,8 @@ scripts out-of-band, just drop `.py` files into the folder tree.
 
 ## Configuration (read in `GatewayHook.setup()`)
 
-Python path priority: `-Dignition.python3.path` → `IGNITION_PYTHON3_PATH` env var →
-OS auto-detection → `python3`. Pool size: `-Dignition.python3.poolsize` (default 3).
+Python priority: `-Dignition.python3.venv` → `-Dignition.python3.path` / `IGNITION_PYTHON3_PATH` →
+installed distributions → earlier download → download (default on, SHA-256 pinned) → system `python3`. Pool size: `-Dignition.python3.poolsize` (default 3).
 Set via `wrapper.java.additional.N=` lines in `ignition.conf`.
 
 ## REST API
@@ -89,15 +91,15 @@ Set via `wrapper.java.additional.N=` lines in `ignition.conf`.
 Base path `/data/python3integration/api/v1/` (Ignition 8.3 OpenAPI convention;
 appears in `/openapi.json`). Routes are declared with `ApiEndpoints.ROUTE_*`
 constants (`common/.../ApiEndpoints.java`) and mounted in
-`Python3RestEndpoints.java` (39 routes). Groups: execute (`exec`, `eval`, `call-module`,
+`Python3RestEndpoints.java` (35 routes). Groups: execute (`exec`, `eval`, `call-module`,
 `call-script`, `check-syntax`, `completions`, `example`); scripts (`scripts/save|load|list|delete|available`); packages (`packages/catalog|status|install|
 uninstall|verify|search-pypi|pypi-info`); versions (`versions`, `distributions`,
-`distributions/install|uninstall`); monitoring (`version`, `pool-stats`, `pool-size`, `health`,
-`diagnostics`, `metrics`, `metrics/script-metrics|historical|alerts`, `gateway-impact`,
-`monitoring/metrics|circuit-breaker|alerts|prometheus`, `logs`); and `POST /data/python3integration/auth/session`.
-Client IP for the admin whitelist is the
-socket peer; `X-Forwarded-For` counts only from a peer in `-Dignition.python3.admin.trusted.proxies`.
-Details: `docs/api/REST_API.md`.
+`distributions/install|uninstall`); monitoring (`version`, `status`, `pool-stats`, `pool-size`, `health`,
+`diagnostics`, `metrics`, `metrics/script-metrics`, `gateway-impact`,
+`monitoring/metrics`, `logs`); and `POST /data/python3integration/auth/session`.
+Every route needs a gateway login (there is no API key since 5.0.0); the routes that change something check
+Ignition roles (`RoleResolver`, names set by `ignition.python3.roles.author|admin`).
+Details: `docs/REST_API.md`.
 
 ## Releases
 

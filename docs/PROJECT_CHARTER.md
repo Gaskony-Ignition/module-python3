@@ -29,7 +29,7 @@ arbitrary code) on the gateway — Python 3 must be neither more nor less gated.
 | **Gateway administrator** | Gateway web UI (Administrator role) | Controls the *environment*: which Python versions are installed, which packages are available, pool sizing. This is the supply chain control point. |
 | **Designer developer** | Designer (authenticated Designer session; may have **no** gateway web access) | Full develop/test cycle: create, edit, run, organise Python 3 scripts; see execution diagnostics and server impact; see (read-only) which versions/packages the admin has provided. |
 | **Runtime caller** (Perspective page, tag/timer script, gateway event) | None directly | Executes only what developers authored — pages call saved scripts through bindings/events the developer wrote. End users never author code. |
-| **External/REST caller** | REST API | Remote execution stays locked behind Administrator/Designer token issuance (C14). Unauthenticated → 401. |
+| **External/REST caller** | None | There is no remote execution outside a gateway login (the admin API key was removed in 5.0.0). REST serves the gateway web page; unauthenticated → 401. |
 
 **Runtime execution policy:** `system.python3.*` from project scripts is
 **allowed by default** (matching Jython's trust level — a project script that
@@ -52,7 +52,7 @@ like SQL-injection guidance.
 | Environment visibility (installed versions/packages) | **Designer read-only**; **web UI read-write** | Devs see what's available; admins change it |
 | Package + Python version management (write) | **Gateway web UI** | Admin only; removed from Designer |
 | Calling scripts from projects | **`system.python3.*`** | `callScript` is the primary integration point |
-| Remote/external execution | **REST API** | Token-gated, unchanged |
+| Remote/external execution | **None** | Removed in 5.0.0; the REST API serves the web page only |
 
 Duplicating a *write* function on a second surface is a scope violation.
 
@@ -71,7 +71,7 @@ the release gate — run it instead of chasing internal metrics.
 | 6 | `system.python3.callScript("TestFolder1/MyfirstScript")` from a Jython project script / Perspective event returns the result | Runtime | ✅ 04/07/2026 — real gateway-scope Jython (WebDev `doGet`) on the clean test gateway: `callScript("TestFolder1/MyfirstScript")` → `42.0` (repository script, HMAC signature verified) |
 | 7 | `system.python3.exec("result = 2 + 2")` → `4` from a project script **by default**; with opt-out property set, fails with a clear error | Runtime | ✅ 04/07/2026 — from gateway Jython with **no flags set**: exec → `4.0`, eval → `42.0`; with `IGNITION_PYTHON3_SCRIPTING_ALLOWED=false`: clear "disabled by the gateway administrator (ignition.python3.scriptingFunctions.allowed=false)" error on all three calls |
 | 8 | Web UI as Administrator: log in → install a package → manage Python versions → changes appear in the Designer environment view | Admin | ✅ 06/07/2026 — maintainer installed `pandas` from the web UI on the live gateway (real pip install completed; `ProductionStats` then ran with pandas), then uninstalled it via the UI on v4.5.2. Earlier defects fixed: (a) packages page "0 total" (v4.3.1); (b) bundle install `Wheel not found: …{platform}.whl` (v4.3.6); (c) numpy/pandas import under the 512 MB cap (v4.4.0: single-thread BLAS + 2 GB cap). v4.5.1 installs to **all** distributions; v4.5.2 fixes uninstall of individually pip-installed packages. Remaining nicety: confirm Python-version management + Designer environment-view reflection |
-| 9 | REST `/exec` with admin token succeeds; without token → 401; `/auth/session` refuses callers lacking Designer/Administrator role | REST | ✅ `/exec`, `/eval`, `/pool-stats` and `/auth/session` all return 401 when unauthenticated |
+| 9 | REST `/exec` with a session token succeeds; without credentials → 401; `/auth/session` refuses callers lacking a configured author role (403) | REST | ✅ 5.0.0: `tests/suites/rest.test.js` and `permissions.test.js` on a real gateway |
 | 10 | Version identical in Designer, web UI, gateway module list; uninstall → zero orphaned Python processes | All | ✅ 06/07/2026 — version identity maintainer-confirmed on v4.5.2 (Designer + web UI + gateway module list all read 4.5.2; server side independently verified: installed modl `Python3-4.5.2.modl`, version.properties 4.5.2). Uninstall half ✅ 04/07/2026 (module removed → routes 404, **zero** python processes, clean logs) |
 
 Internal quality floors (not goals): all tests pass, gateway coverage ≥ 50%
