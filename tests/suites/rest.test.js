@@ -343,6 +343,17 @@ test('scripts: __init__ in two folders, the same name in two folders, case-only 
   r = await save({ name: 'Shared', code: 'result = "back"', folderPath: 'IdHash', expectedHash: h2 });
   assert.equal(r.status, 409, r.text); assert.match(r.json.error, /no longer there/);
   assert.equal(onDisk('IdHash/Shared.py'), null, 'a deleted script does not come back');
+  // words such as create or select are ordinary names; only names that cannot be a file are refused
+  for (const n of ['create_report', 'update_tags', 'Select', 'Delete Old Rows']) {
+    r = await save({ name: n, code: 'result = 1', folderPath: 'Select/DropZone' });
+    assert.equal(r.json.success, true, `${n}: ${r.text}`);
+    assert.equal(await code('Select/DropZone', n), 'result = 1', `${n} is saved`);
+  }
+  env.exec(`rm -rf ${SCRIPTS_DIR}/Select`);
+  for (const [n, f] of [['..', ''], ['a..b', ''], ['CON', ''], ['trail ', ''], ['ok', 'a/../b'], ['ok', 'a//b'], ['ok', 'NUL']]) {
+    r = await save({ name: n, code: 'result = 1', folderPath: f });
+    assert.equal(r.status, 400, `${JSON.stringify([n, f])} -> ${r.status} ${r.text}`);
+  }
   // a move happens only when the caller names the script being moved
   r = await save({ name: 'Report', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdDaily/Report' });
   assert.equal(r.json.success, true, r.text);

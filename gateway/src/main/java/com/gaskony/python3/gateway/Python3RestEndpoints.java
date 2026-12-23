@@ -490,7 +490,7 @@ public final class Python3RestEndpoints {
     }
 
     /**
-     * Validate script name (alphanumeric, no SQL keywords, length limits)
+     * Validate script name (allowed characters, safe file name, length limit)
      */
     static void validateScriptName(String name) {
         if (name == null || name.trim().isEmpty()) {
@@ -510,22 +510,31 @@ public final class Python3RestEndpoints {
             );
         }
 
-        // Blacklist SQL keywords (defense in depth, even though we don't use SQL)
-        String upperName = name.toUpperCase();
-        String[] sqlKeywords = {"SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "CREATE",
-                                "ALTER", "UNION", "' OR '", "1=1", "--", ";", "/*", "*/"};
+        requireFileSafe(name, "Script name");
+    }
 
-        for (String keyword : sqlKeywords) {
-            if (upperName.contains(keyword)) {
-                throw new IllegalArgumentException(
-                    "Script name contains forbidden keyword: " + keyword
-                );
-            }
+    private static final java.util.regex.Pattern WINDOWS_DEVICE =
+        java.util.regex.Pattern.compile("(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$");
+
+    /**
+     * One name or one folder segment becomes a file or directory name, so it must be one on every file system the gateway
+     * may run on: not "." or "..", no leading or trailing space or dot, no ".." inside, and not a Windows device name. Words
+     * such as select or create are fine (create_report is a good script name): nothing here builds SQL from a name.
+     */
+    private static void requireFileSafe(String part, String what) {
+        if (part.equals(".") || part.equals("..") || part.contains("..")) {
+            throw new IllegalArgumentException(what + " cannot be '.' or '..' or contain '..'");
+        }
+        if (part.startsWith(" ") || part.endsWith(" ") || part.startsWith(".") || part.endsWith(".")) {
+            throw new IllegalArgumentException(what + " cannot start or end with a space or a dot");
+        }
+        if (WINDOWS_DEVICE.matcher(part).matches()) {
+            throw new IllegalArgumentException(what + " '" + part + "' is a reserved name on Windows; choose another");
         }
     }
 
     /**
-     * Validate folder path (alphanumeric, no SQL keywords, length limits)
+     * Validate folder path (allowed characters, safe directory names, length limit)
      */
     static void validateFolderPath(String folderPath) {
         if (folderPath == null) {
@@ -545,15 +554,14 @@ public final class Python3RestEndpoints {
             );
         }
 
-        // Blacklist SQL keywords and path traversal
-        String upperPath = folderPath.toUpperCase();
-        String[] forbiddenPatterns = {"SELECT", "DROP", "--", "/*", "*/", "..", "\\\\", "'", "\""};
-
-        for (String pattern : forbiddenPatterns) {
-            if (upperPath.contains(pattern) || folderPath.contains(pattern)) {
-                throw new IllegalArgumentException(
-                    "Folder path contains forbidden pattern: " + pattern
-                );
+        // each segment is a directory name: no empty segment (a//b), no '.' or '..', no leading or trailing space or dot
+        String trimmed = folderPath.replaceAll("^/+|/+$", "");
+        if (!trimmed.isEmpty()) {
+            for (String segment : trimmed.split("/", -1)) {
+                if (segment.isEmpty()) {
+                    throw new IllegalArgumentException("Folder path cannot have an empty folder name (a//b)");
+                }
+                requireFileSafe(segment, "Folder name");
             }
         }
     }
