@@ -39,6 +39,14 @@ public interface Python3Rpc {
                       String author, String folderPath, String version, String pythonVersion,
                       String previousPath) throws Exception;
 
+    /**
+     * Saves over a script the caller loaded: refused (and nothing written) when the script changed since ({@code expectedHash}
+     * is the {@code hash} it was loaded with; blank skips that check) or is no longer at that folder and name.
+     * @return JSON {@code {"success":true,"hash":"..."}} with the hash of what was written.
+     */
+    String saveLoadedScript(String name, String code, String description, String author, String folderPath,
+                            String version, String pythonVersion, String expectedHash) throws Exception;
+
     /** Creates a script only if none is at that folder and name (any case); otherwise it fails and nothing changes. Same arguments as {@link #saveScript} without {@code previousPath}. */
     String createScript(String name, String code, String description,
                         String author, String folderPath, String version, String pythonVersion) throws Exception;

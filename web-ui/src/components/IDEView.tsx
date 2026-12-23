@@ -26,6 +26,7 @@ interface ScriptLoadData {
   description: string
   folderPath?: string
   pythonVersion?: string
+  hash?: string
 }
 
 const DEFAULT_CODE = `# Create or load a script to get started\n`
@@ -45,6 +46,8 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
   // instead of a second copy at the root with the description blanked.
   const [loadedMeta, setLoadedMeta] = useState<{ folderPath: string; description: string }>({ folderPath: '', description: '' })
   const [saveAsOpen, setSaveAsOpen] = useState(false)
+  // the gateway's version stamp of the script as loaded: a Save sends it, so a change made meanwhile is refused, not replaced
+  const [loadedHash, setLoadedHash] = useState<string | null>(null)
   // a refused Save As (the name is taken) stays in the dialog, where the user is looking, not in a tab they have to open
   const [saveAsError, setSaveAsError] = useState('')
   const [saveAsName, setSaveAsName] = useState('')
@@ -87,6 +90,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
             setSavedCode(data.code)
             setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
             setLoadedScriptName(nameOf(lastScript))
+            setLoadedHash(data.hash ?? null)
           }
         })
         .catch(() => {
@@ -136,6 +140,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
       setLoadedMeta({ folderPath: data.folderPath || '', description: data.description || '' })
       setSelectedVersion(data.pythonVersion || '')
       setLoadedScriptName(nameOf(name))
+      setLoadedHash(data.hash ?? null)
       localStorage.setItem(LAST_SCRIPT_KEY, name)
       setOutput('')
       setError('')
@@ -195,14 +200,37 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
       return
     }
 
+    const send = (expectedHash: string | null) => apiPost<{ success?: boolean; error?: string; message?: string; script?: { hash?: string } }>(
+      '/api/v1/scripts/save',
+      {
+        name: loadedScriptName, code, description: loadedMeta.description, folderPath: loadedMeta.folderPath,
+        pythonVersion: selectedVersion,
+        // the gateway refuses (409) if the script changed or went away since it was loaded
+        ...(expectedHash ? { expectedHash } : {}),
+      },
+      10_000,
+    )
     try {
-      const data = await apiPost<{ success?: boolean; error?: string; message?: string }>(
-        '/api/v1/scripts/save',
-        { name: loadedScriptName, code, description: loadedMeta.description, folderPath: loadedMeta.folderPath, pythonVersion: selectedVersion },
-        10_000,
-      )
+      let data
+      try {
+        data = await send(loadedHash)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (msg.includes('changed by someone else')) {
+          // two people edited it: the later Save must not silently replace the earlier edit
+          if (!window.confirm(`${msg}\n\nOK overwrites their change with yours. Cancel keeps their version (reload the script to see it).`)) return
+          data = await send(null)
+        } else if (msg.includes('no longer there')) {
+          window.alert(msg)
+          setError(`Save failed: ${msg}`)
+          return
+        } else {
+          throw err
+        }
+      }
       if (data.success !== false) {
         setSavedCode(code)
+        setLoadedHash(data.script?.hash ?? null)
         setError('')
         setOutput(prev => (prev ? prev + '\n' : '') + `[Saved "${loadedScriptName}"]`)
       } else {
@@ -211,7 +239,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
     } catch (err) {
       setError(`Save failed: ${err instanceof Error ? err.message : 'Network error'}`)
     }
-  }, [code, loadedScriptName, loadedMeta, selectedVersion]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [code, loadedScriptName, loadedMeta, selectedVersion, loadedHash]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- Save As: one dialog with name, folder and description ----
   function openSaveAs() {
@@ -238,6 +266,7 @@ function IDEView({ gatewayUrl, onDirtyChange }: Props) {
         setSaveAsOpen(false)
         setLoadedScriptName(name)
         setLoadedMeta({ folderPath, description: saveAsDescription })
+        setLoadedHash((data as { script?: { hash?: string } }).script?.hash ?? null)
         setSavedCode(code)
         setError('')
         localStorage.setItem(LAST_SCRIPT_KEY, pathOf({ name, folderPath }))

@@ -261,6 +261,42 @@ public class Python3ScriptRepository {
         return out.toString();
     }
 
+    /** The version stamp an editor holds: a SHA-256 of the script's code. A save that sends it is refused if the code has changed. */
+    public static String hashOf(SavedScript s) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest((s.getCode() == null ? "" : s.getCode()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);   // SHA-256 is in every JRE
+        }
+    }
+
+    /**
+     * Saves over the script the editor loaded, but only if it is still what the editor loaded ({@code expectedHash} is
+     * {@link #hashOf} of what it opened). If another person saved since, or the script was renamed, moved or deleted, the
+     * save is refused and nothing is written. The check and the write are one locked step.
+     *
+     * @throws ScriptConflictException when the script changed or is no longer there
+     */
+    public synchronized SavedScript saveScriptIfUnchanged(String expectedHash, String name, String code, String description,
+                                                          String author, String folderPath, String version,
+                                                          String pythonVersion) throws IOException {
+        SavedScript there = scriptIndex.get(key(normalizeFolder(folderPath), name == null ? "" : name.trim()));
+        if (there == null) {
+            throw new ScriptConflictException("'" + name + "' is no longer there: it was renamed, moved or deleted since you opened it. "
+                + "Nothing was saved. Use Save As to keep your code.");
+        }
+        if (expectedHash != null && !expectedHash.equals(hashOf(there))) {
+            throw new ScriptConflictException("'" + there.getName() + "' was changed by someone else since you opened it. "
+                + "Nothing was saved. Reload it to see their change, or overwrite it with yours.");
+        }
+        return saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
     /** Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name. */
     private static void moveCaseOnly(Path from, Path to) throws IOException {
         if (!Files.exists(from) || from.equals(to)) {

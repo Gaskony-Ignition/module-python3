@@ -56,6 +56,14 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   locked step so two users cannot race it. The web page and the Designer (New Script, New Folder, Console Save As, web
   Save As) show the refusal. Project Browser rename and delete failures now show the gateway's message too, and the Console's
   Save refuses (with a message) when its script was renamed, moved or deleted meanwhile, instead of writing the old one back.
+- **Import .py** replaced a script of the same name without asking and said "imported". It is a create-only save now; on a clash the
+  modal names the script that exists and offers **Replace the existing script** as an explicit choice.
+- **Two people editing one script:** the later Save used to replace the earlier edit silently, and a Save of a script renamed or deleted
+  meanwhile wrote the old one back. An editor now sends the version stamp (`hash`) it loaded (`expectedHash` on REST,
+  `saveLoadedScript` over RPC); the gateway refuses with 409 when the script changed or is gone. The web IDE and detail panel offer
+  overwrite on a confirm; the Designer Console offers Reload, Overwrite or Cancel. Which callers may replace a script is listed in
+  `docs/TESTING.md`.
+- `tests/rig.js` accepts `PY3_MODL=<signed .modl>` for a release run (see `docs/TESTING.md`); not yet run on a signed file.
 - A folder renamed only in case (`Alpha` to `alpha`) was duplicated on Linux; its scripts are moved and the old folder removed.
   A case-only script rename moves the files (it used to delete before writing). A plain save naming a folder in another case
   uses the folder that is there.

@@ -578,7 +578,8 @@ public class Python3RestClient {
                 getJsonString(scriptJson, "lastModified"),
                 getJsonString(scriptJson, "folderPath"),
                 getJsonString(scriptJson, "version"),
-                getJsonString(scriptJson, "pythonVersion")
+                getJsonString(scriptJson, "pythonVersion"),
+                getJsonString(scriptJson, "hash")
             );
             return script;
         }
@@ -674,10 +675,14 @@ public class Python3RestClient {
     }
 
     /**
-     * Saves a script that was loaded earlier (the Console's Save). If it is no longer at that path (renamed, moved or
-     * deleted in the Project Browser or the web page since), nothing is written: saving would bring the old script back.
+     * Saves a script that was loaded earlier (the Console's Save). Refused, and nothing written, if it is no longer at that
+     * path (renamed, moved or deleted since: saving would bring the old script back), or, when {@code expectedHash} is given, if
+     * it changed since it was loaded (someone else saved). The gateway decides, in one step.
+     *
+     * @param expectedHash the {@code hash} the script was loaded with; null overwrites whatever is there
+     * @return the hash of what was written, to hold for the next save
      */
-    public void saveExisting(String path, String code) throws IOException {
+    public String saveExisting(String path, String code, String expectedHash) throws IOException {
         String exact = exactPath(path);
         SavedScript existing;
         try {
@@ -687,20 +692,28 @@ public class Python3RestClient {
                 + "Nothing was saved; use Save As to keep this code.");
         }
         String[] f = saveFields(existing, null);
-        saveScript(existing.getName(), code, f[0], f[1], f[2], f[3], f[4]);
+        String response = callRpc(() -> rpc().saveLoadedScript(existing.getName(), code, f[0], f[1], f[2], f[3], f[4],
+            expectedHash != null ? expectedHash : ""));
+        JsonObject json = JsonParser.parseString(response).getAsJsonObject();
+        if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
+            String msg = json.has(JsonFields.MESSAGE) ? json.get(JsonFields.MESSAGE).getAsString() : "Unknown error";
+            throw new IOException("Failed to save script '" + existing.getName() + "': " + msg);
+        }
+        return getJsonString(json, "hash");
     }
 
     /**
      * Creates a new script, or fails and changes nothing when one is already at that folder and name (any case). The
      * check is made by the gateway under one lock, so two people creating the same script cannot both succeed.
      */
-    public void createScript(String nameOrPath, String code, String description) throws IOException {
+    public String createScript(String nameOrPath, String code, String description) throws IOException {
         String path = nameOrPath.replaceAll("^/+|/+$", "").trim();
         int slash = path.lastIndexOf('/');
-        createScript(path.substring(slash + 1), code, description, "Designer", slash > 0 ? path.substring(0, slash) : "", "1.0");
+        return createScript(path.substring(slash + 1), code, description, "Designer", slash > 0 ? path.substring(0, slash) : "", "1.0");
     }
 
-    public void createScript(String name, String code, String description, String author, String folderPath, String version) throws IOException {
+    /** @return the hash of what was written, for the next save */
+    public String createScript(String name, String code, String description, String author, String folderPath, String version) throws IOException {
         String desc = description != null ? description : "";
         String folder = folderPath != null ? folderPath : "";
         String response = callRpc(() -> rpc().createScript(name, code, desc, author != null ? author : "Designer", folder,
@@ -710,6 +723,7 @@ public class Python3RestClient {
             String msg = json.has(JsonFields.MESSAGE) ? json.get(JsonFields.MESSAGE).getAsString() : "Unknown error";
             throw new IOException("Failed to create script '" + name + "': " + msg);
         }
+        return getJsonString(json, "hash");
     }
 
     /**

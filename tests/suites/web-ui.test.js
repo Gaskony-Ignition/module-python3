@@ -3,16 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const env = require('../lib/env');
-const { chromium, login } = require('../lib/gateway');
+const { chromium, login, pageFetch, API, AUTH } = require('../lib/gateway');
 
 const SCRIPTS = '/usr/local/bin/ignition/data/python3-integration/scripts';
 const NETWORK = !!process.env.PY3_RIG_PROXY || process.env.PY3_RIG_NETWORK === '1';
 const needNet = { skip: NETWORK ? false : 'needs outbound network (set PY3_RIG_PROXY, or PY3_RIG_NETWORK=1 when containers have internet)' };
 
-let browser; let page;
+let browser; let page; let hdrs;
+const call = (m, p, b) => pageFetch(page, m, API + p, b, hdrs);   // another person's edit, made through the REST API
 test.before(async () => {
   browser = await chromium.launch();
   ({ page } = await login(browser, env.url, env.password));
+  const s = await pageFetch(page, 'POST', AUTH, { client_id: 'web-ui-suite' });
+  hdrs = { Authorization: `Bearer ${s.json.api_token}`, 'X-CSRF-Token': s.json.token };
 });
 test.after(async () => { await browser.close(); });
 
@@ -164,6 +167,65 @@ test('IDE: Save As onto a name that is already there is refused and the existing
   assert.match(env.readFile(`${SCRIPTS}/UiAsFolder/as_existing.py`), /original/, 'the existing script was not replaced');
   await page.getByRole('button', { name: 'Cancel' }).click();   // the dialog stays open on a refusal
   env.exec(`rm -rf ${SCRIPTS}/UiAsFolder`);
+});
+
+test('Scripts > Import .py: a new name is imported; a taken name shows which script exists, replaces nothing until Replace is chosen', async () => {
+  await nav('Scripts');
+  await page.getByRole('button', { name: 'Import .py' }).click();
+  const choose = (body) => page.locator('#import-file-input').setInputFiles({ name: 'imp_script.py', mimeType: 'text/x-python', buffer: Buffer.from(body) });
+  await choose("result = 'first import'\n");
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await env.waitFor(() => env.readFile(`${SCRIPTS}/imp_script.py`), 'the imported file');
+  assert.match(env.readFile(`${SCRIPTS}/imp_script.py`), /first import/);
+  await page.getByRole('button', { name: 'Import .py' }).waitFor();   // the modal closes itself after success
+  // the same name again, different code
+  await page.getByRole('button', { name: 'Import .py' }).click();
+  await choose("result = 'second import'\n");
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('alert').filter({ hasText: /already exists/ }).waitFor({ timeout: 30000 });
+  assert.match(env.readFile(`${SCRIPTS}/imp_script.py`), /first import/, 'nothing was replaced');
+  // Replace is an explicit choice
+  await page.getByRole('button', { name: 'Replace the existing script' }).click();
+  await env.waitFor(() => /second import/.test(env.readFile(`${SCRIPTS}/imp_script.py`) || ''), 'the replaced file');
+  env.exec(`rm -f ${SCRIPTS}/imp_script.py ${SCRIPTS}/imp_script.meta.json`);
+});
+
+test('IDE: Save over a script someone else changed is refused with a choice; Cancel keeps their version, OK overwrites', async () => {
+  assert.equal((await call('POST', '/scripts/save', { name: 'stale1', code: "result = 'v1'", description: '', folderPath: 'UiStale' })).json.success, true);
+  await openIde();
+  await page.getByRole('button', { name: 'Load a saved script', exact: false }).or(page.getByText('Load Script')).first().click();
+  await page.getByRole('button', { name: 'stale1' }).click();
+  await page.getByText(/Editing:/).waitFor();
+  await setCode("result = 'mine'");
+  assert.equal((await call('POST', '/scripts/save', { name: 'stale1', code: "result = 'theirs'", description: '', folderPath: 'UiStale' })).json.success, true);
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); d.dismiss(); });
+  await page.getByRole('button', { name: 'Save script' }).click();
+  await env.waitFor(() => asked, 'the confirm dialog');
+  assert.match(asked, /changed by someone else/);
+  assert.match(env.readFile(`${SCRIPTS}/UiStale/stale1.py`), /theirs/, 'Cancel keeps their version');
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Save script' }).click();
+  await env.waitFor(() => /mine/.test(env.readFile(`${SCRIPTS}/UiStale/stale1.py`) || ''), 'the overwrite');
+  env.exec(`rm -rf ${SCRIPTS}/UiStale`);
+});
+
+test('IDE: Save of a script renamed elsewhere writes nothing and says it is no longer there', async () => {
+  assert.equal((await call('POST', '/scripts/save', { name: 'gone1', code: "result = 'v1'", description: '', folderPath: 'UiGone' })).json.success, true);
+  await openIde();
+  await page.getByRole('button', { name: 'Load a saved script', exact: false }).or(page.getByText('Load Script')).first().click();
+  await page.getByRole('button', { name: 'gone1' }).click();
+  await page.getByText(/Editing:/).waitFor();
+  await setCode("result = 'edited after rename'");
+  assert.equal((await call('POST', '/scripts/save', { name: 'gone2', code: "result = 'v1'", description: '', folderPath: 'UiGone', previousPath: 'UiGone/gone1' })).json.success, true);
+  let asked = '';
+  page.once('dialog', (d) => { asked = d.message(); d.accept(); });
+  await page.getByRole('button', { name: 'Save script' }).click();
+  await env.waitFor(() => asked, 'the message');
+  assert.match(asked, /no longer there/);
+  assert.equal(env.readFile(`${SCRIPTS}/UiGone/gone1.py`), null, 'the old script did not come back');
+  assert.match(env.readFile(`${SCRIPTS}/UiGone/gone2.py`), /v1/, 'the renamed script is untouched');
+  env.exec(`rm -rf ${SCRIPTS}/UiGone`);
 });
 
 test('Scripts view lists saved scripts and deletes one after confirmation', async () => {

@@ -328,6 +328,21 @@ test('scripts: __init__ in two folders, the same name in two folders, case-only 
   assert.equal((await save({ name: 'Third', code: 'result = 3', folderPath: 'IDCREATE' })).json.success, true);
   assert.deepEqual(env.exec(`ls ${SCRIPTS_DIR}`).out.split('\n').filter((f) => /^idcreate$/i.test(f)), ['idcreate']);
   for (const n of ['Keeper', 'Second', 'Third']) await call('POST', `/scripts/delete/${n}?folder=idcreate`, {});
+  // a save that names the version it started from is refused when someone else saved since, or the script is gone
+  assert.equal((await save({ name: 'Shared', code: 'result = 1', folderPath: 'IdHash' })).json.success, true);
+  r = await call('GET', '/scripts/load/Shared?folder=IdHash'); const h1 = r.json.script.hash;
+  assert.match(h1, /^[0-9a-f]{64}$/);
+  r = await save({ name: 'Shared', code: 'result = "theirs"', folderPath: 'IdHash', expectedHash: h1 });
+  assert.equal(r.json.success, true, r.text); const h2 = r.json.script.hash; assert.notEqual(h1, h2);
+  r = await save({ name: 'Shared', code: 'result = "mine"', folderPath: 'IdHash', expectedHash: h1 });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /changed by someone else/);
+  assert.equal(await code('IdHash', 'Shared'), 'result = "theirs"');
+  r = await save({ name: 'Shared', code: 'result = "mine"', folderPath: 'IdHash', expectedHash: h2 });
+  assert.equal(r.json.success, true, r.text);
+  await call('POST', '/scripts/delete/Shared?folder=IdHash', {});
+  r = await save({ name: 'Shared', code: 'result = "back"', folderPath: 'IdHash', expectedHash: h2 });
+  assert.equal(r.status, 409, r.text); assert.match(r.json.error, /no longer there/);
+  assert.equal(onDisk('IdHash/Shared.py'), null, 'a deleted script does not come back');
   // a move happens only when the caller names the script being moved
   r = await save({ name: 'Report', code: 'result = 1', folderPath: 'IdMoved', previousPath: 'IdDaily/Report' });
   assert.equal(r.json.success, true, r.text);

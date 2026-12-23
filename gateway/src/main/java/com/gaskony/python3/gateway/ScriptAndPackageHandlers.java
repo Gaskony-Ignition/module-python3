@@ -90,8 +90,13 @@ class ScriptAndPackageHandlers {
 
             // createOnly: a new script must not replace one that is there (409); two callers cannot both create it
             boolean createOnly = requestBody.has("createOnly") && requestBody.get("createOnly").getAsBoolean();
+            // expectedHash: the editor's copy is what it loaded; refused (409) if the script changed or is gone since
+            String expectedHash = requestBody.has("expectedHash") && !requestBody.get("expectedHash").isJsonNull()
+                ? requestBody.get("expectedHash").getAsString() : null;
             Python3ScriptRepository.SavedScript script = createOnly
                 ? ctx.scriptRepository.createScript(name, code, description, author, folderPath, version, pythonVersion)
+                : expectedHash != null
+                ? ctx.scriptRepository.saveScriptIfUnchanged(expectedHash, name, code, description, author, folderPath, version, pythonVersion)
                 : ctx.scriptRepository.saveScript(
                     name, code, description, author, folderPath, version, pythonVersion,
                     requestBody.has("previousPath") && !requestBody.get("previousPath").isJsonNull()
@@ -110,6 +115,7 @@ class ScriptAndPackageHandlers {
             scriptJson.addProperty("folderPath", script.getFolderPath());
             scriptJson.addProperty("version", script.getVersion());
             scriptJson.addProperty("pythonVersion", script.getPythonVersion());
+            scriptJson.addProperty("hash", Python3ScriptRepository.hashOf(script));
             response.add("script", scriptJson);
 
             logger.info("REST API: Script saved: {} in folder: {}", name, folderPath);
@@ -157,6 +163,7 @@ class ScriptAndPackageHandlers {
             scriptJson.addProperty("folderPath", script.getFolderPath());
             scriptJson.addProperty("version", script.getVersion());
             scriptJson.addProperty("pythonVersion", script.getPythonVersion());
+            scriptJson.addProperty("hash", Python3ScriptRepository.hashOf(script));   // an editor sends it back as expectedHash
             response.add("script", scriptJson);
 
             logger.debug("REST API: Script loaded: {}", name);

@@ -15,6 +15,7 @@ package com.gaskony.python3.designer;
  * @param folderPath Folder path in script tree
  * @param version Script version number
  * @param pythonVersion The Python this script runs on (e.g. "3.12"); null for the gateway default
+ * @param hash The gateway's version stamp of the code as loaded; sent back with a save so a change made meanwhile is refused
  *
  * @since v1.0.0 (as class)
  * @since v2.10.0 (as record)
@@ -29,8 +30,15 @@ public record SavedScript(
     String lastModified,
     String folderPath,
     String version,
-    String pythonVersion
+    String pythonVersion,
+    String hash
 ) {
+    /** Without a version stamp (the gateway sent none). */
+    public SavedScript(String id, String name, String code, String description, String author, String createdDate,
+                       String lastModified, String folderPath, String version, String pythonVersion) {
+        this(id, name, code, description, author, createdDate, lastModified, folderPath, version, pythonVersion, null);
+    }
+
     /**
      * Compact constructor with validation.
      * Records automatically generate constructor, but we can add validation here.

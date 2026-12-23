@@ -41,6 +41,38 @@ in: a Perspective page with one button per function, a gateway timer script and 
 
 Unit suite counts and coverage numbers are in [CODE_COVERAGE.md](CODE_COVERAGE.md).
 
+### Release run: the signed module
+
+`PY3_MODL=/abs/path/Python3-x.y.z.modl node tests/run.js` runs the whole suite against the **signed** release file instead of `build/`'s
+unsigned one. The rig refuses a file without `certificates.p7b` and `signatures.properties`, starts every gateway **without**
+`-Dignition.allowunsignedmodules`, and does not click through the commissioning page (a signed module has no Trust step). It puts
+the file in `data/var/ignition/modl/`, adds an entry to `data/modules.json` keyed by the module id (`filename`, `onStartup`,
+`certFingerprint` = SHA-1 of the DER of the first certificate in `certificates.p7b`, and `licenseAgreementHash` = CRC-32 of the
+licence file when `module.xml` names one), restarts, waits for `ContextStatus=RUNNING` on `/system/gwinfo` and for the module's
+route to answer, and fails if it does not (quarantined or refused). Status: the refusal of an unsigned file was run; the signed
+path has **not** been run, because this sandbox has no signing key and one was not made (the project rule is to build unsigned
+here). Run it once on the signed file before relying on it, as a non-root user.
+
+## Which callers may replace a script
+
+A save that names no flag replaces the script at that folder and name; that is the documented contract of `POST /scripts/save`
+for a caller that means it (an author role). Every button and menu item that could replace one by accident uses something safer:
+
+| Caller | May it replace? | Why / what guards it |
+| --- | --- | --- |
+| REST `POST /scripts/save` with no flag | yes | the contract for scripts and integrations; an author role |
+| REST with `createOnly` | never | 409 when the folder and name (any case) are taken |
+| REST with `expectedHash` | only if unchanged | 409 if someone saved since, or the script is gone |
+| REST with `previousPath` | the one named | a rename or move; 409 onto an existing script |
+| RPC `createScript` / `saveLoadedScript` / `saveScript` | as the three REST forms above | same gateway code |
+| Web: IDE Save | the loaded script | sends `expectedHash`; stale: confirm overwrite; gone: refused with a message |
+| Web: IDE Save As, Scripts New Script, Import .py | never | `createOnly`; Import offers an explicit **Replace the existing script** |
+| Web: Scripts detail edit | the open script | `expectedHash`; stale: confirm overwrite |
+| Web: rename, move | the one renamed or moved | `previousPath`; 409 onto an existing script |
+| Designer: Console Save | the loaded script | `saveLoadedScript` with the hash it loaded; stale: Reload / Overwrite / Cancel; gone: refused |
+| Designer: Console Save As, New Script, New Folder | never | `createScript` |
+| Designer: Project Browser rename, move, folder rename | the one renamed or moved | `previousPath`; clashes in a folder rename refused first |
+
 ## Action inventory
 
 168 actions, one row each; 83 covered by a live test, 85 uncovered. A covered row names the test file. The
@@ -159,7 +191,7 @@ client RPC paths, which need a Designer or Vision session.
 | IDE: Output / Errors tabs | Web page | uncovered |  |
 | IDE: clear output | Web page | uncovered |  |
 | Scripts: Refresh | Web page | uncovered |  |
-| Scripts: Import .py (modal) | Web page | uncovered |  |
+| Scripts: Import .py (modal): import, taken name refused, Replace | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | Scripts: New Folder | Web page | uncovered |  |
 | Scripts: New Script (a new name creates the file; an existing name is refused and the script is untouched) | Web page | `tests/suites/web-ui.test.js` | Live (Docker gateway) |
 | Scripts tree: select script | Web page | uncovered |  |

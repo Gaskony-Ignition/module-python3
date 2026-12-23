@@ -8,6 +8,13 @@
 //      arguments); on the next start the commissioning page asks to trust the unsigned certificate
 //      and accept the licence, which commission() clicks through with Playwright.
 //
+// Release run: PY3_MODL=/abs/path/Python3-x.y.z.modl installs that SIGNED module instead of build/'s unsigned one. The rig
+// refuses a file that carries no signature, starts the gateway WITHOUT -Dignition.allowunsignedmodules, and does not drive
+// the commissioning page (a signed module has no Trust step). Before the restart that first loads the module it puts the file
+// in data/var/ignition/modl/ and adds to data/modules.json an entry keyed by the module id with the SHA-1 of the DER of the
+// first certificate in the module's certificates.p7b (and the licence's CRC-32 when module.xml names one). It then waits for
+// ContextStatus=RUNNING on /system/gwinfo and for the module's route to answer, and fails if the module is quarantined.
+//
 // Network: containers normally reach GitHub and PyPI directly. On a machine that only has an HTTP
 // proxy, set PY3_RIG_PROXY=http://host:port and PY3_RIG_CA=<pem bundle the proxy re-signs with>;
 // the rig then runs the container on the host network and gives the JVM and pip the proxy.
@@ -34,10 +41,42 @@ function sh(cmd, args, opts = {}) {
 const docker = (...a) => sh('docker', a);
 
 function findModl() {
+  if (process.env.PY3_MODL) return path.resolve(process.env.PY3_MODL);
   const dir = path.join(REPO, 'build');
   const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f)) : [];
   if (found.length !== 1) throw new Error(`expected one Python3-*.unsigned.modl in build/ (run ./gradlew assemble), found ${found.length}`);
   return path.join(dir, found[0]);
+}
+
+// ---- release run (PY3_MODL) ----
+function modlEntry(modl, name) {
+  return sh('unzip', ['-p', modl, name], { encoding: 'buffer', allowFail: true });
+}
+function isSigned(modl) {
+  const names = sh('unzip', ['-Z1', modl]).split('\n');
+  return names.includes('certificates.p7b') && names.includes('signatures.properties');
+}
+// SHA-1 (hex) of the DER of the first certificate in the module's certificates.p7b
+function certFingerprint(modl) {
+  const p7b = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'py3-p7b-')), 'certificates.p7b');
+  const r = spawnSync('unzip', ['-p', modl, 'certificates.p7b'], { maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error('certificates.p7b could not be read from the module');
+  fs.writeFileSync(p7b, r.stdout);
+  let pem = spawnSync('openssl', ['pkcs7', '-inform', 'DER', '-in', p7b, '-print_certs'], { encoding: 'utf8' });
+  if (pem.status !== 0) pem = spawnSync('openssl', ['pkcs7', '-in', p7b, '-print_certs'], { encoding: 'utf8' });
+  const first = ((pem.stdout || '').match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/) || [])[0];
+  if (!first) throw new Error(`no certificate could be read from certificates.p7b: ${pem.stderr}`);
+  const der = Buffer.from(first.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, ''), 'base64');
+  return crypto.createHash('sha1').update(der).digest('hex');
+}
+// CRC-32 (a number) of the licence file module.xml names, or undefined when it names none
+function licenseHash(modl) {
+  const xml = sh('unzip', ['-p', modl, 'module.xml']);
+  const m = xml.match(/<license>\s*([^<\s][^<]*?)\s*<\/license>/);
+  if (!m) return undefined;
+  const r = spawnSync('unzip', ['-p', modl, m[1]], { maxBuffer: 16 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`module.xml names licence ${m[1]} but it is not in the module`);
+  return require('node:zlib').crc32(r.stdout);
 }
 
 async function status(url) {
@@ -53,6 +92,7 @@ async function until(url, pred, what, seconds = 240) {
 }
 
 async function commission(url) {
+  if (process.env.PY3_MODL) return;   // a signed module has no Trust step
   const { chromium } = require('playwright');
   const b = await chromium.launch();
   try {
@@ -72,6 +112,10 @@ async function commission(url) {
 async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
+  if (process.env.PY3_MODL) {
+    if (!fs.existsSync(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} does not exist`);
+    if (!isSigned(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} is not signed (no certificates.p7b and signatures.properties); a release run needs the signed module`);
+  }
   let password = crypto.randomBytes(15).toString('base64url');
   const hostPy = noPython ? '' : process.env.PY3_RIG_HOST_PYTHON;
   const pyArgs = hostPy ? [`-Dignition.python3.path=/opt/hostpy/bin/python3`] : [];
@@ -117,28 +161,45 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
   docker('run', '-d', '--name', name, '--label', `py3rig.password=${password}`, ...netArgs, '-m', '3g', ...mounts,
     '-e', 'ACCEPT_IGNITION_EULA=Y', '-e', 'GATEWAY_ADMIN_USERNAME=admin', '-e', `GATEWAY_ADMIN_PASSWORD=${password}`,
     '-e', 'IGNITION_EDITION=standard', '-e', 'TZ=UTC',
-    IMAGE, '-n', 'py3', '-m', '2048', '--', '-Dignition.allowunsignedmodules=true', ...pyArgs, ...proxyJvm, ...jvmArgs);
+    IMAGE, '-n', 'py3', '-m', '2048', '--', ...(process.env.PY3_MODL ? [] : ['-Dignition.allowunsignedmodules=true']), ...pyArgs, ...proxyJvm, ...jvmArgs);
   try {
     await until(url, (s) => s.state === 'RUNNING', 'RUNNING after first start');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-e2e-'));
-    docker('cp', findModl(), `${name}:${HOME}/user-lib/modules/Python3-unsigned.modl`);
+    const signed = !!process.env.PY3_MODL;
+    const inContainer = signed ? `${HOME}/data/var/ignition/modl/${path.basename(findModl())}` : `${HOME}/user-lib/modules/Python3-unsigned.modl`;
+    if (signed) docker('exec', '-u', '0', name, 'mkdir', '-p', path.dirname(inContainer));
+    docker('cp', findModl(), `${name}:${inContainer}`);
     docker('cp', `${name}:${HOME}/data/modules.json`, path.join(tmp, 'modules.json'));
     const mj = JSON.parse(fs.readFileSync(path.join(tmp, 'modules.json'), 'utf8'));
-    mj[MODULE_ID] = { filename: `${HOME}/user-lib/modules/Python3-unsigned.modl`, onStartup: 'enabled' };
+    mj[MODULE_ID] = { filename: inContainer, onStartup: 'enabled' };
+    if (signed) {
+      mj[MODULE_ID].certFingerprint = certFingerprint(findModl());
+      const lic = licenseHash(findModl());
+      if (lic !== undefined) mj[MODULE_ID].licenseAgreementHash = lic;
+    }
     fs.writeFileSync(path.join(tmp, 'modules.json'), JSON.stringify(mj, null, 2));
     docker('cp', path.join(tmp, 'modules.json'), `${name}:${HOME}/data/modules.json`);
     for (const p of projects) docker('cp', p, `${name}:${HOME}/data/projects/${path.basename(p)}`);
-    docker('exec', '-u', '0', name, 'chown', '-R', 'ignition:ignition', `${HOME}/user-lib/modules`, `${HOME}/data/modules.json`, `${HOME}/data/projects`);
+    docker('exec', '-u', '0', name, 'chown', '-R', 'ignition:ignition', `${HOME}/user-lib/modules`, `${HOME}/data/modules.json`, `${HOME}/data/projects`, `${HOME}/data/var/ignition`);
     docker('restart', name);
-    await until(url, (s) => s.details === 'COMMISSIONING', 'commissioning screen for the unsigned module');
-    await commission(url);
+    if (!signed) {
+      await until(url, (s) => s.details === 'COMMISSIONING', 'commissioning screen for the unsigned module');
+      await commission(url);
+    }
     await until(url, (s) => s.state === 'RUNNING' && !s.details, 'RUNNING with the module');
+    if (signed) {
+      const gw = await (await fetch(`${url}/system/gwinfo`)).text();
+      if (!/ContextStatus=RUNNING/.test(gw)) throw new Error(`/system/gwinfo does not say ContextStatus=RUNNING: ${gw}`);
+    }
     // the module's route answers once its hook has started
+    let module_up = false;
     for (let i = 0; i < 60; i++) {
       const r = await fetch(`${url}/data/python3integration/api/v1/version`).catch(() => null);
-      if (r && r.status !== 404) break;
+      if (r && r.status !== 404) { module_up = true; break; }
       await new Promise((r2) => setTimeout(r2, 2000));
     }
+    // a signed (release) run must never go on without the module: it would be quarantined or refused
+    if (signed && !module_up) throw new Error(`the module's route never answered: it is quarantined or was refused. Gateway log:\n${sh('docker', ['logs', '--tail', '80', name], { allowFail: true })}`);
     return await fn(makeCtx(url, password, name));
   } finally {
     if (!process.env.KEEP_GATEWAY) sh('docker', ['rm', '-f', name], { allowFail: true });

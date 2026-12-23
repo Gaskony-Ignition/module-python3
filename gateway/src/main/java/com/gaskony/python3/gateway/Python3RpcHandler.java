@@ -107,7 +107,31 @@ public class Python3RpcHandler implements Python3Rpc {
         o.addProperty("folderPath", script.getFolderPath());
         o.addProperty("version", script.getVersion());
         o.addProperty("pythonVersion", script.getPythonVersion());
+        o.addProperty("hash", Python3ScriptRepository.hashOf(script));
         response.add("script", o);
+        return response.toString();
+    }
+
+    @Override
+    public String saveLoadedScript(String name, String code, String description, String author, String folderPath,
+                                   String version, String pythonVersion, String expectedHash) throws Exception {
+        requireDesignerSession();
+        requireAuthorRole("save scripts");
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
+        Python3ScriptRepository repo = hook.getScriptRepository();
+        if (repo == null) {
+            return ApiResponse.error("Script repository not initialized").toString();
+        }
+        // blank expectedHash means "overwrite whatever is there", but the script must still be there
+        Python3ScriptRepository.SavedScript saved = repo.saveScriptIfUnchanged(
+            expectedHash == null || expectedHash.isBlank() ? null : expectedHash,
+            name, code, description == null ? "" : description, author, folderPath == null ? "" : folderPath, version, pythonVersion);
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + saved.getFolderPath());
+        JsonObject response = new JsonObject();
+        response.addProperty("success", true);
+        response.addProperty("hash", Python3ScriptRepository.hashOf(saved));
         return response.toString();
     }
 
@@ -128,6 +152,7 @@ public class Python3RpcHandler implements Python3Rpc {
         Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + saved.getFolderPath() + " (create)");
         JsonObject response = new JsonObject();
         response.addProperty("success", true);
+        response.addProperty("hash", Python3ScriptRepository.hashOf(saved));
         return response.toString();
     }
 

@@ -16,6 +16,7 @@ interface ScriptData {
   description: string
   folderPath?: string
   updatedAt?: string
+  hash?: string   // the gateway's version stamp as loaded; a save sends it so someone else's change is not replaced
 }
 
 function ScriptDetailPanel({
@@ -55,6 +56,7 @@ function ScriptDetailPanel({
           description: (data.description as string) || '',
           folderPath: (data.folderPath as string) || undefined,
           updatedAt: (data.updatedAt as string) || (data.lastModified as string) || '',
+          hash: (data.hash as string) || undefined,
         }
         setScript(loaded)
         setEditCode(loaded.code)
@@ -85,14 +87,28 @@ function ScriptDetailPanel({
     const newName = editName.trim() || script.name
 
     try {
-      const saveResult = await apiPost<Record<string, unknown>>('/api/v1/scripts/save', {
+      const send = (expectedHash: string | undefined) => apiPost<Record<string, unknown>>('/api/v1/scripts/save', {
         name: newName,
         code: editCode,
         description: editDescription,
         folderPath: script.folderPath || undefined,
         // a rename names the script it moves; nothing else is touched
         ...(nameChanged ? { previousPath: scriptName } : {}),
+        // an edit in place says which version it started from: the gateway refuses (409) if it changed since
+        ...(!nameChanged && expectedHash ? { expectedHash } : {}),
       })
+      let saveResult: Record<string, unknown>
+      try {
+        saveResult = await send(script.hash)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        if (msg.includes('changed by someone else')
+            && window.confirm(`${msg}\n\nOK overwrites their change with yours. Cancel keeps their version.`)) {
+          saveResult = await send(undefined)
+        } else {
+          throw err
+        }
+      }
 
       // Verify the save succeeded
       if (saveResult.success === false) {
@@ -106,6 +122,7 @@ function ScriptDetailPanel({
               name: newName,
               code: editCode,
               description: editDescription,
+              hash: ((saveResult.script as Record<string, unknown> | undefined)?.hash as string) || undefined,
             }
           : null
       )

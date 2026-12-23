@@ -210,6 +210,35 @@ class ScriptIdentityTest {
         }
     }
 
+    @Test
+    void aSaveOverANewerVersionIsRefusedAndAMatchingOneSucceeds() throws Exception {
+        save("shared", "F", "result='v1'");
+        String mine = Python3ScriptRepository.hashOf(repo.loadScriptByPath("F/shared"));   // both editors opened v1
+        repo.saveScriptIfUnchanged(mine, "shared", "result='theirs'", "", "me", "F", "1.0", "");   // the first to save wins
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(mine, "shared", "result='mine'", "", "me", "F", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class).hasMessageContaining("changed by someone else");
+        assertThat(repo.loadScriptByPath("F/shared").getCode()).isEqualTo("result='theirs'");
+        String now = Python3ScriptRepository.hashOf(repo.loadScriptByPath("F/shared"));
+        repo.saveScriptIfUnchanged(now, "shared", "result='mine'", "", "me", "F", "1.0", "");
+        assertThat(repo.loadScriptByPath("F/shared").getCode()).isEqualTo("result='mine'");
+        // a null hash overwrites on purpose (after the user chose to), as long as the script is there
+        repo.saveScriptIfUnchanged(null, "shared", "result='forced'", "", "me", "F", "1.0", "");
+        assertThat(repo.loadScriptByPath("F/shared").getCode()).isEqualTo("result='forced'");
+    }
+
+    @Test
+    void aSaveOverAScriptThatWasRenamedOrDeletedIsRefusedAndNothingComesBack() throws Exception {
+        save("gone", "F", "result=1");
+        String h = Python3ScriptRepository.hashOf(repo.loadScriptByPath("F/gone"));
+        repo.saveScript("renamed", "result=1", "", "me", "F", "1.0", "", "F/gone");
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(h, "gone", "result='old'", "", "me", "F", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class).hasMessageContaining("no longer there");
+        assertThatThrownBy(() -> repo.saveScriptIfUnchanged(null, "gone", "result='old'", "", "me", "F", "1.0", ""))
+            .isInstanceOf(ScriptConflictException.class);
+        assertThat(repo.loadScriptByPath("F/gone")).isNull();
+        assertThat(repo.listScripts()).hasSize(1);
+    }
+
     /**
      * A folder created while the watcher is busy with another change (inside its debounce window) used to go
      * unwatched, so a later delete in it was never noticed and the script stayed in the index.

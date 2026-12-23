@@ -91,7 +91,7 @@ class ConsoleScriptPathTest {
     void aConsoleSaveOfAScriptThatWasRenamedOrDeletedWritesNothing() throws Exception {
         Python3Rpc rpc = mock(Python3Rpc.class);
         when(rpc.loadScript("Weekly/report")).thenReturn("{\"success\":false,\"message\":\"Script not found\"}");
-        assertThatThrownBy(() -> client(rpc).saveExisting("Weekly/report", "edited"))
+        assertThatThrownBy(() -> client(rpc).saveExisting("Weekly/report", "edited", "h1"))
             .isInstanceOf(IOException.class).hasMessageContaining("no longer there").hasMessageContaining("Save As");
         verify(rpc, never()).saveScript(any(), any(), any(), any(), any(), any(), any(), any());
     }
@@ -100,10 +100,11 @@ class ConsoleScriptPathTest {
     void aConsoleSaveOfAScriptThatIsThereKeepsItsFields() throws Exception {
         Python3Rpc rpc = mock(Python3Rpc.class);
         when(rpc.loadScript("Weekly/report")).thenReturn(found("report", "Weekly"));
-        when(rpc.saveScript(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
-            .thenReturn("{\"success\":true}");
-        client(rpc).saveExisting("Weekly/report", "edited");
-        verify(rpc).saveScript("report", "edited", "d", "Dana", "Weekly", "2.0", "3.12", "");
+        when(rpc.saveLoadedScript(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), anyString()))
+            .thenReturn("{\"success\":true,\"hash\":\"h2\"}");
+        assertThat(client(rpc).saveExisting("Weekly/report", "edited", "h1")).isEqualTo("h2");
+        // the hash the editor loaded goes to the gateway, which refuses the save if the script has changed since
+        verify(rpc).saveLoadedScript("report", "edited", "d", "Dana", "Weekly", "2.0", "3.12", "h1");
     }
 
     @Test
