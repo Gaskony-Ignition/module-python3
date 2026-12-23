@@ -154,15 +154,19 @@ test('Packages: Install package from PyPI by name with a version constraint, the
   await call('POST', '/packages/uninstall/six', {});
 });
 
-test('Packages: a PyPI search result expands, lets a version be picked, and Install installs that version', needNet, async () => {
+test('Packages: a PyPI search result expands, lets a version be picked, and Install installs exactly that version', needNet, async () => {
   await nav('Packages');
   await page.getByRole('button', { name: /Search PyPI/ }).click();
   await page.getByPlaceholder('Search PyPI packages...').fill('six');
-  const result = page.getByRole('button', { name: /^six \S+, collapsed$/ }).first();
-  await result.click({ timeout: 90000 });
+  await page.getByRole('button', { name: /^six \S+, collapsed$/ }).first().click({ timeout: 90000 });
   await page.getByRole('button', { name: /^six \S+, expanded$/ }).waitFor();
-  await page.getByRole('button', { name: /^Install/ }).last().click();
-  await until(async () => (await call('POST', '/exec', { code: 'import six\nresult = six.__version__' })).json.result, 'six importable by the gateway Python', 120);
+  const pick = page.locator('.pypi-search__version-select').first();
+  await pick.waitFor({ timeout: 60000 });
+  await pick.selectOption('1.16.0');
+  const [inst] = await Promise.all([page.waitForResponse((x) => /\/packages\/install\//.test(x.url()), { timeout: 180000 }), page.locator('button[title="Install six==1.16.0"]').click()]);
+  assert.match(decodeURIComponent(inst.url()), /install\/six==1\.16\.0$/);
+  assert.equal((await inst.json()).success, true);
+  await until(async () => (await call('POST', '/exec', { code: 'import six\nresult = six.__version__' })).json.result === '1.16.0', 'six 1.16.0 on the gateway', 120);
   await call('POST', '/packages/uninstall/six', {});
 });
 

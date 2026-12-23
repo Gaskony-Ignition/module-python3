@@ -50,6 +50,12 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   a refused load of an ambiguous `__init__` was read as "new script" and written to the top level). It now keeps the loaded
   script's exact path (`Folder/Name`, or `/Name` at the top level, which never matches a folder's script), a refused load or
   save is shown as an error, only "not found" means a new script, and the Load list shows `Folder/Name`.
+- **Script and folder names are checked as file names, not against SQL words.** `create_report`, `update_tags` and a folder called
+  `Select` were refused because the name contained a SQL keyword, though nothing here builds SQL. A name or folder segment is now
+  refused only if it cannot be a file on every file system: `.`, `..`, `..` inside, a leading or trailing space or dot, an empty
+  segment (`a//b`), or a Windows device name (`CON`, `NUL`, `COM1`).
+- The Install from PyPI dialog sent a typed constraint (`>=1.16`) as `six==>=1.16`, which can never install. A constraint that
+  starts with an operator is used as typed; a bare version from the PyPI list still pins with `==`.
 - **New Script, Save As and New Folder never replace an existing script.** Web page New Script (and the Designer's, which always did)
   wiped a script of the same name and said "created". Creating is now a create-only save (`createOnly` on `/scripts/save`,
   `createScript` over RPC): the gateway answers 409 and changes nothing when the folder and name (any case) are taken, in one
