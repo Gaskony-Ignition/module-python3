@@ -318,14 +318,20 @@ async function expandPb(p) {
     const sub = parts.slice(0, k).join('/');
     const r = await waitFor(() => pbRow(sub), 20000, `Project Browser row ${sub || 'Python 3 Scripts'}`);
     if (r.expanded) continue;
-    activate(state.main);
-    click(r.x + 20, r.y); await sleep(300); key('Right');
-    await waitFor(async () => (await pbRow(sub) || {}).expanded, 10000, `${sub || 'Python 3 Scripts'} expanded`);
+    // the browser may be rebuilding the node from the gateway at that moment: tried again, as a person would
+    await waitFor(async () => {
+      const row = await pbRow(sub);
+      if (!row) return false;
+      if (row.expanded) return true;
+      activate(state.main);
+      click(row.x + 20, row.y); await sleep(300); key('Right'); await sleep(1200);
+      return (await pbRow(sub) || {}).expanded;
+    }, 20000, `${sub || 'Python 3 Scripts'} expanded`, 500);
   }
 }
 async function pbMenu(p, item) {
   const parent = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '';
-  await expandPb(parent);
+  if (p) await expandPb(parent);
   const r = await waitFor(() => pbRow(p), 20000, `Project Browser row ${p}`);
   activate(state.main);
   click(r.x + 20, r.y); await sleep(200);
