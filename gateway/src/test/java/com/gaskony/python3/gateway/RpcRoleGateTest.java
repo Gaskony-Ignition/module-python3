@@ -1,0 +1,100 @@
+package com.gaskony.python3.gateway;
+
+import com.inductiveautomation.ignition.gateway.clientcomm.ClientReqSession;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * The gateway decides who may use the RPC surface. A real Designer or Vision session cannot be opened by the live
+ * suites, so the session is supplied here and the gate itself is what is tested.
+ */
+class RpcRoleGateTest {
+
+    @TempDir Path dir;
+
+    private static ClientReqSession session(boolean designer) {
+        ClientReqSession s = mock(ClientReqSession.class);
+        when(s.isValid()).thenReturn(true);
+        when(s.isDesigner()).thenReturn(designer);
+        return s;
+    }
+
+    private static Python3RpcHandler handler(boolean designer, Set<String> roles, GatewayHook hook) {
+        ClientReqSession s = session(designer);
+        return new Python3RpcHandler(hook) {
+            @Override ClientReqSession currentSession() { return s; }
+            @Override Set<String> sessionRoles(ClientReqSession x) { return roles; }
+        };
+    }
+
+    @AfterEach
+    void clear() {
+        System.clearProperty("ignition.python3.roles.client.exec");
+        System.clearProperty("ignition.python3.roles.client.script");
+        System.clearProperty("ignition.python3.roles.author");
+    }
+
+    @Test
+    void aVisionUserWithNoRoleCannotRunCodeButCanCallASavedScript() {
+        Python3RpcHandler h = handler(false, Set.of("Operator"), mock(GatewayHook.class));
+        for (String f : new String[] {"exec", "eval", "callModule"}) {
+            assertThatThrownBy(() -> h.requireScriptingRole(f)).isInstanceOf(SecurityException.class)
+                .hasMessageContaining("Vision client").hasMessageContaining("Administrator");
+        }
+        assertThatCode(() -> h.requireScriptingRole("callScript")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aVisionUserWithAnAuthorRoleMayRunCode() {
+        Python3RpcHandler h = handler(false, Set.of("Designer"), mock(GatewayHook.class));
+        assertThatCode(() -> h.requireScriptingRole("exec")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void aDesignerSessionMayUseEverythingAndTheRolesAreConfigurable() {
+        assertThatCode(() -> handler(true, Set.of(), mock(GatewayHook.class)).requireScriptingRole("exec")).doesNotThrowAnyException();
+        System.setProperty("ignition.python3.roles.client.exec", "Scripters");
+        System.setProperty("ignition.python3.roles.client.script", "Runners");
+        Python3RpcHandler h = handler(false, Set.of("Scripters"), mock(GatewayHook.class));
+        assertThatCode(() -> h.requireScriptingRole("exec")).doesNotThrowAnyException();
+        assertThatThrownBy(() -> h.requireScriptingRole("callScript")).isInstanceOf(SecurityException.class).hasMessageContaining("Runners");
+    }
+
+    @Test
+    void savingAndDeletingOverRpcNeedAnAuthorRole() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        Python3RpcHandler none = handler(true, Set.of("Operator"), hook);
+        assertThatThrownBy(() -> none.saveScript("x", "result=1", "", "me", "", "1.0")).isInstanceOf(SecurityException.class).hasMessageContaining("save scripts");
+        assertThatThrownBy(() -> none.deleteScript("x")).isInstanceOf(SecurityException.class).hasMessageContaining("delete scripts");
+        assertThat(repo.listScripts()).isEmpty();
+        handler(true, Set.of("Designer"), hook).saveScript("x", "result=1", "", "me", "", "1.0");
+        assertThat(repo.listScripts()).hasSize(1);
+    }
+
+    @Test
+    void aDesignerSaveKeepsTheScriptsFolderDescriptionVersionAndPython() throws Exception {
+        GatewayHook hook = mock(GatewayHook.class);
+        Python3ScriptRepository repo = new Python3ScriptRepository(dir);
+        when(hook.getScriptRepository()).thenReturn(repo);
+        repo.saveScript("keep", "result=1", "a description", "me", "Reports/Daily", "2.0", "3.12");
+        handler(true, Set.of("Administrator"), hook).saveScript("keep", "result=2", "", "me", "", "");
+        Python3ScriptRepository.SavedScript s = repo.loadScript("keep");
+        assertThat(s.getCode()).isEqualTo("result=2");
+        assertThat(s.getFolderPath()).isEqualTo("Reports/Daily");
+        assertThat(s.getDescription()).isEqualTo("a description");
+        assertThat(s.getVersion()).isEqualTo("2.0");
+        assertThat(s.getPythonVersion()).isEqualTo("3.12");
+    }
+}

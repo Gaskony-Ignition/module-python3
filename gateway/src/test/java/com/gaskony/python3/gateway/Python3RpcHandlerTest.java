@@ -57,6 +57,11 @@ class Python3RpcHandlerTest {
         void requireDesignerSession() {
             // no-op: transport authentication is not under test here
         }
+
+        @Override
+        void requireAuthorRole(String action) {
+            // no-op: the role gate is tested in RpcRoleGateTest
+        }
     }
 
     @BeforeEach

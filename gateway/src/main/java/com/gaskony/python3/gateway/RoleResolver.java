@@ -145,6 +145,24 @@ class RoleResolver {
         return out;
     }
 
+    /**
+     * Roles a Vision client user needs for exec, eval and callModule (arbitrary code): by default the author
+     * roles. Override with {@code ignition.python3.roles.client.exec}.
+     */
+    static Set<String> clientExecRoles() {
+        Set<String> c = configured("ignition.python3.roles.client.exec", "IGNITION_PYTHON3_ROLES_CLIENT_EXEC", "");
+        return c.isEmpty() ? authorRoles() : c;
+    }
+
+    /**
+     * Roles a Vision client user needs for callScript (running a script an author saved): by default any signed-in
+     * user, so saved scripts called from a project keep working in every scope. Returns an empty set for "anyone";
+     * override with {@code ignition.python3.roles.client.script=Role1,Role2}.
+     */
+    static Set<String> clientScriptRoles() {
+        return configured("ignition.python3.roles.client.script", "IGNITION_PYTHON3_ROLES_CLIENT_SCRIPT", "");
+    }
+
     private static Set<String> configured(String prop, String env, String dflt) {
         String v = System.getProperty(prop);
         if (v == null || v.isBlank()) {

@@ -16,11 +16,22 @@ response body).
 and removes both containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
 comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gateway trial lasts two hours.
 
+Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
+
 Optional environment: `PY3_RIG_HOST_PYTHON=<dir with bin/python3>` mounts a Python into the container and points
 the module at it, for machines whose containers cannot reach GitHub. `PY3_RIG_PROXY` and `PY3_RIG_CA` run the
 container on the host network with an HTTP proxy and its CA, for machines that only have a proxy. Tests that need
 the internet (PyPI search, installing a Python) are marked and **skipped, and reported as skipped, when the gateway
 cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
+
+**A run that skips tests is not a pass.** `node tests/run.js` ends with a `NOT RUN:` list of every skipped test and exits
+with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
+`GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
+(including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
+Python Versions install and uninstall; and the restart test (an installed Python keeps its pool and the default after a restart).
+
+The gateway's decision on who may use the Designer and Vision RPC (`Python3RpcHandler`) cannot be exercised by a live suite
+here, since a Designer or Vision session cannot be opened; it is covered by `RpcRoleGateTest.java` with the session supplied.
 
 Live suites: `tests/suites/` (project scripts, REST, permissions, web page, restart) and `tests/suites-offline/`
 (first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run

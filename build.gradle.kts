@@ -75,6 +75,9 @@ tasks.register("syncVersion") {
             val updated = text.replace(pattern, replacement)
             if (updated != text) { f.writeText(updated); logger.lifecycle("  synced ${f.name} → $ver") }
         }
+        // the lockfile repeats the version (twice); a stale one dirties the tree on every clean build
+        sync(file("web-ui/package-lock.json"),
+            Regex("""("name":\s*"python3-ide-ui",\s*"version":\s*)"[^"]+""""), "$1\"$ver\"")
         sync(file("web-ui/package.json"),
             Regex(""""version":\s*"[^"]+""""), """"version": "$ver"""")
         sync(file("README.md"),

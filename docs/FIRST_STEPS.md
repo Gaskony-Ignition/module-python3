@@ -37,7 +37,7 @@ result = args[0] + args[1]
 ```
 
 The same `system.python3.*` functions are available in the Designer's Script Console and in Vision client scripts;
-there each call runs on the gateway. See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
+there each call runs on the gateway. In the Designer any Designer session may call them; in a Vision client `exec`, `eval` and `callModule` need an author role (`ignition.python3.roles.client.exec`) and `callScript` needs only a signed-in user (`ignition.python3.roles.client.script`). See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
 
 **Never put text a user typed into `exec` or `eval`.** Write a script, and pass the user's input to `callScript` as an
 argument. See [SECURITY.md](../SECURITY.md).

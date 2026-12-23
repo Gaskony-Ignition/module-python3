@@ -117,6 +117,10 @@ public class Python3ScriptRepository {
         String createdDate = existing != null ? existing.getCreatedDate() : now;
         String auth = author != null ? author : "Unknown";
         String ver = version != null ? version : "1.0";
+        // A save that does not name a Python (the Designer, an older caller) keeps the one already saved.
+        if ((pythonVersion == null || pythonVersion.isBlank()) && existing != null) {
+            pythonVersion = existing.getPythonVersion();
+        }
 
         Path dir = resolveFolder(cleanFolder);
         Files.createDirectories(dir);

@@ -114,12 +114,29 @@ public class Python3RpcHandler implements Python3Rpc {
     public String saveScript(String name, String code, String description,
                              String author, String folderPath, String version) throws Exception {
         requireDesignerSession();
+        requireAuthorRole("save scripts");
         Python3ScriptRepository repo = hook.getScriptRepository();
         if (repo == null) {
             return ApiResponse.error("Script repository not initialized").toString();
         }
 
-        repo.saveScript(name, code, description, author, folderPath, version);
+        // A Designer save of a script that already exists keeps its folder, description, version and Python.
+        Python3ScriptRepository.SavedScript existing = repo.loadScript(name);
+        String folder = folderPath;
+        String desc = description;
+        String ver = version;
+        if (existing != null) {
+            if (folder == null || folder.isBlank()) {
+                folder = existing.getFolderPath();
+            }
+            if (desc == null || desc.isBlank()) {
+                desc = existing.getDescription();
+            }
+            if (ver == null || ver.isBlank()) {
+                ver = existing.getVersion();
+            }
+        }
+        repo.saveScript(name, code, desc, author, folder, ver);
         Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + folderPath);
 
         JsonObject response = new JsonObject();
@@ -131,6 +148,7 @@ public class Python3RpcHandler implements Python3Rpc {
     @Override
     public String deleteScript(String name) throws Exception {
         requireDesignerSession();
+        requireAuthorRole("delete scripts");
         Python3ScriptRepository repo = hook.getScriptRepository();
         if (repo == null) {
             return ApiResponse.error("Script repository not initialized").toString();
@@ -207,10 +225,7 @@ public class Python3RpcHandler implements Python3Rpc {
      */
     @Override
     public String scriptingCall(String function, String argsJson) throws Exception {
-        ClientReqSession session = RpcDelegate.session();
-        if (session == null || !session.isValid()) {
-            throw new SecurityException("Authenticated Gateway session required");
-        }
+        requireScriptingRole(function);
         JsonObject response = new JsonObject();
         try {
             JsonArray a = argsJson == null || argsJson.isBlank() ? new JsonArray() : JsonParser.parseString(argsJson).getAsJsonArray();
@@ -239,6 +254,37 @@ public class Python3RpcHandler implements Python3Rpc {
             response.addProperty("error", e.getMessage());
         }
         return response.toString();
+    }
+
+    /**
+     * Who may use system.python3.* over RPC. A Designer session may (it can already run Jython on the gateway).
+     * A Vision client user needs a role for exec, eval and callModule, which run arbitrary code, and, by default,
+     * only to be signed in for callScript, which runs a script an author saved.
+     */
+    void requireScriptingRole(String function) {
+        ClientReqSession session = currentSession();
+        if (session == null || !session.isValid()) {
+            throw new SecurityException("Authenticated Gateway session required");
+        }
+        if (session.isDesigner()) {
+            return;
+        }
+        boolean savedScript = "callScript".equals(function);
+        Set<String> need = savedScript ? RoleResolver.clientScriptRoles() : RoleResolver.clientExecRoles();
+        if (savedScript && need.isEmpty()) {
+            return;
+        }
+        Set<String> have = sessionRoles(session);
+        for (String h : have) {
+            for (String n : need) {
+                if (n.equalsIgnoreCase(h)) {
+                    return;
+                }
+            }
+        }
+        throw new SecurityException("You are signed in, but your account has none of the Ignition roles needed to use system.python3."
+                + function + " from a Vision client (" + String.join(", ", need) + "). Ask a gateway administrator to add one, or name the roles in -Dignition.python3.roles.client."
+                + (savedScript ? "script" : "exec") + ".");
     }
 
     private static String str(JsonArray a, int i) {
@@ -694,8 +740,29 @@ public class Python3RpcHandler implements Python3Rpc {
      * @throws SecurityException if there is no valid, Designer-flagged session
      * @since v4.2.0; Designer-only requirement added v4.3.0 (charter &sect;2, 2026-07-02)
      */
+    /** The caller's session; overridable so tests need no live RPC. */
+    ClientReqSession currentSession() {
+        return RpcDelegate.session();
+    }
+
+    /** The Ignition roles of the signed-in user behind the session; empty when they cannot be read. */
+    Set<String> sessionRoles(ClientReqSession session) {
+        Object u = session.getAttribute(ClientReqSession.SESSION_USER);
+        if (u instanceof com.inductiveautomation.ignition.common.user.AuthenticatedUser) {
+            return new java.util.LinkedHashSet<>(((com.inductiveautomation.ignition.common.user.AuthenticatedUser) u).getRoles());
+        }
+        return java.util.Collections.emptySet();
+    }
+
+    /** The author-role check REST applies, for the RPCs that change scripts. Fails closed. */
+    void requireAuthorRole(String action) {
+        if (!RoleResolver.isAuthorRole(sessionRoles(currentSession()))) {
+            throw new SecurityException(Python3RestEndpoints.roleMessage(action, false));
+        }
+    }
+
     void requireDesignerSession() {
-        ClientReqSession session = RpcDelegate.session();
+        ClientReqSession session = currentSession();
         if (session == null || !session.isValid()) {
             throw new SecurityException("Authenticated Gateway session required");
         }

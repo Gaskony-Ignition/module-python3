@@ -41,6 +41,13 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- **Who may use `system.python3.*` over RPC is decided on the gateway.** A Vision client user needs an author role for
+  `exec`, `eval` and `callModule` (`ignition.python3.roles.client.exec`); `callScript` of a saved script needs only a
+  signed-in user (`ignition.python3.roles.client.script`). A Designer session may use all. Saving or deleting a
+  script over RPC now needs the same author role as the web page.
+- A Designer save (and a REST save that names no Python) dropped the script's saved Python, folder, description and
+  version; they are kept now.
+- `web-ui/package-lock.json` carried an old version; `syncVersion` now updates it.
 - Saving a script loaded from a folder wrote a second copy at the top level and blanked its description.
 - Installing a Python version said "success" but its processes did not start until a restart; uninstalling now stops
   them. An installed version no longer becomes the default after a restart.

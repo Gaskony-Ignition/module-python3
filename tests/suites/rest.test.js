@@ -132,6 +132,17 @@ test('scripts: save, list, load, available, call-script, delete', async () => {
   r = await call('POST', '/scripts/delete/' + name, {}); assert.equal(r.json.success, false);
 });
 
+test('re-saving a script without naming a Python keeps the Python saved with it', async () => {
+  const name = 'rest_keep_python';
+  let r = await call('POST', '/scripts/save', { name, code: 'result = 1', pythonVersion: '3.11', description: 'kept', folderPath: 'Keep' });
+  assert.equal(r.json.success, true, r.text);
+  r = await call('POST', '/scripts/save', { name, code: 'result = 2', description: 'kept', folderPath: 'Keep' });
+  assert.equal(r.json.success, true, r.text);
+  r = await call('GET', '/scripts/list');
+  assert.equal(r.json.scripts.find((x) => x.name === name).pythonVersion, '3.11', 'the saved Python survives a save that does not mention it');
+  await call('POST', '/scripts/delete/' + name, {});
+});
+
 test('POST /pool-size resizes the pool and refuses out-of-range sizes', async () => {
   let r = await call('POST', '/pool-size', { size: 2 });
   assert.equal(r.json.success, true, r.text);

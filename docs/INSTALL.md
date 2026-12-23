@@ -53,6 +53,8 @@ Add `wrapper.java.additional.N=-D<name>=<value>` lines to `ignition.conf`, then 
 | `ignition.python3.scriptingFunctions.allowed` | `true` | `false` switches `system.python3.*` off for project scripts |
 | `ignition.python3.roles.author` | `Administrator,Designer` | Role names allowed to save and call scripts and to use the web page. Administrator roles always count |
 | `ignition.python3.roles.admin` | `Administrator` | Role names allowed to change the pool size |
+| `ignition.python3.roles.client.exec` | the author roles | Roles a Vision client user needs for `exec`, `eval`, `callModule` |
+| `ignition.python3.roles.client.script` | anyone signed in | Roles a Vision client user needs for `callScript` |
 | `ignition.python3.skipChecksum` | `false` | `true` skips the SHA-256 check of a downloaded Python. Do not set it |
 
 ## Upgrading from 4.x
