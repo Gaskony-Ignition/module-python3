@@ -33,7 +33,7 @@ release decision.
 ![The Gateway Web UI IDE with Python 3.11 selected, running a statistics script over 30 days of synthetic production-line data; the Output pane shows the printed rolling means, then the returned summary dict](docs/images/ide-script-editor.png)
 *The browser-based IDE: real code, run against a real warm Python 3 process. What the script prints appears above the result it returns. No Designer required.*
 
-![Script library tree with a Demos folder of five scripts and a Reports folder of two, ProductionStats selected and its full source and description visible](docs/images/script-library.png)
+![Script library tree with a Reports folder of two scripts and a Demos folder of five, production_stats selected, its description, last-modified time and source shown on the right](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
 ![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs, average and maximum latency and the error rate](docs/images/diagnostics-view.png)
@@ -42,29 +42,26 @@ release decision.
 ![Gateway dashboard showing module health as Healthy, the process pool, the running Python version, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
 *The landing dashboard: module health, process pool, the running Python version, execution counts, and which Python was found and why.*
 
-![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed tables followed by the returned result dict](docs/images/designer-script-editor.png)
+![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed lines followed by the returned result dict](docs/images/designer-script-editor.png)
 *The Designer-scope Script Console: the `ProductionStats` demo script,
 syntax-highlighted, run against the same warm process pool as the Web UI — the
 Output pane shows what the run printed, then the result dict it returned.*
 
-![Project Browser showing the module's own "Python 3 Scripts" tree node with its Demos and Reports folders expanded, and the module's own right-click context menu open over it showing New Script, New Folder, Refresh and Open Script Console — the menu covers several of the script names beneath it](docs/images/designer-project-browser-tree.png)
-*Python 3 Scripts is a first-class node in the Designer's Project Browser, not
-a bolted-on window — it gets its own tree icons and its own right-click menu
-alongside the built-in nodes like Perspective and Transaction Groups.*
+![Project Browser showing the module's own "Python 3 Scripts" tree node below the built-in Sequential Function Charts and Scripting nodes, with a Reports folder (weekly_rollup, daily_summary), a Fixture folder and a Demos folder (word_count, ProductionStats, fizzbuzz)](docs/images/designer-project-browser-tree.png)
+*Python 3 Scripts is a node in the Designer's Project Browser, alongside built-in nodes such as Scripting and Sequential
+Function Charts, with its own tree icon and folders, and its own right-click menu (New Script, New Folder, Refresh, Open
+Script Console).*
 
 ![The Designer's Tools menu with a "Python 3 Script Console" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
-*The module registers itself in the Designer's own Tools menu, versioned
-alongside the rest of the built-in tools.*
+*The module adds its own entry, with its version, to the top of the Designer's Tools menu, above the built-in tools.*
 
-![The script editor with an autocomplete popup open after typing pd., listing real pandas members — annotations, api, array, arrays, ArrowDtype, bdate_range, BooleanDtype — with array selected and its description pane populated with the real function signature and docstring](docs/images/designer-autocomplete.png)
-*Autocomplete is powered by a Jedi engine running on the Gateway, not a static
-keyword list — it resolves real members of whatever's actually imported,
-with descriptions, in a proper editor popup (Ctrl+Space).*
+![The script editor with an autocomplete popup open after typing statistics.me, listing mean, median, median_grouped, median_high and median_low with their signatures, median selected and its description pane showing the function signature and docstring](docs/images/designer-autocomplete.png)
+*Autocomplete comes from a Jedi engine running on the Gateway, not a static keyword list: completions for what is actually
+imported, each with its signature, and the selected function's docstring beside them (Ctrl+Space).*
 
-![The Designer's Diagnostics dialog showing Performance Diagnostics (61 executions, a 96.7% success rate after two scripts that raised, RAM/CPU, health score 100) and a live, filterable Gateway Logs stream](docs/images/designer-diagnostics.png)
-*A read-only Diagnostics view reachable from the Designer: pool health and
-performance stats plus a live tail of the Gateway's own log, filterable by
-level — no need to leave the Designer to see what the module is doing.*
+![The Designer's Diagnostics dialog showing Performance Diagnostics (50 executions, a 96.0% success rate, 3.0 ms average, RAM/CPU, impact LOW, health score 100) and a Gateway Logs stream with All, Error, Warn, Info and Module Only filters](docs/images/designer-diagnostics.png)
+*A read-only Diagnostics view in the Designer: execution stats, resource use and health score, plus the Gateway's log
+entries, filterable by level, so there is no need to leave the Designer to see what the module is doing.*
 
 ---
 

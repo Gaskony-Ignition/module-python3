@@ -39,6 +39,11 @@ function crop(file, x, y, w, h) {
     fn: async (g) => {
       try {
         await dz.setUp(g);
+        // the fixture project's timer and tag scripts call these: without them the log fills with "not found"
+        for (const [p, code] of Object.entries(fixture.scripts)) {
+          const i = p.lastIndexOf('/');
+          await dz.save({ name: p.slice(i + 1), folderPath: i > 0 ? p.slice(0, i) : '', code });
+        }
         for (const [p, code] of Object.entries(DEMOS)) {
           const i = p.lastIndexOf('/');
           await dz.save({ name: p.slice(i + 1), folderPath: p.slice(0, i), code,
@@ -57,17 +62,14 @@ function crop(file, x, y, w, h) {
         crop('designer-tools-menu.png', tools.x - 4, 0, 560, item.y + 8 * item.h);
         dz.key('Escape');
 
-        // Project Browser: the Python 3 Scripts node, Demos and Reports open, its own menu
+        // Project Browser: the Python 3 Scripts node with Demos and Reports open, its own icons, beside the built-in nodes
         await dz.pbMenu('', 'Refresh');
         await dz.expandPb('Demos'); await dz.expandPb('Reports');
-        const root = await dz.pbRow('');
-        dz.activate(dz.state.main);
-        dz.click(root.x + 20, root.y); await dz.sleep(200); dz.click(root.x + 20, root.y, 3);
-        await dz.waitFor(async () => (await dz.find('', 'JMenuItem', '^Open Script Console$')).some((x) => x.showing), 10000, 'the menu');
         await dz.sleep(800);
-        const tree = (await dz.probe('trees', dz.MAIN())).find((t) => /NavTree/.test(t.renderer));
-        crop('designer-project-browser-tree.png', 0, root.y - 60, Math.max(330, root.x + 300), 520);
-        dz.key('Escape');
+        const rows = (await dz.probe('trees', dz.MAIN())).find((t) => /NavTree/.test(t.renderer)).rows;
+        const root = await dz.pbRow('');
+        const last = rows.filter((r) => r.depth >= root.depth + 1 && r.y > root.y).reduce((a, r) => (r.y > a.y ? r : a), root);
+        crop('designer-project-browser-tree.png', 0, root.y - 60, 340, last.y - root.y + 85);
 
         // the Console: ProductionStats, side by side, run
         await dz.consoleOpen();
@@ -91,7 +93,7 @@ function crop(file, x, y, w, h) {
         dz.key('Down');
         await dz.sleep(2000);
         const ed = (await dz.find(dz.CONSOLE, 'RSyntaxTextArea'))[0];
-        crop('designer-autocomplete.png', ed.visX - 40, ed.visY - 10, 980, 470);
+        crop('designer-autocomplete.png', ed.visX, ed.visY - 4, 940, 300);
         dz.key('Escape');
 
         // the Diagnostics dialog
