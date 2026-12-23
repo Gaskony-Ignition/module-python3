@@ -565,6 +565,14 @@ public class Python3ScriptRepository {
                     extra.pollEvents();
                     extra.reset();
                 }
+                // The drain above can swallow the create event of a folder made during the debounce window; register every
+                // folder again, after the drain and before the scan, so none is left unwatched (a later delete in it would
+                // otherwise never be noticed). Registering a folder already watched is harmless.
+                try {
+                    registerAll(scriptsDirectory);
+                } catch (IOException e) {
+                    logger.debug("Re-register before reload failed: {}", e.getMessage());
+                }
                 int before = scriptIndex.size();
                 reloadFromDisk();
                 logger.info("Reloaded scripts from disk after change ({} -> {})", before, scriptIndex.size());

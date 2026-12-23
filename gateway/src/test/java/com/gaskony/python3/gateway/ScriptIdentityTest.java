@@ -138,4 +138,34 @@ class ScriptIdentityTest {
         assertThat(repo.getNameCollisions().get(0)).contains("T/Twin.py").contains("T/twin.py");
         assertThat(repo.listScripts()).hasSize(1);
     }
+
+    /**
+     * A folder created while the watcher is busy with another change (inside its debounce window) used to go
+     * unwatched, so a later delete in it was never noticed and the script stayed in the index.
+     */
+    @Test
+    void aFolderCreatedDuringAnotherChangeIsStillWatched() throws Exception {
+        Path scripts = dir.resolve("scripts");
+        Files.createDirectories(scripts);
+        for (int round = 0; round < 5; round++) {
+            Path trigger = scripts.resolve("trigger" + round + ".py");
+            Path folder = scripts.resolve("Late" + round);
+            Files.writeString(trigger, "result=1");        // starts the watcher's debounce
+            Thread.sleep(60);
+            Files.createDirectories(folder);                // arrives inside the window
+            Files.writeString(folder.resolve("inner.py"), "result=2");
+            String path = "Late" + round + "/inner";
+            waitFor(() -> repo.loadScriptByPath(path) != null, "the new folder's script is loaded");
+            Files.delete(folder.resolve("inner.py"));
+            waitFor(() -> repo.loadScriptByPath(path) == null, "the delete in the new folder is noticed");
+        }
+    }
+
+    private static void waitFor(java.util.function.BooleanSupplier c, String what) throws Exception {
+        long deadline = System.currentTimeMillis() + 8000;
+        while (!c.getAsBoolean() && System.currentTimeMillis() < deadline) {
+            Thread.sleep(100);
+        }
+        assertThat(c.getAsBoolean()).as(what).isTrue();
+    }
 }

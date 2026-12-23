@@ -58,6 +58,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   the folder split. The clashes are found first and the whole rename is refused, naming them.
 - Two files in one folder that differ only by case (copied in by hand): one was hidden without a word. Diagnostics names both
   (`scriptWarnings`; upgrade note: after an upgrade from 4.x, open Diagnostics once and rename or remove one of each pair).
+- Hot reload could miss a folder created while another change was being processed, so a later delete or edit in it went
+  unseen (a script stayed listed after its file was removed). Every folder is registered again before each reload.
 - The RPC role check read the session's roles from the wrong type, so every Designer save, rename, move and delete and every
   Vision exec/eval/callModule would have been refused, Administrator included. It reads `ClientReqSession.User` now.
 - Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the
