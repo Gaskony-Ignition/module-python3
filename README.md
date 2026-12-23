@@ -72,7 +72,7 @@ level — no need to leave the Designer to see what the module is doing.*
 
 | Feature | What it gives you |
 | ------- | ------------------ |
-| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers); the Designer Script Console and Vision client scripts are supported but have not yet been run against a real Designer or Vision client — via `exec`, `eval`, `callScript`, `callModule` |
+| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers) and from the Designer's own Script Console, via `exec`, `eval`, `callScript`, `callModule`. Vision client scripts are supported but no Vision client has been run against it |
 | Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete from Jedi on the gateway (Ctrl+Space), Save As with a folder, unsaved-change markers, and inline output — no Designer needed |
 | Designer Script Console + Project Browser | A native Designer editor plus a "Python 3 Scripts" node in the project tree, for developers who live in the Designer |
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
@@ -120,7 +120,8 @@ scripts without touching a project. Start with [docs/INSTALL.md](docs/INSTALL.md
 ```
 
 The live suites start a throwaway Ignition 8.3 gateway in Docker, install the module, and drive it with a real
-browser; see [docs/TESTING.md](docs/TESTING.md) for what they cover and what is not covered.
+browser; `node tests/designer.js` drives the real Designer in a container. [docs/TESTING.md](docs/TESTING.md) says what
+they cover and what is not covered.
 
 ## External resources
 

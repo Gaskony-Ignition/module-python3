@@ -12,11 +12,14 @@ response body).
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
 | Rig | `node --test tests/rig.fingerprint.test.js` |
-| Release | `PY3_MODL=$(ls build/Python3-*.modl \| grep -v unsigned) node tests/run.js` |
+| Designer | `./gradlew assemble && node tests/designer.js` |
+| Release | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker, Node 22, and Java 17+ for the build.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
-Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading, no gateway. Release: the signed module (see below).
+Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading, no gateway. Designer: the real 8.3.10 Designer in a
+container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
+wmctrl and openbox. Release: the signed module (see below); `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`.
 
 `node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
 and removes its containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
@@ -38,8 +41,9 @@ with code 3 (not 0). On a gateway that cannot reach the internet these are not r
 (including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
 Python Versions install and uninstall; and the restart test in `tests/suites-download/` (it fails, not skips, without the network).
 
-The gateway's decision on who may use the Designer and Vision RPC (`Python3RpcHandler`) cannot be exercised by a live suite
-here, since a Designer or Vision session cannot be opened; it is covered by `RpcRoleGateTest.java` with the session supplied.
+The gateway's decision on who may use the module RPC (`Python3RpcHandler`) is exercised live for an administrator's Designer
+session by the Designer suite. A refused session (a Designer user with no author role) and Vision callers are covered by
+`RpcRoleGateTest.java` only, with the session supplied.
 
 Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart with the module's own downloaded Python) and `tests/suites-offline/`
 (first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run
@@ -55,15 +59,15 @@ unsigned one. The rig refuses a file without `certificates.p7b` and `signatures.
 the file in `data/var/ignition/modl/`, adds an entry to `data/modules.json` keyed by the module id (`filename`, `onStartup`,
 `certFingerprint` = SHA-1 of the DER of the first certificate in `certificates.p7b`, and `licenseAgreementHash` = CRC-32 of the
 licence file when `module.xml` names one), restarts, waits for `ContextStatus=RUNNING` on `/system/gwinfo` and for the module's
-route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. Status: the refusal of an unsigned file was run; the signed
-path has **not** been run, because this sandbox has no signing key and one was not made (the project rule is to build unsigned
-here). Run it once on the signed file before relying on it, as a non-root user.
+route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. Status: the refusal of an unsigned file was run. The signed
+path was run by the GAS-468 review (review 7) on a module signed with a throwaway key, as a non-root user: 57/57, exit 0. It has
+not been run on a file signed with the Gaskony keystore.
 
 ### Pictures
 
 `node tests/screenshots.js` recaptures the four gateway-page pictures in `docs/images` (dashboard, IDE, script library, Diagnostics) from a
-throwaway gateway running the built module (`./gradlew assemble` first; same environment variables as `run.js`). The `designer-*.png`
-pictures need a real Designer and are made by hand.
+throwaway gateway running the built module (`./gradlew assemble` first; same environment variables as `run.js`). `node tests/designer-screenshots.js` recaptures the five `designer-*.png` pictures from the real Designer, set up as the Designer suite
+sets it up (same requirements).
 
 ## Which callers may replace a script
 
@@ -87,9 +91,8 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-170 actions, one row each; 129 covered by a live test, 41 uncovered. A covered row names the test file. The
-uncovered rows are the Designer's Swing actions, the Designer and Vision RPC paths (they need a Designer or Vision session, which
-this environment cannot run) and two background jobs; their unit tests are named in the row where there are any.
+170 actions, one row each; 169 covered by a live test, 1 uncovered (`system.python3.*` from a Vision client, which is not run
+here). A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
@@ -147,27 +150,27 @@ this environment cannot run) and two background jobs; their unit tests are named
 | system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.* from the Designer Script Console and Vision client scripts (Python3ClientFunctions, ClientHook, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer / Vision client | uncovered (needs a Designer or Vision client session; unit: ClientFunctionsJsonTest.java covers the JSON each way) |  |
-| Python3Rpc.listScripts | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.loadScript | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.saveScript | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.deleteScript | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.exec | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.eval | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getVersion | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getPoolStats | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.health | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getDiagnostics | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getModuleLogs | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getGatewayImpact | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getVersions | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getDistributions | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getPackageCatalog | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.checkSyntax | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.getCompletions | RPC | uncovered (needs a Designer session; unit: Python3RpcHandlerTest.java) |  |
-| Python3Rpc.createScript | RPC | uncovered (needs a Designer session; unit: RpcRoleGateTest.java, ScriptIdentityTest.java) |  |
-| Python3Rpc.saveLoadedScript | RPC | uncovered (needs a Designer session; unit: ScriptIdentityTest.java, ConsoleScriptPathTest.java) |  |
-| Python3Rpc.scriptingCall | RPC | uncovered (needs a Designer or Vision session) |  |
+| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript) | Designer |
+| system.python3.* from Vision client scripts (ClientHook) | Vision client | uncovered (no Vision client is run here; unit: ClientFunctionsJsonTest.java covers the JSON each way) |  |
+| Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer |
+| Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer |
+| Python3Rpc.saveScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
+| Python3Rpc.deleteScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
+| Python3Rpc.exec | RPC | `tests/designer.js` "Script Console: Run" (from the real Designer's session) | Designer |
+| Python3Rpc.getVersion | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.getPoolStats | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.health | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.getDiagnostics | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getModuleLogs | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getGatewayImpact | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getVersions | RPC | `tests/designer.js` "Script Console: the Python version selector" (from the real Designer's session) | Designer |
+| Python3Rpc.getDistributions | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getPackageCatalog | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.checkSyntax | RPC | `tests/designer.js` "Script Console: the syntax check" (from the real Designer's session) | Designer |
+| Python3Rpc.getCompletions | RPC | `tests/designer.js` "Script Console: Autocomplete" (from the real Designer's session) | Designer |
+| Python3Rpc.createScript | RPC | `tests/designer.js` "Script Console: Save As" (from the real Designer's session) | Designer |
+| Python3Rpc.saveLoadedScript | RPC | `tests/designer.js` "Script Console: Save" (from the real Designer's session) | Designer |
+| Python3Rpc.scriptingCall | RPC | `tests/designer.js` "Ignition Script Console" (from the real Designer's session) | Designer |
 | Dashboard: Python status card (found / not found, where, why, fix) | Web page | `tests/suites/web-ui.test.js`; `tests/suites-offline/offline-status.test.js` | Live |
 | Sidebar: open Dashboard | Web page | `tests/suites/web-ui.test.js` (the page opens on it) | Live |
 | Sidebar: open IDE | Web page | `tests/suites/web-ui.test.js` | Live |
@@ -237,24 +240,24 @@ this environment cannot run) and two background jobs; their unit tests are named
 | Toast: close | Web page | `tests/suites/web-pages.test.js` | Live |
 | Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live |
 | Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live |
-| Tools menu: open Python 3 Script Console | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Run (button, Ctrl+Enter) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Python version selector | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Load (Ctrl+O) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Save (Ctrl+S) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Save As | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Clear (Ctrl+L) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Diagnostics | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Split | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Help | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Theme toggle | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Find / Replace (Ctrl+F) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Autocomplete (Ctrl+Space) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Script Console: Syntax check while typing | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
-| Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | uncovered (Swing; cannot be driven in this environment) |  |
+| Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer |
+| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" | Designer |
+| Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer |
+| Script Console: Load (Ctrl+O) | Designer | `tests/designer.js` "Script Console: Load" | Designer |
+| Script Console: Save (Ctrl+S) | Designer | `tests/designer.js` "Script Console: Save (Ctrl+S)" and "Script Console: Save over a script someone else changed" | Designer |
+| Script Console: Save As | Designer | `tests/designer.js` "Script Console: Save As" | Designer |
+| Script Console: Clear (Ctrl+L) | Designer | `tests/designer.js` "Script Console: Clear" | Designer |
+| Script Console: Diagnostics | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
+| Script Console: Split | Designer | `tests/designer.js` "Script Console: Split" | Designer |
+| Script Console: Help | Designer | `tests/designer.js` "Script Console: Help" | Designer |
+| Script Console: Theme toggle | Designer | `tests/designer.js` "Script Console: Theme" | Designer |
+| Script Console: Find / Replace (Ctrl+F) | Designer | `tests/designer.js` "Script Console: Find / Replace" | Designer |
+| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" | Designer |
+| Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer |
+| Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
+| Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer |
+| Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer |
+| Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer |
 | Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live |
 | Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
 | Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called) | Live |
@@ -264,48 +267,34 @@ this environment cannot run) and two background jobs; their unit tests are named
 | CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live |
 | Executor timeout watchdog (a run past `ignition.python3.exec.timeout.seconds` is stopped and the pool recovers) | Background job | `tests/suites/exec-timeout.test.js` | Live |
 
-## Not run here: the Designer and the Vision client
+## The Designer suite
 
-**Vision client.** No headless Vision client was run. A Vision client is launched from the gateway's Vision client
-launcher (a Java download that opens a window), so it needs a display and the launcher, neither of which the rig sets up;
-I did not build that. So every Vision row is uncovered and the Vision hook has never been started in a client. The
+`node tests/designer.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway
+with `tests/rig.js` (the Py3Fixture project and scripts, and Python 3.12 installed beside the 3.11 the module downloads, so the
+version selector has a choice), then the real Designer:
+
+- **The Designer** runs in a container built from `tests/designer-image` (the gateway image's own launch client and Linux Java
+  runtime, plus X libraries and GTK). `launch.sh` lets the launch client download the Designer from the gateway, as the
+  native Designer Launcher does, then starts it with `tests/designer-probe/Probe.java` as a Java agent. The probe only reads:
+  where each window, button, text, table row and tree row is, and what it says. It comes from the Camera Driver module's
+  Designer suite, with read-outs added for colour, text selection, split orientation and the editor's syntax notices.
+- **Input** is xdotool on an Xvfb display (1920x1080) with openbox as the window manager, so every click and key goes
+  through X as a person's would. Code goes into the Console by paste (xclip), as a person pastes code in.
+- **Sign-in** is the gateway's `admin` user on the Designer's login window, then the project is opened from Open/Create Project.
+- **Checks** read where the result lands: the `.py` and `.meta.json` files in the gateway container, the Console's output and
+  status bar, the dialog the Designer shows, a file the Designer wrote (Export), the X clipboard (Copy Name).
+
+Each test is named in the inventory. 21 tests; two consecutive runs passed 21/21. Each was break-checked: with the behaviour
+it checks broken on purpose in the module, the test fails (the commit that added the suite lists the breaks).
+
+The Designer suite does not cover:
+
+- **A Designer user without an author role** (saving and deleting refused with the roles named). Only `RpcRoleGateTest.java`
+  covers the RPC role gate, with the session's `ClientReqSession.User` supplied; the suite signs in as `admin` only.
+- **The `system.python3.` tooltips** in the Designer's own Script Console.
+- **Refusals when the gateway is stopped mid-session.**
+
+**Vision client.** No Vision client is run. A Vision client is launched from the gateway's Vision client launcher, and the
+suite does not set that up. So the Vision row is uncovered and the Vision hook has never been started in a client. The
 gateway-side role rule for Vision callers is covered by `RpcRoleGateTest.java` only. The module declares a dependency on
 the Vision module for the client scope (`moduleDependencies` in `build.gradle.kts`).
-
-**Designer: awaiting the designer-drive run (by the reviewer, on the signed build; the live suites cannot drive a Designer). Every Designer row below is uncovered until then. Steps (Tools menu, Script Console):**
-1. Open **Tools -> Python 3 Script Console**. In the Designer's own Script Console run
-   `system.python3.callScript("Fixture/add", [20, 22])` (after saving a script `Fixture/add` with `result = args[0] + args[1]`
-   from the web page). Expect `42.0`. Run `system.python3.exec("result = 6 * 7")`, `eval("6 * 7")`, and
-   `callModule("math", "sqrt", [1764])`; each should return `42.0`. Check the tooltips for `system.python3.` show the hints.
-2. In the module's console, load a script that was saved on the web page in a folder with a Python version
-   (`Reports/Daily`, version 3.12, description "x"), change one line and **Save**. In the gateway container check
-   `data/python3-integration/scripts/Reports/Daily/<name>.meta.json`: `pythonVersion` is still `3.12`, the description is still `x`, and
-   there is no copy of the script at the top level.
-3. Save As a new foldered script, then right-click it in the Project Browser, **Rename**, and confirm the renamed script's
-   `.meta.json` keeps `pythonVersion`.
-4. **Same name in two places**. From the web page save `report` at the top level
-   (`result = "top"`), `report` in folder `Weekly` (`result = "weekly"`), and `__init__` in folders `Alpha` and `Beta`.
-   In the Project Browser open `Weekly/report` in the Console (the bar says `Script: Weekly/report`), change it, **Save**:
-   `Weekly/report.py` on the gateway has the edit and the top-level `report.py` still says `top`. Open the top-level `report`,
-   edit, Save: only it changes. Open `Alpha/__init__`, edit, Save: `Alpha/__init__.py` changed, `Beta/__init__.py` did not, and
-   no top-level `__init__.py` appeared. The Console's **Load** list shows `Weekly/report` and `report` as separate entries.
-   Rename `Weekly/report` in the Project Browser: the top-level `report` stays. Rename the folder `Alpha`: `Beta/__init__.py`
-   stays. Delete `Beta/__init__` from the Project Browser: `Alpha/...` stays. Save As `report` at the top level while
-   `Report` already exists there: the Console shows a dialog with the refusal (not "Saved").
-   Folder rename: with `Alpha/__init__` and `Beta/__init__` present, rename folder `Alpha` to `Beta`: a dialog names
-   `Beta/__init__` and nothing moved (both folders still hold their scripts). Rename `report` to `Report` in the Project
-   Browser: one script remains, shown as `Report`. Rename folder `Alpha` to `alpha` (case only): on the gateway
-   (`ls data/python3-integration/scripts`) there is one folder, `alpha`, holding every script that was in `Alpha`.
-   **Refusals are shown.** In the Project Browser: New Script with a name that exists in that folder, New Folder with a folder
-   that exists, rename a script to a name already used in its folder, delete a script with the gateway stopped or your role
-   removed: each shows a dialog with the gateway's reason; the existing script is unchanged. Console Save As onto an existing
-   name shows a dialog and changes nothing. Open `Weekly/report` in the Console, rename it in the Project Browser, then press
-   **Save** in the Console: a dialog says it is no longer there and nothing is written (the old script does not come back);
-   delete it and Save: the same.
-5. Sign in to the Designer as a user with no author role: saving and deleting must be refused with the message naming the roles.
-
-**Designer RPC with a real signed-in session: awaiting the Designer run.** The RPC role gate reads the roles from the
-session's `ClientReqSession.User` (what Ignition 8.3 stores at login). `RpcRoleGateTest` runs that real read against a
-mocked `User`; a live check needs a Designer or Vision session, which the rig cannot open without a Designer, so
-steps 2 to 5 above (an Administrator's Designer save, rename and delete work; a user with no author role is refused) are
-the live check and have not been run.

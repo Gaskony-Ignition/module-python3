@@ -20,4 +20,4 @@ RT=$(ls -d "$HOME"/.ignition/cache/resources/runtimes/*/bin/java | head -1)
 LC=$(ls -t "$HOME"/.ignition/cache/launchclient_*.jar | head -1)
 [ -x "$RT" ] && [ -f "$LC" ] || { echo "no cached runtime or launch client"; exit 1; }
 echo "Designer: $RT with $LC"
-exec "$RT" -Duser.home="$HOME" -javaagent:/opt/dprobe.jar=$PROBE_PORT -classpath "$LC" $OPENS $ARGS -Dignition.launchts=$(date +%s000) $MAIN
+exec "$RT" -Duser.home="$HOME" $JAVA_EXTRA -javaagent:/opt/dprobe.jar=$PROBE_PORT -classpath "$LC" $OPENS $ARGS -Dignition.launchts=$(date +%s000) $MAIN

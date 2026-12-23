@@ -16,7 +16,8 @@
 //   - the display is an Xvfb this suite starts (1920x1080) with openbox as the window manager; the container gets its socket.
 //
 // DZ_SHOTS=<dir> saves a screenshot after each test. DZ_KEEP=1 leaves the gateway, the Designer and the display up.
-const test = require('node:test');
+// Required by tests/designer-screenshots.js, this file only provides its helpers: no test is registered.
+const test = require.main === module ? require('node:test') : Object.assign(() => {}, { before() {}, after() {}, afterEach() {} });
 const assert = require('node:assert/strict');
 const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -33,6 +34,9 @@ const C = 'py3-designer';
 const GW = 'py3-designer-gw';
 const PROBE_PORT = 47997;
 const DISPLAY = E.DZ_DISPLAY || ':77';
+// DZ_SCALE=2 runs the display and the Designer at 2x (tests/designer-screenshots.js); the probe reports Designer
+// coordinates, so X input is scaled by it
+const SCALE = Number(E.DZ_SCALE || 1);
 const PROJECT = 'Py3Fixture';
 const SCRIPTS = '/usr/local/bin/ignition/data/python3-integration/scripts';
 const CONSOLE = '^Python 3 Script Console v';
@@ -49,8 +53,8 @@ function run(cmd, args, opts = {}) {
 }
 const xenv = { ...process.env, DISPLAY };
 const xdo = (...args) => run('xdotool', args.map(String), { env: xenv });
-const click = (x, y, button = 1) => xdo('mousemove', x, y, 'click', button);
-const dblclick = (x, y) => xdo('mousemove', x, y, 'click', '--repeat', '2', '--delay', '120', '1');
+const click = (x, y, button = 1) => xdo('mousemove', Math.round(x * SCALE), Math.round(y * SCALE), 'click', button);
+const dblclick = (x, y) => xdo('mousemove', Math.round(x * SCALE), Math.round(y * SCALE), 'click', '--repeat', '2', '--delay', '120', '1');
 const key = (...k) => xdo('key', '--delay', '60', ...k);
 const type = (text) => xdo('type', '--delay', '25', '--', text);
 const activate = (title) => run('wmctrl', ['-F', '-a', title], { env: xenv, allowFail: true });
@@ -139,7 +143,7 @@ function startDisplay() {
   for (const t of ['Xvfb', 'xdotool', 'xclip', 'wmctrl', 'javac', 'jar']) {
     if (spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0) throw new Error(`${t} is not installed (the Designer suite needs Xvfb, xdotool, xclip, wmctrl, openbox and a JDK)`);
   }
-  const x = spawn('Xvfb', [DISPLAY, '-screen', '0', '1920x1080x24', '-nolisten', 'tcp'], { stdio: 'ignore', detached: !!E.DZ_KEEP });
+  const x = spawn('Xvfb', [DISPLAY, '-screen', '0', `${1920 * SCALE}x${1080 * SCALE}x24`, '-nolisten', 'tcp'], { stdio: 'ignore', detached: !!E.DZ_KEEP });
   state.procs.push(x);
   return waitFor(() => fs.existsSync(`/tmp/.X11-unix/X${DISPLAY.slice(1)}`), 10000, 'Xvfb').then(() => {
     // A window manager, as a desktop has: it gives focus to the window clicked and closes windows on request.
@@ -168,7 +172,7 @@ async function startDesigner(url) {
   run('docker', ['rm', '-f', C], { allowFail: true });
   run('docker', ['run', '-d', '--name', C, '--network', 'host', '-v', '/tmp/.X11-unix:/tmp/.X11-unix',
     '-v', `${buildProbe()}:/opt/dprobe.jar:ro`, '-v', `${path.join(__dirname, 'designer-image', 'launch.sh')}:/opt/launch.sh:ro`,
-    '-e', `DISPLAY=${DISPLAY}`, '-e', 'HOME=/tmp/dzhome', '-e', `PROBE_PORT=${PROBE_PORT}`, '-e', `GATEWAY=${url}`,
+    '-e', `DISPLAY=${DISPLAY}`, '-e', 'HOME=/tmp/dzhome', '-e', `JAVA_EXTRA=-Dsun.java2d.uiScale=${SCALE}`, '-e', `PROBE_PORT=${PROBE_PORT}`, '-e', `GATEWAY=${url}`,
     IMAGE, '/opt/launch.sh']);
   await waitFor(async () => (await windows()).find((w) => /^Login/.test(w.title)), 300000, 'the Designer login window', 2000);
 }
@@ -245,8 +249,24 @@ async function cleanup() {
 }
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { cleanup().finally(() => process.exit(130)); });
 
-module.exports = { probe, find, windows, texts, waitWin, waitFor, click, key, type, centre, exact, esc };
-if (require.main !== module) return;
+// The whole setting-up, for tests/designer-screenshots.js: the image, the display, the Designer signed in with the project open.
+async function setUp(g) {
+  state.url = g.url;
+  buildImage();
+  await startDisplay();
+  state.rest = await restSession(g.url, g.password);
+  await startDesigner(g.url);
+  await signIn('admin', g.password);
+  await openProject();
+}
+async function tearDown() { await cleanup(); }
+const rest = (...a) => state.rest(...a);
+
+const EXPORTS = { probe, find, windows, texts, waitWin, waitFor, hasWin, click, key, type, centre, exact, esc, tap, sleep, run, xenv,
+  activate, state, DISPLAY, setUp, tearDown, save, rest, get MAIN() { return MAIN; }, get pbMenu() { return pbMenu; },
+  get pbRow() { return pbRow; }, get expandPb() { return expandPb; }, get consoleOpen() { return consoleOpen; },
+  get loadInConsole() { return loadInConsole; }, get press() { return press; }, get runCode() { return runCode; },
+  get setCode() { return setCode; }, CONSOLE };
 
 test.before(async () => {
   const g = await gwReady;
@@ -277,7 +297,7 @@ test.afterEach(async (t) => {
   shot(t.name.replace(/[^a-z0-9]+/gi, '-').slice(0, 60));
   // a dialog a failed test left open would hold every later test's input: closed here (the failure is already recorded)
   for (const w of await windows()) {
-    if (w.modal && w.title) { console.log(`# closing a dialog left open: ${w.title}`); run('wmctrl', ['-F', '-c', w.title], { env: xenv, allowFail: true }); }
+    if (w.title && (w.modal || /^(Find and Replace|Python 3 Help|Python 3 Diagnostics)$/.test(w.title))) { console.log(`# closing a dialog left open: ${w.title}`); run('wmctrl', ['-F', '-c', w.title], { env: xenv, allowFail: true }); }
   }
 });
 
@@ -606,9 +626,18 @@ test('Diagnostics dialog: Diagnostics tab (stats, impact, live log, filters, ref
 test('Project Browser: Python 3 Scripts lists the gateway\'s folders; Refresh finds a script dropped on the gateway (listScripts)', async () => {
   await expandPb('');
   for (const f of ['DzA', 'Fixture', 'Weekly']) await pbHas(f);
+  // The browser also reloads itself every 30 s, so Refresh is timed from one of those reloads: a folder dropped now shows when
+  // that reload has run (nothing else was clicked), and the next one is 30 s away.
+  const seen = async (f) => { try { await expandPb(''); } catch (e) { /* rebuilding */ } return pbRow(f); };
+  gwsh(`mkdir -p ${SCRIPTS}/DzTick && echo 'result = 0' > ${SCRIPTS}/DzTick/tick.py`);
+  await waitFor(() => seen('DzTick'), 45000, 'the browser\'s own 30 s reload', 250);
+  const tick = Date.now();
   gwsh(`mkdir -p ${SCRIPTS}/DzDrop && echo 'result = 5' > ${SCRIPTS}/DzDrop/dropped.py`);
   await sleep(2500);   // the gateway's file watcher
   await pbMenu('', 'Refresh');
+  await waitFor(() => seen('DzDrop'), 25000, 'DzDrop in the Project Browser', 250);
+  const after = Date.now() - tick;
+  assert.ok(after < 20000, `DzDrop showed ${after} ms after the last reload: that was the next 30 s reload, not Refresh`);
   await pbHas('DzDrop/dropped');
 });
 
@@ -752,3 +781,5 @@ test('Ignition Script Console: system.python3.exec, eval, callModule and callScr
   assert.match(out, /\n42(\.0)? 42(\.0)? 42\.0 42(\.0)?\n/);
   run('wmctrl', ['-F', '-c', 'Script Console'], { env: xenv, allowFail: true });
 });
+
+module.exports = EXPORTS;

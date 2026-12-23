@@ -19,10 +19,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   The Diagnostics page, logs and pool health stay. With the breaker gone, a run of failures no longer rejects calls.
 - **The standalone page** (`standalone.html`) and its two "Dedicated Page" buttons.
 - Python 3.9 and 3.10 (end of life) are no longer offered; an installed one keeps working. 35 routes (was 39).
+- `Python3Rpc.eval`, which nothing called: the Designer's and Vision's `system.python3.eval` goes through `scriptingCall`.
 
 ### Added
 - **`system.python3.*` in the Designer Script Console and in Vision client scripts**, with script hints, over module
-  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. **Not yet run against a real Designer or Vision client.**
+  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. Run in the real 8.3.10 Designer by `tests/designer.js`; **no Vision client has been run.**
 - `callScript(path, args)` (two arguments). Jython chooses overloads by argument count and the natural call failed
   with "expected 1 or 3 args; got 2". `callScript(path, args, kwargs, pythonVersion)` runs on a chosen Python, and a
   script runs on the Python saved with it. An unavailable version is now an error, not a silent fallback to the default.
@@ -38,9 +39,33 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - Web IDE: Save As is one dialog with a folder; unsaved-changes markers; Clear and Load ask before discarding;
   Ctrl+S saves; switching views keeps the code; autocomplete from Jedi on the gateway.
 - Live test suites (`node tests/run.js`): REST, permissions, web page, project scripts, restart, offline first hour.
+- **Designer suite (`node tests/designer.js`)**: the real 8.3.10 Designer in a container (`tests/designer-image`), signed in to a
+  throwaway gateway and driven by X input, with a read-only probe agent (`tests/designer-probe`). 21 tests cover the Tools menu,
+  every Script Console button and shortcut, the Diagnostics dialog, the Project Browser's three node menus, every `Python3Rpc`
+  method and `system.python3.*` from the Designer's own Script Console, each checked where the result lands.
+  `node tests/designer-screenshots.js` recaptures the `designer-*.png` pictures from it.
+- The rig mounts a case-insensitive folder (ciopfs) into the gateway at `scripts/CaseFold` when the host has ciopfs and FUSE, so a
+  case-only folder rename is tested as it behaves on Windows and macOS.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- **Project Browser Delete did nothing** (script and folder): the confirmation could not be made with no parent window and threw a
+  NullPointerException. It now asks and deletes.
+- **Ctrl+Enter in the Script Console editor did not run the code**: the editor binds Ctrl+Enter to complete-word, and its own binding
+  wins. Ctrl+Enter is now bound on the editor too.
+- Diagnostics > Environment in the Designer said "No versions reported" while the pool ran the Python the module downloaded. It
+  lists every Python the pool runs.
+- Export as .py from the Project Browser failed silently (for example on a folder it cannot write); it now says why.
+- Renaming a folder, or deleting its last script, left empty directories behind on the gateway. They are removed.
+- **A case-only folder rename** (`RvBeta` to `rvbeta`) renames the folder itself, through a temporary name, so files in it that are not
+  scripts go with it, and so it also happens on a case-insensitive file system (it used to do nothing there).
+- A Save after someone else renamed the script only in case (`report` to `Report`) is refused with "it was renamed to 'Report'", not
+  "a script named 'Report' already exists".
+- The version stamp an editor holds covers the description and Python version as well as the code: a stale Save after someone else
+  changed only the description is refused, not allowed to put the old description back.
+- **Overwrite** after a "changed by someone else" refusal (web IDE and Script detail) sends `expectedHash: "*"`: it overwrites only a
+  script that is still there, so a script deleted while the choice was open is not brought back. The Script detail panel keeps the
+  edit open after a refused or cancelled save and says why (it used to replace the panel with the error).
 - **A script is identified by its folder and its name.** Earlier in this release a save into another folder deleted any other
   script of the same name (case-insensitively), which would have removed another folder's `__init__`. A save now replaces only
   the script at its own folder and name; a move or rename happens only when the caller names the script being moved
