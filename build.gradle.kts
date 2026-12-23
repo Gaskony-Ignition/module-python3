@@ -21,9 +21,13 @@ allprojects {
     group = "com.gaskony"
 }
 
+// Two files per release from the same code and jars. The default build is the Ignition 8.3 file; -Ptarget2027 builds
+// the Ignition 2027 file (-Ptarget2027=false does not). A gateway refuses a module whose required version is another major.
+val target2027 = providers.gradleProperty("target2027").map { it != "false" }.getOrElse(false)
+
 ignitionModule {
     // Include version in filename for version control
-    fileName.set("Python3-${project.version}")
+    fileName.set("Python3-${project.version}" + (if (target2027) "-ignition2027" else ""))
 
     name.set("Python 3 Integration")
     id.set("com.gaskony.python3")
@@ -31,7 +35,7 @@ ignitionModule {
 
     moduleDescription.set("Python 3 Integration for Ignition - Gateway Web UI (React) + Designer Script Console (Java Swing). Developed by Gaskony.")
 
-    requiredIgnitionVersion.set("8.3.0")
+    requiredIgnitionVersion.set(if (target2027) "2027.2.0" else "8.3.0")
     requiredFrameworkVersion.set("8")
 
     // Free module - no license required
