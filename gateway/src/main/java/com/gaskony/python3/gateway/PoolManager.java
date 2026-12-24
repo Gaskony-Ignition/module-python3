@@ -117,14 +117,10 @@ public class PoolManager {
 
         // No fallback: code that asked for Python 3.12 must not quietly run on 3.11. (Until 5.0.0 an
         // unavailable version fell back to the default, so "each script picks its Python" was untrue.)
-        if (pool == null) {
-            throw new VersionNotAvailableException(
-                "No Python pool available for version '" + requestedVersion + "'. " +
-                "Available versions: " + getAvailableVersions()
-            );
-        }
-
-        return pool;
+        throw new VersionNotAvailableException(
+            "No Python pool available for version '" + requestedVersion + "'. " +
+            "Available versions: " + getAvailableVersions()
+        );
     }
 
     /**
