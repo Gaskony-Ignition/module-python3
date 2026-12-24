@@ -252,6 +252,30 @@ class ScriptIdentityTest {
         }
     }
 
+    /** Every file and folder under scripts/, as paths relative to it: what a refused rename must leave as it was. */
+    private java.util.List<String> tree() throws Exception {
+        Path root = dir.resolve("scripts");
+        try (var w = Files.walk(root)) {
+            return w.filter(x -> !x.equals(root)).map(x -> root.relativize(x).toString()).sorted().toList();
+        }
+    }
+
+    @Test
+    void aRefusedTwoLevelCaseOnlyFolderRenameMovesNothingAndNamesTheFoldersThatClash() throws Exception {
+        // review 8, N26: the first level (Pa -> pa) merges cleanly, the second (Qb -> qb) clashes on x.txt
+        save("s", "Pa/Qb", "result=1");
+        Files.writeString(dir.resolve("scripts/Pa/Qb/x.txt"), "one");
+        Files.createDirectories(dir.resolve("scripts/Pa/qb"));
+        Files.writeString(dir.resolve("scripts/Pa/qb/x.txt"), "two");
+        java.util.List<String> before = tree();
+        assertThatThrownBy(() -> repo.saveScript("s", "result=1", "", "me", "pa/qb", "1.0", "", "Pa/Qb/s"))
+            .isInstanceOf(ScriptConflictException.class)
+            .hasMessageContaining("'Pa/Qb'").hasMessageContaining("'Pa/qb'").hasMessageContaining("x.txt")
+            .hasMessageContaining("Nothing was moved");
+        assertThat(tree()).isEqualTo(before);
+        assertThat(repo.loadScriptByPath("Pa/Qb/s")).isNotNull();
+    }
+
     @Test
     void movingTheLastScriptsOutOfAFolderRemovesTheEmptyFolders() throws Exception {
         save("a", "Old/Sub", "result=1");

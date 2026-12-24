@@ -180,16 +180,18 @@ public class Python3ScriptRepository {
         }
 
         Path dir = resolveFolder(cleanFolder);
+        if (caseRename) {
+            // A folder is one folder whatever its case, so a case-only change of the folder renames the folder itself, with
+            // everything in it (other scripts, files that are not scripts), through a temporary name so it also happens on a
+            // case-insensitive file system. Done before the new spelling is created, so a refused rename leaves no folder.
+            renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
+        }
         Files.createDirectories(dir);
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
         if (caseRename) {
-            // A folder is one folder whatever its case, so a case-only change of the folder renames the folder itself, with
-            // everything in it (other scripts, files that are not scripts), through a temporary name so it also happens on a
-            // case-insensitive file system. Then the script's own files take the new case of its name (never delete then
-            // write: a failed write would lose the script).
-            renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
+            // the script's own files take the new case of its name (never delete then write: a failed write would lose it)
             moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
             moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
         }
@@ -353,6 +355,7 @@ public class Python3ScriptRepository {
         }
         String[] o = oldFolder.split("/");
         String[] n = newFolder.split("/");
+        checkFolderCaseRename(o, n);
         Path parent = scriptsDirectory;
         for (int i = 0; i < o.length && i < n.length; i++) {
             Path from = parent.resolve(o[i]);
@@ -369,6 +372,52 @@ public class Python3ScriptRepository {
             }
             parent = to;
         }
+    }
+
+    /**
+     * Refuses a case-only folder rename before anything moves, if any level would have to merge two folders that both
+     * hold an entry of the same name. It follows the folders as they will be after each level: a level that merges reads
+     * on from both spellings. The message names the two folders that clash, as they are on disk.
+     */
+    private void checkFolderCaseRename(String[] o, String[] n) throws IOException {
+        java.util.List<Path> parents = java.util.List.of(scriptsDirectory);
+        for (int i = 0; i < o.length && i < n.length; i++) {
+            java.util.List<Path> from = new java.util.ArrayList<>();
+            java.util.List<Path> to = new java.util.ArrayList<>();
+            for (Path p : parents) {
+                if (Files.isDirectory(p) && hasEntryNamed(p, o[i])) {
+                    from.add(p.resolve(o[i]));
+                }
+                if (!o[i].equals(n[i]) && Files.isDirectory(p) && hasEntryNamed(p, n[i])) {
+                    to.add(p.resolve(n[i]));
+                }
+            }
+            if (!to.isEmpty() && !from.isEmpty()) {
+                java.util.Set<String> there = new java.util.HashSet<>();
+                for (Path t : to) {
+                    try (var s = Files.list(t)) {
+                        s.forEach(e -> there.add(e.getFileName().toString()));
+                    }
+                }
+                for (Path f : from) {
+                    try (var s = Files.list(f)) {
+                        for (Path e : s.toList()) {
+                            if (there.contains(e.getFileName().toString())) {
+                                throw new ScriptConflictException("Cannot rename folder '" + rel(f) + "' to '" + rel(to.get(0))
+                                    + "': both exist and '" + e.getFileName() + "' is in each. Nothing was moved.");
+                            }
+                        }
+                    }
+                }
+            }
+            java.util.List<Path> next = new java.util.ArrayList<>(from);
+            next.addAll(to);
+            parents = next;
+        }
+    }
+
+    private String rel(Path p) {
+        return scriptsDirectory.relativize(p).toString().replace('\\', '/');
     }
 
     /** Whether {@code dir} lists an entry spelled exactly {@code name} (case and all). */
