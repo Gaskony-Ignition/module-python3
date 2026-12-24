@@ -27,7 +27,7 @@ round trips, `to_dict`, string methods and matplotlib output behave the same.
 `Python3SecurityUtils.getCurrentUser()`/`getSourceIP()` read the Designer session behind the
 current module RPC call (`RpcDelegate.CURRENT_CONTEXT`). A Designer Script Console run is
 audited with that session's username and address. Anything else, a `system.python3.*` call
-from a gateway script or Perspective session script, or a REST call, runs with no RPC session
+from a gateway script or Perspective session script (including `callScript`), or a REST call, runs with no RPC session
 on the thread and is audited as `user="no user (gateway script or REST)"`, `sourceIP="n/a"`.
 The REST caller's gateway user is known to the route's access check but is not passed to the
 script module, so REST executions are not attributed. A Perspective/Vision session's user is
@@ -49,3 +49,18 @@ state rather than silence.
 `Action=PYTHON_CHECK_SYNTAX, Details=import pandas as pdpd.` is
 `import pandas as pd` followed by `pd.`, run together with no separator.
 Cosmetic, but it is the audit trail, which should be readable literally.
+
+### The Designer and Vision client scopes are not covered by a live test
+
+`system.python3.*` in the Designer Script Console and in Vision client scripts, and the Designer's Swing
+windows, need a Designer or Vision client session that the live suites cannot open. They compile and their JSON
+handling is unit-tested; they have not been run against a gateway. See [TESTING.md](TESTING.md).
+
+### Hints for the new scopes are unchecked
+
+`Python3ClientFunctions.properties` is the gateway module's hint text shipped under the client class's name. Whether the
+Designer shows it as tooltips has not been checked.
+
+### The CPU limit is per execution on Linux and macOS only
+
+On Windows the limit is a Job Object on the whole process, set once, so it is still cumulative there.

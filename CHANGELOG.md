@@ -7,6 +7,168 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [5.0.0] - 23/12/2026
+### Removed (breaking)
+- **Execution from outside a gateway login.** The admin API key (`ignition.python3.admin.apikey`), the
+  `X-Python3-Admin-Key` header, the IP allow-list and trusted-proxy settings, and the HTTPS requirement that went
+  with them. The routes the web page uses still work for a signed-in gateway user.
+- **Script signing** (`Python3ScriptSigner`, `ignition.python3.enforce.signatures`). The key came from the path and host
+  name and signatures were recomputed on load, so it detected nothing. `signature` is gone from script data.
+- **Prometheus endpoint, alert rules, circuit breaker and history routes**, and the Grafana dashboard:
+  `/monitoring/prometheus`, `/monitoring/alerts`, `/monitoring/circuit-breaker`, `/metrics/alerts`, `/metrics/historical`.
+  The Diagnostics page, logs and pool health stay. With the breaker gone, a run of failures no longer rejects calls.
+- **The standalone page** (`standalone.html`) and its two "Dedicated Page" buttons.
+- Python 3.9 and 3.10 (end of life) are no longer offered; an installed one keeps working. 35 routes (was 39).
+- `Python3Rpc.eval`, which nothing called: the Designer's and Vision's `system.python3.eval` goes through `scriptingCall`.
+
+### Added
+- **`system.python3.*` in the Designer Script Console and in Vision client scripts**, with script hints, over module
+  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. Run in the real 8.3.10 Designer by `tests/designer.js` and in a real 8.3.10 Vision client by `tests/vision.js`.
+- `callScript(path, args)` (two arguments). Jython chooses overloads by argument count and the natural call failed
+  with "expected 1 or 3 args; got 2". `callScript(path, args, kwargs, pythonVersion)` runs on a chosen Python, and a
+  script runs on the Python saved with it. An unavailable version is now an error, not a silent fallback to the default.
+- **Roles.** `/scripts/save`, `/scripts/delete`, `/call-script` and `/pool-size` need roles, not just a login: authors
+  (`Administrator`, `Designer` by default) and, for the pool size, administrators. `ignition.python3.roles.author` and
+  `.admin` name the roles on gateways whose identity provider calls them something else. A refused caller gets a 403
+  naming the roles; the web page shows it in a banner instead of failing quietly.
+- **`GET /status` and a Dashboard card/banner** saying whether a Python was found, where it came from, and when not,
+  why and how to fix it (an offline gateway used to show "Running" with no pool and the reason only in the log).
+- PyPI search through PyPI's supported interfaces (the project list from the Simple API, cached weekly, and the JSON
+  API). `pypi.org/search` answers a plain client with a challenge, so the old scrape returned nothing. A search that
+  cannot run now says so instead of showing no results.
+- Web IDE: Save As is one dialog with a folder; unsaved-changes markers; Clear and Load ask before discarding;
+  Ctrl+S saves; switching views keeps the code; autocomplete from Jedi on the gateway.
+- Live test suites (`node tests/run.js`): REST, permissions, web page, project scripts, restart, offline first hour.
+- **Designer suite (`node tests/designer.js`)**: the real 8.3.10 Designer in a container (`tests/designer-image`), signed in to a
+  throwaway gateway and driven by X input, with a read-only probe agent (`tests/designer-probe`). 21 tests cover the Tools menu,
+  every Script Console button and shortcut, the Diagnostics dialog, the Project Browser's three node menus, every `Python3Rpc`
+  method and `system.python3.*` from the Designer's own Script Console, each checked where the result lands.
+  `node tests/designer-screenshots.js` recaptures the `designer-*.png` pictures from it.
+- The rig mounts a case-insensitive folder (ciopfs) into the gateway at `scripts/CaseFold` when the host has ciopfs and FUSE, so a
+  case-only folder rename is tested as it behaves on Windows and macOS.
+- The audit log now records `callScript`, and is one JSON object per line as documented.
+
+### Fixed
+- **`system.python3.*` from a Vision client was refused on every call** ("client is missing required permission"): Ignition's
+  8.3 RPC router lets a client session reach only methods marked `RunsOnClient`. `scriptingCall` is now marked; the module's
+  role check then decides (author role for exec, eval and callModule; a login for callScript). Found by the new Vision suite.
+- A client session with no signed-in user is refused every `system.python3.*` call before the role lists are read, so the
+  empty default `callScript` list ("any signed-in user") cannot admit it (review 9, N32; defence in depth: Ignition 8.3.10
+  issues a Vision session only at sign-in). Unit-tested; the Vision suite checks live that a client that has not signed in, or
+  has signed out, is refused and a signed-in one is not.
+- `SECURITY.md` links the repository's private advisory form (`Gaskony-Ignition/module-python3`) and says the audit line
+  records the user for Vision client calls as well as Designer ones.
+- A refused case-only folder rename (two folders differing only by case, both holding an entry of the same name) no longer
+  leaves a new empty folder or moves a first level before refusing; the message names the two folders that clash.
+- **Project Browser Delete did nothing** (script and folder): the confirmation could not be made with no parent window and threw a
+  NullPointerException. It now asks and deletes.
+- **Ctrl+Enter in the Script Console editor did not run the code**: the editor binds Ctrl+Enter to complete-word, and its own binding
+  wins. Ctrl+Enter is now bound on the editor too.
+- Diagnostics > Environment in the Designer said "No versions reported" while the pool ran the Python the module downloaded. It
+  lists every Python the pool runs.
+- Export as .py from the Project Browser failed silently (for example on a folder it cannot write); it now says why.
+- Renaming a folder, or deleting its last script, left empty directories behind on the gateway. They are removed.
+- **A case-only folder rename** (`RvBeta` to `rvbeta`) renames the folder itself, through a temporary name, so files in it that are not
+  scripts go with it, and so it also happens on a case-insensitive file system (it used to do nothing there).
+- A Save after someone else renamed the script only in case (`report` to `Report`) is refused with "it was renamed to 'Report'", not
+  "a script named 'Report' already exists".
+- The version stamp an editor holds covers the description and Python version as well as the code: a stale Save after someone else
+  changed only the description is refused, not allowed to put the old description back.
+- **Overwrite** after a "changed by someone else" refusal (web IDE and Script detail) sends `expectedHash: "*"`: it overwrites only a
+  script that is still there, so a script deleted while the choice was open is not brought back. The Script detail panel keeps the
+  edit open after a refused or cancelled save and says why (it used to replace the panel with the error).
+- **A script is identified by its folder and its name.** Earlier in this release a save into another folder deleted any other
+  script of the same name (case-insensitively), which would have removed another folder's `__init__`. A save now replaces only
+  the script at its own folder and name; a move or rename happens only when the caller names the script being moved
+  (`previousPath`, RPC and REST); a same-name save that differs only by case in one folder is refused (409); a bare name found in
+  several folders is ambiguous for load and delete (409) until the folder is given. The web page and the Designer pass the folder.
+  The Designer Script Console still loaded and saved by bare name (so saving `Weekly/report` overwrote a top-level `report`, and
+  a refused load of an ambiguous `__init__` was read as "new script" and written to the top level). It now keeps the loaded
+  script's exact path (`Folder/Name`, or `/Name` at the top level, which never matches a folder's script), a refused load or
+  save is shown as an error, only "not found" means a new script, and the Load list shows `Folder/Name`.
+- **Script and folder names are checked as file names, not against SQL words.** `create_report`, `update_tags` and a folder called
+  `Select` were refused because the name contained a SQL keyword, though nothing here builds SQL. A name or folder segment is now
+  refused only if it cannot be a file on every file system: `.`, `..`, `..` inside, a leading or trailing space or dot, an empty
+  segment (`a//b`), or a Windows device name (`CON`, `NUL`, `COM1`).
+- The Install from PyPI dialog sent a typed constraint (`>=1.16`) as `six==>=1.16`, which can never install. A constraint that
+  starts with an operator is used as typed; a bare version from the PyPI list still pins with `==`.
+- **New Script, Save As and New Folder never replace an existing script.** Web page New Script (and the Designer's, which always did)
+  wiped a script of the same name and said "created". Creating is now a create-only save (`createOnly` on `/scripts/save`,
+  `createScript` over RPC): the gateway answers 409 and changes nothing when the folder and name (any case) are taken, in one
+  locked step so two users cannot race it. The web page and the Designer (New Script, New Folder, Console Save As, web
+  Save As) show the refusal. Project Browser rename and delete failures now show the gateway's message too, and the Console's
+  Save refuses (with a message) when its script was renamed, moved or deleted meanwhile, instead of writing the old one back.
+- **Import .py** replaced a script of the same name without asking and said "imported". It is a create-only save now; on a clash the
+  modal names the script that exists and offers **Replace the existing script** as an explicit choice.
+- **Two people editing one script:** the later Save used to replace the earlier edit silently, and a Save of a script renamed or deleted
+  meanwhile wrote the old one back. An editor now sends the version stamp (`hash`) it loaded (`expectedHash` on REST,
+  `saveLoadedScript` over RPC); the gateway refuses with 409 when the script changed or is gone. The web IDE and detail panel offer
+  overwrite on a confirm; the Designer Console offers Reload, Overwrite or Cancel. Which callers may replace a script is listed in
+  `docs/TESTING.md`.
+- `tests/rig.js` accepts `PY3_MODL=<signed .modl>` for a release run (see `docs/TESTING.md`); not yet run on a signed file.
+- A folder renamed only in case (`Alpha` to `alpha`) was duplicated on Linux; its scripts are moved and the old folder removed.
+  A case-only script rename moves the files (it used to delete before writing). A plain save naming a folder in another case
+  uses the folder that is there.
+- Web page **New Script** created nothing but said "Script created successfully" (the gateway refuses empty code and answered
+  `200`). A new script now starts with a comment line, the page checks the answer, and a request the gateway refuses as
+  invalid is `400`, not `200`.
+- A case-only rename (`report` to `Report`) that names its source is allowed; before, it was refused as a name clash.
+- A Designer folder rename onto a folder that holds a script of the same name (two `__init__`) used to stop part way and leave
+  the folder split. The clashes are found first and the whole rename is refused, naming them.
+- Two files in one folder that differ only by case (copied in by hand): one was hidden without a word. Diagnostics names both
+  (`scriptWarnings`; upgrade note: after an upgrade from 4.x, open Diagnostics once and rename or remove one of each pair).
+- Hot reload could miss a folder created while another change was being processed, so a later delete or edit in it went
+  unseen (a script stayed listed after its file was removed). Every folder is registered again before each reload.
+- The RPC role check read the session's roles from the wrong type, so every Designer save, rename, move and delete and every
+  Vision exec/eval/callModule would have been refused, Administrator included. It reads `ClientReqSession.User` now.
+- Script errors now say what to do: no Python found (the reason and the first fix, from the same status as the
+  Dashboard), all N processes busy (raise the pool size), ran longer than N s, stopped by the CPU limit (and the setting).
+- A package install that failed on a second Python used to report plain success; the result now names each Python that
+  did not get it, and a system Python that refuses pip (PEP 668) says so and what to do. A Python added later does not
+  receive earlier packages; the install message says so.
+- On Windows the per-process CPU limit was cumulative and would kill a warm worker after 60 s in total; it is gone there
+  (memory is still capped). The per-run CPU limit is Linux and macOS only, and is a runaway guard, not a sandbox.
+- `/check-syntax`, `/completions` and `/example` need an author role like `/exec`; PyPI search too, and its first
+  download of the project list runs on its own thread, not the request's.
+- A removed 4.x setting still present is warned about once each at start-up.
+- A Designer save applies the same name, code and folder limits as the web page, and the RPC takes `pythonVersion`. The
+  Designer client now sends the loaded script's own author, folder, version and Python (it used to send "Unknown" and
+  "1.0"), and a save into another folder saves it there without touching any other script (see the identity entry: a move needs `previousPath`). Unit-tested on the gateway and in the Designer client's field
+  logic; the Designer itself has not been run on this build (steps in `docs/TESTING.md`).
+- **Who may use `system.python3.*` over RPC is decided on the gateway.** A Vision client user needs an author role for
+  `exec`, `eval` and `callModule` (`ignition.python3.roles.client.exec`); `callScript` of a saved script needs only a
+  signed-in user (`ignition.python3.roles.client.script`). A Designer session may use all. Saving or deleting a
+  script over RPC now needs the same author role as the web page.
+- A Designer save (and a REST save that names no Python) dropped the script's saved Python, folder, description and
+  version; they are kept now.
+- `web-ui/package-lock.json` carried an old version; `syncVersion` now updates it.
+- Saving a script loaded from a folder wrote a second copy at the top level and blanked its description.
+- Installing a Python version said "success" but its processes did not start until a restart; uninstalling now stops
+  them. The default Python is saved at first start (`data/python3-integration/default-python.txt`) and used after every
+  restart, so a Python installed later from the Versions page cannot replace the one the module downloaded (an earlier
+  4.x-to-5.0.0 build of this entry fixed that only when `ignition.python3.path` was set).
+- The module's page was taller than the window (769 px in 640 px), pushing the status bar and the sidebar's collapse
+  button out of sight; it now fits the window.
+- `ignition.python3.path` was honoured only when the file was inside a venv; any working interpreter now wins, as documented.
+- ARM Linux gateways were offered the x86-64 build (`linux-arm64` now).
+- The CPU limit (`RLIMIT_CPU`) was set once per warm process, so a worker died after 60 s of CPU spread over many
+  runs; it is now armed for each execution.
+- Packages installed after start (Jedi, on first boot) were invisible to warm processes until a restart, so
+  completions failed on a fresh gateway.
+- A 3.13 interpreter was once labelled 3.11 (the label was read from the first output line, and fell back to 3.11 on anything unexpected); it is now read from the last line that looks like a version.
+
+### Changed
+- CPython builds refreshed to python-build-standalone release 20261215 (looked up on 23/12/2026): 3.11.18, 3.12.16,
+  3.13.18, 3.14.11, each with a pinned SHA-256; the project's address is now `astral-sh/python-build-standalone`.
+- Docs reduced to five pages plus the REST list (INSTALL, FIRST_STEPS, SCRIPT_FUNCTIONS, SECURITY, TROUBLESHOOTING);
+  the 4.x-era guides are deleted. SECURITY.md states plainly that anyone who can edit a project or holds the role
+  runs code as the gateway's OS user, that there is no sandbox, and what is downloaded by default.
+- The page is at **Home → Python 3 → IDE**; the docs said Config.
+
+### Not changed, for the owner to decide
+- Installing packages and Pythons needs the author role, not the administrator role, as before; the charter calls
+  this admin-only.
+
 ## [4.6.9] - 2026-12-11
 ### Fixed
 - **Web UI: dashboard "Open Terminal" button removed.** It navigated to a `terminal` view that

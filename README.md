@@ -4,7 +4,7 @@ Real Python 3 — `requests`, `pandas`, `numpy`, and the rest of PyPI — callab
 
 > **Not an Inductive Automation product, and not supported by Inductive Automation.** Independent work, largely built with AI tools and tested for one purpose on a limited subset of gateway versions and platforms. Take the ideas; fork and review it before it goes near production. Feedback is welcome in Issues; improvements are made where possible, but no support is guaranteed. [NOTICE.md](NOTICE.md) says more.
 
-![Version](https://img.shields.io/badge/version-4.6.9-blue.svg)
+![Version](https://img.shields.io/badge/version-5.0.0-blue.svg)
 [![Ignition](https://img.shields.io/badge/Ignition-8.3+-red.svg)](https://inductiveautomation.com/)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
@@ -30,44 +30,38 @@ release decision.
 
 ## What it looks like
 
-![The Gateway Web UI IDE with Python 3.11 selected, running a pandas/numpy script over 30 days of synthetic production-line data; the Output pane shows the printed rolling-average and correlation tables, then the returned summary dict](docs/images/ide-script-editor.png)
+![The Gateway Web UI IDE with Python 3.11 selected, running a statistics script over 30 days of synthetic production-line data; the Output pane shows the printed rolling means, then the returned summary dict](docs/images/ide-script-editor.png)
 *The browser-based IDE: real code, run against a real warm Python 3 process. What the script prints appears above the result it returns. No Designer required.*
 
-![Script library tree with a Demos folder of five scripts and a Reports folder of two, ProductionStats selected and its full source and description visible](docs/images/script-library.png)
+![Script library tree with a Reports folder of two scripts and a Demos folder of five, production_stats selected, its description, last-modified time and source shown on the right](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
-![Diagnostics view showing process pool utilisation, execution metrics for 49 real runs (47 successful, 2 failed from scripts that raised, a 4.08% error rate) at a 36 ms average with a 380 ms max latency, and a live module log of recent calls](docs/images/diagnostics-view.png)
-*Diagnostics: pool utilisation, execution counts and latency, and the module's own log stream — including the per-call audit trail (mode, code hash, duration) — filterable by level.*
+![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs, average and maximum latency and the error rate](docs/images/diagnostics-view.png)
+*Diagnostics: pool utilisation, execution counts and latency, and (below the fold) the module's own log stream, filterable by level. Click the pool size to change it.*
 
-![Python Versions view listing Python 3.9 through 3.13, with 3.11 (the default, showing its install path), 3.12 and 3.13 installed and the rest available to install](docs/images/python-versions-view.png)
-*Multiple Python versions can be installed side by side; scripts pick which one they run against.*
+![Gateway dashboard showing module health as Healthy, the process pool, the running Python version, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
+*The landing dashboard: module health, process pool, the running Python version, execution counts, and which Python was found and why.*
 
-![Gateway dashboard showing module health as Healthy, a pool of three processes, the running Python version and real execution counts — 48 runs at a 36 ms average and a 4.2% error rate from two scripts that raised](docs/images/gateway-dashboard.png)
-*The landing dashboard: module health, process pool, the running Python version and execution counts at a glance.*
-
-![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed tables followed by the returned result dict](docs/images/designer-script-editor.png)
+![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed lines followed by the returned result dict](docs/images/designer-script-editor.png)
 *The Designer-scope Script Console: the `ProductionStats` demo script,
 syntax-highlighted, run against the same warm process pool as the Web UI — the
 Output pane shows what the run printed, then the result dict it returned.*
 
-![Project Browser showing the module's own "Python 3 Scripts" tree node with its Demos and Reports folders expanded, and the module's own right-click context menu open over it showing New Script, New Folder, Refresh and Open Script Console — the menu covers several of the script names beneath it](docs/images/designer-project-browser-tree.png)
-*Python 3 Scripts is a first-class node in the Designer's Project Browser, not
-a bolted-on window — it gets its own tree icons and its own right-click menu
-alongside the built-in nodes like Perspective and Transaction Groups.*
+![Project Browser showing the module's own "Python 3 Scripts" tree node below the built-in Sequential Function Charts and Scripting nodes, with a Reports folder (weekly_rollup, daily_summary), a Fixture folder and a Demos folder (word_count, ProductionStats, fizzbuzz)](docs/images/designer-project-browser-tree.png)
+*Python 3 Scripts is a node in the Designer's Project Browser, alongside built-in nodes such as Scripting and Sequential
+Function Charts, with its own tree icon and folders, and its own right-click menu (New Script, New Folder, Refresh, Open
+Script Console).*
 
-![The Designer's Tools menu with a "Python 3 Script Console v4.6.6" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
-*The module registers itself in the Designer's own Tools menu, versioned
-alongside the rest of the built-in tools.*
+![The Designer's Tools menu with a "Python 3 Script Console" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
+*The module adds its own entry, with its version, to the top of the Designer's Tools menu, above the built-in tools.*
 
-![The script editor with an autocomplete popup open after typing pd., listing real pandas members — annotations, api, array, arrays, ArrowDtype, bdate_range, BooleanDtype — with array selected and its description pane populated with the real function signature and docstring](docs/images/designer-autocomplete.png)
-*Autocomplete is powered by a Jedi engine running on the Gateway, not a static
-keyword list — it resolves real members of whatever's actually imported,
-with descriptions, in a proper editor popup (Ctrl+Space).*
+![The script editor with an autocomplete popup open after typing statistics.me, listing mean, median, median_grouped, median_high and median_low with their signatures, median selected and its description pane showing the function signature and docstring](docs/images/designer-autocomplete.png)
+*Autocomplete comes from a Jedi engine running on the Gateway, not a static keyword list: completions for what is actually
+imported, each with its signature, and the selected function's docstring beside them (Ctrl+Space).*
 
-![The Designer's Diagnostics dialog showing Performance Diagnostics (61 executions, a 96.7% success rate after two scripts that raised, RAM/CPU, health score 100) and a live, filterable Gateway Logs stream](docs/images/designer-diagnostics.png)
-*A read-only Diagnostics view reachable from the Designer: pool health and
-performance stats plus a live tail of the Gateway's own log, filterable by
-level — no need to leave the Designer to see what the module is doing.*
+![The Designer's Diagnostics dialog showing Performance Diagnostics (50 executions, a 96.0% success rate, 3.0 ms average, RAM/CPU, impact LOW, health score 100) and a Gateway Logs stream with All, Error, Warn, Info and Module Only filters](docs/images/designer-diagnostics.png)
+*A read-only Diagnostics view in the Designer: execution stats, resource use and health score, plus the Gateway's log
+entries, filterable by level, so there is no need to leave the Designer to see what the module is doing.*
 
 ---
 
@@ -75,13 +69,13 @@ level — no need to leave the Designer to see what the module is doing.*
 
 | Feature | What it gives you |
 | ------- | ------------------ |
-| `system.python3.*` scripting functions | Call Python 3 from any Jython scope — Perspective bindings, tag events, gateway timers — via `exec`, `eval`, `callScript`, `callModule` |
-| Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete and inline output — no Designer needed |
+| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers) and from the Designer's own Script Console, via `exec`, `eval`, `callScript`, `callModule`. Vision client scripts are supported but no Vision client has been run against it |
+| Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete from Jedi on the gateway (Ctrl+Space), Save As with a folder, unsaved-change markers, and inline output — no Designer needed |
 | Designer Script Console + Project Browser | A native Designer editor plus a "Python 3 Scripts" node in the project tree, for developers who live in the Designer |
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
-| Multiple installable Python versions | 3.9–3.13 installed side by side; each script picks which one it runs against |
-| Package management | Search and install PyPI packages per Python version, from the gateway UI |
-| REST API | 39 routes under `/data/python3integration/api/v1/`: execute (`POST /exec`, `/eval`, `/call-module`, `/call-script`, `/check-syntax`, `/completions`; `GET /example`), saved scripts (`/scripts/*`), packages (`/packages/*`), Python versions (`/versions`, `/distributions*`), monitoring (`/health`, `/version`, `/pool-stats`, `/pool-size`, `/diagnostics`, `/metrics*`, `/monitoring/*`, `/logs`), session token (`POST /auth/session`). Execute routes are token-gated and HTTPS-required for admin mode |
+| Multiple installable Python versions | 3.11–3.14 installed side by side; installing one starts it at once; a script runs on the version saved with it, or the one you pass to `callScript` |
+| Package management | Search PyPI and install packages from the gateway UI into every installed Python (a Python added later needs them installed again) |
+| REST API | 35 routes under `/data/python3integration/api/v1/` for the web page (a gateway login is required; there is no API key). Listed in [docs/REST_API.md](docs/REST_API.md) |
 | File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |
 
@@ -93,46 +87,38 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 
 ## How to use it
 
-```bash
-./gradlew clean build --no-daemon
-# Install build/Python3-4.6.9.modl via Gateway > Config > System > Modules
-```
-
-Then, from any Jython scope (Script Console, a tag event, a Perspective binding):
+Download `Python3-<version>.modl` from [Releases](https://github.com/Gaskony-Ignition/module-python3/releases) and install it
+under **Platform → System → Modules**. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
+Script Console):
 
 ```python
-result = system.python3.exec("import requests; result = requests.get('https://example.com').status_code")
-print(result)  # 200
+total = system.python3.exec("import statistics\nresult = statistics.mean([3, 5, 10])")
 ```
 
-Or open the browser IDE at **Config → Python 3 → IDE** (`/app/python3-ide` on
-the gateway) to write, run and save scripts without touching a project. See
-[docs/getting-started/QUICK_START.md](docs/getting-started/QUICK_START.md)
-and [docs/getting-started/INSTALLATION.md](docs/getting-started/INSTALLATION.md)
-for the full walkthrough.
+Or open the browser IDE at **Home → Python 3 → IDE** (`/app/python3-ide` on the gateway) to write, run and save
+scripts without touching a project. Start with [docs/INSTALL.md](docs/INSTALL.md) and
+[docs/FIRST_STEPS.md](docs/FIRST_STEPS.md).
 
 ---
 
 ## Documentation
 
-- **REST API**: [docs/api/REST_API.md](docs/api/REST_API.md)
-- **Architecture**: [docs/architecture/OVERVIEW.md](docs/architecture/OVERVIEW.md)
-- **Security model**: [SECURITY.md](SECURITY.md)
-- **Changelog**: [CHANGELOG.md](CHANGELOG.md) — release history
+- [Install](docs/INSTALL.md) · [First steps](docs/FIRST_STEPS.md) · [Script functions](docs/SCRIPT_FUNCTIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+- **Security (read before installing)**: [SECURITY.md](SECURITY.md) — anyone who can edit a project or holds the allowed role can run any code as the gateway's OS user, there is no sandbox, and by default the gateway downloads executables from GitHub and PyPI
+- [REST API](docs/REST_API.md) · [Changelog](CHANGELOG.md) · [Index of all docs](docs/README.md)
 
 ## For developers
 
 ```bash
-# Build module
-./gradlew clean build --no-daemon
-
-# Test with Docker
-docker-compose up -d
-# Access at http://localhost:9088
+./gradlew assemble --no-daemon                       # build/Python3-<version>.unsigned.modl
+./gradlew test --no-daemon                           # unit tests
+(cd web-ui && npm test)                              # web page unit tests
+(cd tests && npm ci && npx playwright install chromium) && node tests/run.js   # live suites: needs Docker and Node
 ```
 
-- **Version workflow**: [docs/development/VERSION_WORKFLOW.md](docs/development/VERSION_WORKFLOW.md)
-- **Testing guide**: [docs/development/TESTING.md](docs/development/TESTING.md)
+The live suites start a throwaway Ignition 8.3 gateway in Docker, install the module, and drive it with a real
+browser; `node tests/designer.js` drives the real Designer in a container. [docs/TESTING.md](docs/TESTING.md) says what
+they cover and what is not covered.
 
 ## External resources
 

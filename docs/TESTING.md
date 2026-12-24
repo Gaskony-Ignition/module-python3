@@ -1,214 +1,344 @@
 # Testing
 
-This repo has unit suites only. Nothing here starts a gateway, a browser or a Designer, so by the
-rule that an action counts as covered only when a test does it on the real surface and checks the
-real result, **every action below is uncovered**. The `(unit: ...)` note names the mocked unit
-test that exercises the code behind it; that is extra assurance, not coverage.
-
-## Unit suites
-
-- **Gateway** (`gateway/src/test/java`, JUnit 5, Mockito, AssertJ): 638 tests in 41 classes. The
-  handler tests call the handler methods with a mocked request and response and a mocked script
-  module; the pool and executor tests start real `python3` subprocesses, so `python3` must be on
-  the PATH.
-- **Designer** (`designer/src/test/java`): 10 tests in 3 classes (metrics, theme, manager smoke).
-  No Swing UI is driven.
-- **Web UI** (`web-ui/src/**/*.test.tsx`, Vitest, Testing Library): 43 tests; renders each view against a
-  mocked `fetch` (`web-ui/src/test/gatewayMock.ts`). No gateway behind it.
-- **Common**: no tests.
-
-Coverage numbers are in [CODE_COVERAGE.md](CODE_COVERAGE.md). `docs/development/E2E_TESTS.md` is a
-manual procedure, not an automated suite.
+Three layers. Only the live layer counts as coverage of an action: a test that does the action on a real gateway or
+in a real browser page and checks the result where it lands (a file on disk, a return value, an audit record, a
+response body).
 
 ## Suites
 
 | Suite | Command |
 | --- | --- |
-| Gateway and Designer unit tests | `./gradlew --no-daemon test --rerun-tasks` |
-| Web UI unit tests | `cd web-ui && npm test` |
+| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && ./gradlew assemble && node tests/run.js` |
+| Unit | `./gradlew --no-daemon test --rerun-tasks` |
+| Web | `cd web-ui && npm test` |
+| Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
+| Designer | `./gradlew assemble && node tests/designer.js` |
+| Vision | `./gradlew assemble && node tests/vision.js` |
+| Release | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
+
+Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker, Node 22, and Java 17+ for the build.
+Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
+Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading and its temporary folders, no gateway. Vision: a real
+8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
+container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
+wmctrl and openbox. Release: the signed module (see below); `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`.
+
+`node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
+and removes its containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
+comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gateway trial lasts two hours.
+
+Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
+
+Counts: Live 89 tests (main gateway 84, offline 3, download 2), two consecutive runs passed 89/89 with none skipped (ciopfs
+present). Of the four live runs on 24/12/2026 at `1b9243e`, runs 1, 3 and 4 passed 89/89; run 2 failed two of them ("Scripts tree:
+rename a script with the pencil": the renamed file did not appear within 60 s, and the move test after it, which needs that file).
+Four runs of `TEST_FILE=web-scripts.test.js` alone then passed 12/12 each, so the cause is not found. Unit 620 (see CODE_COVERAGE.md). Web 51. Rig 8. Designer 21. Vision 3.
+
+The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
+
+Optional environment: `PY3_RIG_HOST_PYTHON=<dir with bin/python3>` mounts a Python into the container and points
+the module at it, for machines whose containers cannot reach GitHub. `PY3_RIG_PROXY` and `PY3_RIG_CA` run the
+container on the host network with an HTTP proxy and its CA, for machines that only have a proxy. Tests that need
+the internet (PyPI search, installing a Python) are marked and **skipped, and reported as skipped, when the gateway
+cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
+
+Case-insensitive file system: when the host running the rig has `ciopfs` and `/dev/fuse` (run as root, or with
+`user_allow_other` in `/etc/fuse.conf`), the main gateway gets `scripts/CaseFold` on a case-insensitive, case-preserving mount,
+as a Windows or macOS gateway's disk is, and a REST test renames a folder there by case only. Without them that test is
+skipped and reported.
+
+**A run that skips tests is not a pass, and is not a release run.** `node tests/run.js` ends with a `NOT A RELEASE RUN:` list of every skipped test and exits
+with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
+`GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
+(including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
+Python Versions install and uninstall; and the restart test in `tests/suites-download/` (it fails, not skips, without the network).
+
+The gateway's decision on who may use the module RPC (`Python3RpcHandler`) is exercised live for an administrator's Designer
+session by the Designer suite, and for an administrator's Vision client session by the Vision suite. A refused session (a
+Designer or Vision user with no author role, or a client session with no signed-in user) is covered by `RpcRoleGateTest.java`
+only, with the session supplied. The Vision suite checks live that a client that has not signed in, or has signed out, has no
+session the RPC route accepts.
+
+Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart with the module's own downloaded Python) and `tests/suites-offline/`
+(first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run
+in: a Perspective page with one button per function, a gateway timer script, a tag-change script and a Vision client startup script.
+
+Unit suite counts and coverage numbers are in [CODE_COVERAGE.md](CODE_COVERAGE.md).
+
+### Release run: the signed module
+
+`PY3_MODL=/abs/path/Python3-x.y.z.modl node tests/run.js` runs the whole suite against the **signed** release file instead of `build/`'s
+unsigned one. The rig refuses a file without `certificates.p7b` and `signatures.properties`, starts every gateway **without**
+`-Dignition.allowunsignedmodules`, and does not click through the commissioning page (a signed module has no Trust step). It puts
+the file in `data/var/ignition/modl/`, adds an entry to `data/modules.json` keyed by the module id (`filename`, `onStartup`,
+`certFingerprint` = SHA-1 of the DER of the first certificate in `certificates.p7b`, and `licenseAgreementHash` = CRC-32 of the
+licence file when `module.xml` names one), restarts, waits for `ContextStatus=RUNNING` on `/system/gwinfo` and for the module's
+route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. Status: the refusal of an unsigned file was run. The signed
+path was run by the GAS-468 review (review 7) on a module signed with a throwaway key, as a non-root user: 57/57, exit 0. It has
+not been run on a file signed with the Gaskony keystore.
+
+### Pictures
+
+`node tests/screenshots.js` recaptures the four gateway-page pictures in `docs/images` (dashboard, IDE, script library, Diagnostics) from a
+throwaway gateway running the built module (`./gradlew assemble` first; same environment variables as `run.js`). `node tests/designer-screenshots.js` recaptures the five `designer-*.png` pictures from the real Designer, set up as the Designer suite
+sets it up (same requirements).
+
+## Which callers may replace a script
+
+A save that names no flag replaces the script at that folder and name; that is the documented contract of `POST /scripts/save`
+for a caller that means it (an author role). Every button and menu item that could replace one by accident uses something safer:
+
+| Caller | May it replace? | Why / what guards it |
+| --- | --- | --- |
+| REST `POST /scripts/save` with no flag | yes | the contract for scripts and integrations; an author role |
+| REST with `createOnly` | never | 409 when the folder and name (any case) are taken |
+| REST with `expectedHash` | only if unchanged | 409 if someone saved since, or the script is gone |
+| REST with `previousPath` | the one named | a rename or move; 409 onto an existing script |
+| RPC `createScript` / `saveLoadedScript` / `saveScript` | as the three REST forms above | same gateway code |
+| Web: IDE Save | the loaded script | sends `expectedHash`; stale: confirm overwrite; gone: refused with a message |
+| Web: IDE Save As, Scripts New Script, Import .py | never | `createOnly`; Import offers an explicit **Replace the existing script** |
+| Web: Scripts detail edit | the open script | `expectedHash`; stale: confirm overwrite |
+| Web: rename, move | the one renamed or moved | `previousPath`; 409 onto an existing script |
+| Designer: Console Save | the loaded script | `saveLoadedScript` with the hash it loaded; stale: Reload / Overwrite / Cancel; gone: refused |
+| Designer: Console Save As, New Script, New Folder | never | `createScript` |
+| Designer: Project Browser rename, move, folder rename | the one renamed or moved | `previousPath`; clashes in a folder rename refused first |
 
 ## Action inventory
 
-175 actions, one row each, enumerated from `Python3RestEndpoints.java` routes, `Python3ScriptModule`
-public methods, `Python3Rpc`, `web-ui/src` controls, the Designer's Swing actions and the
-gateway's background threads. A covered row's Test cell starts with the test file in backticks and
-its Suite cell names a suite above.
+170 actions, one row each, all 170 covered by a live test. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
-| POST /auth/session (issue session token) | Gateway REST | uncovered (unit: AuthSessionRoleBindingTest.java) | |
-| POST /api/v1/exec | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/eval | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/call-module | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/call-script | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/check-syntax | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| POST /api/v1/completions | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| GET /api/v1/example | Gateway REST | uncovered (unit: ExecutionHandlersTest.java) | |
-| GET /api/v1/version | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/pool-stats | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| POST /api/v1/pool-size | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/health | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/versions | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/diagnostics | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/metrics | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/gateway-impact | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/metrics/script-metrics | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/metrics/historical | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/metrics/alerts | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/monitoring/metrics | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/monitoring/circuit-breaker | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/monitoring/alerts | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| GET /api/v1/monitoring/prometheus | Gateway REST | uncovered (unit: PrometheusExporterTest.java, exporter only, not the route) | |
-| GET /api/v1/logs | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| POST /api/v1/scripts/save | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/scripts/load/{name} | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/scripts/list | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| POST /api/v1/scripts/delete/{name} | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/scripts/available | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/packages/catalog | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/packages/status | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| POST /api/v1/packages/install/:name | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| POST /api/v1/packages/uninstall/:name | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| POST /api/v1/packages/verify | Gateway REST | uncovered (unit: ScriptAndPackageHandlersTest.java) | |
-| GET /api/v1/packages/search-pypi | Gateway REST | uncovered | |
-| GET /api/v1/packages/pypi-info/{name} | Gateway REST | uncovered | |
-| GET /api/v1/distributions | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| POST /api/v1/distributions/install | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| POST /api/v1/distributions/uninstall | Gateway REST | uncovered (unit: MonitoringHandlersTest.java) | |
-| system.python3.exec() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.eval() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.callModule() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.getVersion() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.getPoolStats() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.isAvailable() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.example() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.getDistributionInfo() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.getAvailableScripts() | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.callScript() | Script function | uncovered (unit: Python3ScriptRepositoryFileBackedTest.java) | |
-| system.python3.resizePool() (public method, not in the .properties docs) | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.checkSyntax() (public method, not in the .properties docs) | Script function | uncovered (unit: Python3ScriptModuleTest.java) | |
-| system.python3.getCompletions() (public method, not in the .properties docs) | Script function | uncovered | |
-| system.python3.getExecutionStats() (public method, not in the .properties docs) | Script function | uncovered | |
-| system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | uncovered | |
-| system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | uncovered | |
-| Python3Rpc.listScripts | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.loadScript | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.saveScript | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.deleteScript | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.exec | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.eval | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getVersion | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getPoolStats | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.health | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getDiagnostics | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getModuleLogs | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getGatewayImpact | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getVersions | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getDistributions | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getPackageCatalog | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.checkSyntax | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Python3Rpc.getCompletions | RPC | uncovered (unit: Python3RpcHandlerTest.java) | |
-| Sidebar: open Dashboard | Web page | uncovered (unit: web-ui/src/App.test.tsx) | |
-| Sidebar: open IDE | Web page | uncovered | |
-| Sidebar: open Scripts | Web page | uncovered | |
-| Sidebar: open Python Versions | Web page | uncovered | |
-| Sidebar: open Packages | Web page | uncovered | |
-| Sidebar: open Diagnostics | Web page | uncovered | |
-| Sidebar: open standalone IDE in a new tab | Web page | uncovered | |
-| Sidebar: collapse / expand | Web page | uncovered | |
-| Dashboard: Refresh | Web page | uncovered (unit: web-ui/src/components/DashboardView.test.tsx) | |
-| Dashboard: Open IDE | Web page | uncovered | |
-| Dashboard: Open Terminal (button removed in 4.6.9; it pointed at the removed interactive shell) | Web page | uncovered (unit: web-ui/src/App.test.tsx, asserts it is absent) | |
-| Dashboard: Manage Packages | Web page | uncovered | |
-| Dashboard: open standalone IDE | Web page | uncovered | |
-| IDE: choose Python version | Web page | uncovered | |
-| IDE: open saved script menu / load script | Web page | uncovered (unit: web-ui/src/components/IDEView.test.tsx) | |
-| IDE: edit code | Web page | uncovered | |
-| IDE: Run (execute code) | Web page | uncovered (unit: web-ui/src/components/IDEView.test.tsx) | |
-| IDE: toggle split layout | Web page | uncovered | |
-| IDE: Save | Web page | uncovered | |
-| IDE: Save As | Web page | uncovered | |
-| IDE: Clear | Web page | uncovered | |
-| IDE: Output / Errors tabs | Web page | uncovered | |
-| IDE: clear output | Web page | uncovered | |
-| Scripts: Refresh | Web page | uncovered | |
-| Scripts: Import .py (modal: choose file, name, description, Import, Close) | Web page | uncovered | |
-| Scripts: New Folder | Web page | uncovered (unit: web-ui/src/components/ScriptsView.test.tsx) | |
-| Scripts: New Script | Web page | uncovered (unit: web-ui/src/components/ScriptsView.test.tsx) | |
-| Scripts tree: select script | Web page | uncovered | |
-| Scripts tree: filter | Web page | uncovered | |
-| Scripts tree: refresh | Web page | uncovered | |
-| Scripts tree: expand / collapse folder | Web page | uncovered | |
-| Scripts tree: rename script | Web page | uncovered | |
-| Scripts tree: move script to folder | Web page | uncovered | |
-| Scripts tree: delete script | Web page | uncovered (unit: web-ui/src/components/ScriptsView.test.tsx) | |
-| Script detail: Copy | Web page | uncovered | |
-| Script detail: Export | Web page | uncovered | |
-| Script detail: Edit | Web page | uncovered | |
-| Script detail: Cancel edit | Web page | uncovered | |
-| Script detail: Save | Web page | uncovered | |
-| Python Versions: Refresh | Web page | uncovered | |
-| Python Versions: Install a version | Web page | uncovered (unit: web-ui/src/components/VersionsView.test.tsx) | |
-| Python Versions: Uninstall a version | Web page | uncovered | |
-| Packages: Verify all | Web page | uncovered | |
-| Packages: Install package (open modal) | Web page | uncovered | |
-| Packages: modal name, version constraint, Use latest, Install, Cancel / close | Web page | uncovered | |
-| Packages: Refresh | Web page | uncovered | |
-| Packages: Installed / Search tabs | Web page | uncovered | |
-| Packages: filter installed list | Web page | uncovered (unit: web-ui/src/components/PackagesView.test.tsx) | |
-| Packages: Install a catalog package | Web page | uncovered (unit: web-ui/src/components/PackagesView.test.tsx) | |
-| Packages: Uninstall a package | Web page | uncovered | |
-| Packages: PyPI search box | Web page | uncovered | |
-| Packages: PyPI result expand, pick version | Web page | uncovered | |
-| Packages: PyPI Install | Web page | uncovered | |
-| Diagnostics: Refresh | Web page | uncovered | |
-| Diagnostics: raw data expand / collapse | Web page | uncovered | |
-| Diagnostics: log level filter | Web page | uncovered (unit: web-ui/src/components/DiagnosticsView.test.tsx) | |
-| Diagnostics: pause log | Web page | uncovered | |
-| Diagnostics: auto-scroll log | Web page | uncovered | |
-| Diagnostics: edit pool size | Web page | uncovered (unit: web-ui/src/components/DiagnosticsView.test.tsx) | |
-| Sidebar: open Logs | Web page | uncovered (unit: web-ui/src/App.test.tsx) | |
-| Logs view (LogsView.tsx, mounted from the Logs sidebar entry since 4.6.9): level, filter, pause, auto-scroll, refresh, load more | Web page | uncovered | |
-| Toast: close | Web page | uncovered | |
-| Error boundary: reset | Web page | uncovered | |
-| Login prompt when the gateway rejects the session | Web page | uncovered (unit: web-ui/src/App.test.tsx) | |
-| Tools menu: open Python 3 Script Console | Designer | uncovered | |
-| Script Console: Run (button, Ctrl+Enter) | Designer | uncovered | |
-| Script Console: Python version selector | Designer | uncovered | |
-| Script Console: Load (button, Ctrl+O) | Designer | uncovered | |
-| Script Console: Save (button, Ctrl+S) | Designer | uncovered | |
-| Script Console: Save As | Designer | uncovered | |
-| Script Console: Clear (button, Ctrl+L) | Designer | uncovered | |
-| Script Console: Diagnostics | Designer | uncovered | |
-| Script Console: Split | Designer | uncovered | |
-| Script Console: Help | Designer | uncovered | |
-| Script Console: Theme toggle | Designer | uncovered | |
-| Script Console: Find / Replace (Ctrl+F): Find Next, Find Previous, Replace, Replace All, Count, Match Case, Whole Word, Regex | Designer | uncovered | |
-| Script Console: Autocomplete (Ctrl+Space) | Designer | uncovered | |
-| Script Console: Syntax check while typing | Designer | uncovered | |
-| Diagnostics dialog: Diagnostics tab | Designer | uncovered | |
-| Diagnostics dialog: Environment tab | Designer | uncovered | |
-| Diagnostics dialog: log filter ALL / ERROR / WARN / INFO | Designer | uncovered | |
-| Diagnostics dialog: module-only log toggle | Designer | uncovered | |
-| Diagnostics dialog: Refresh logs | Designer | uncovered | |
-| Diagnostics dialog: Refresh environment | Designer | uncovered | |
-| Project Browser, Python 3 Scripts node: New Script... | Designer | uncovered | |
-| Project Browser, Python 3 Scripts node: New Folder... | Designer | uncovered | |
-| Project Browser, Python 3 Scripts node: Refresh | Designer | uncovered | |
-| Project Browser, Python 3 Scripts node: Open Script Console | Designer | uncovered | |
-| Project Browser, Python 3 Scripts node: (first open) load tree from gateway | Designer | uncovered | |
-| Project Browser, folder node: New Script... | Designer | uncovered | |
-| Project Browser, folder node: New Folder... | Designer | uncovered | |
-| Project Browser, folder node: Rename Folder... | Designer | uncovered | |
-| Project Browser, folder node: Delete Folder | Designer | uncovered | |
-| Project Browser, script node: Open in Script Console | Designer | uncovered | |
-| Project Browser, script node: Rename... | Designer | uncovered | |
-| Project Browser, script node: Delete | Designer | uncovered | |
-| Project Browser, script node: Export as .py... | Designer | uncovered | |
-| Project Browser, script node: Copy Name | Designer | uncovered | |
-| Process pool health check (every 30 s, replaces dead executors) | Background job | uncovered (unit: Python3ProcessPoolTest.java) | |
-| Script repository file watcher (hot-reload of .py edits, about 1 s) | Background job | uncovered (unit: Python3ScriptRepositoryFileBackedTest.java) | |
-| Deferred startup: pool spawn and Jedi auto-install (Python3-DeferredInit, jedi thread) | Background job | uncovered (unit: GatewayHookAsyncStartupTest.java) | |
-| Audit log writer thread and daily file rotation | Background job | uncovered (unit: Python3AuditEventTest.java, event construction only) | |
-| CSRF token expiry cleanup (runs on token issue) | Background job | uncovered (unit: CsrfProtectionTest.java) | |
-| Executor timeout watchdog thread (Python3Executor-Timeout) | Background job | uncovered (unit: Python3ExecutorTest.java) | |
+| POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403) | Live |
+| POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/call-script | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live |
+| POST /api/v1/check-syntax | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/completions | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/example | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/version | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/pool-stats | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/pool-size | Gateway REST | `tests/suites/rest.test.js` (resize, out of range); `tests/suites/permissions.test.js` (role) | Live |
+| GET /api/v1/health | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/status | Gateway REST | `tests/suites/rest.test.js`; `tests/suites-offline/offline-status.test.js` (failed state with reason and fix) | Live |
+| GET /api/v1/versions | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/diagnostics | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/gateway-impact | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/metrics/script-metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/monitoring/metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/logs | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/scripts/save | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live |
+| GET /api/v1/scripts/load/{name} | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/scripts/list | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/scripts/delete/{name} | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` | Live |
+| GET /api/v1/scripts/available | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/packages/status | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels) | Live |
+| POST /api/v1/packages/uninstall/:name | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/packages/verify | Gateway REST | `tests/suites/rest.test.js` | Live |
+| GET /api/v1/packages/search-pypi | Gateway REST | `tests/suites/rest.test.js` (real pypi.org, needs network) | Live |
+| GET /api/v1/packages/pypi-info/{name} | Gateway REST | `tests/suites/rest.test.js` (needs network) | Live |
+| GET /api/v1/distributions | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/distributions/install | Gateway REST | `tests/suites/rest.test.js` (3.12 over the network); `tests/suites-download/restart.test.js` | Live |
+| POST /api/v1/distributions/uninstall | Gateway REST | `tests/suites/rest.test.js` | Live |
+| Removed routes (prometheus, circuit-breaker, alerts, historical) answer 404; admin key and X-Python3-Admin-Key open nothing; standalone.html is gone | Gateway REST | `tests/suites/rest.test.js` | Live |
+| Every route refuses a caller with no credentials | Gateway REST | `tests/suites/rest.test.js` | Live |
+| system.python3.exec() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Exec, ExecVars, ExecError) | Live |
+| system.python3.eval() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Eval, EvalVars) | Live |
+| system.python3.callModule() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallModule) | Live |
+| system.python3.callScript() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallScript, CallScriptKw, CallScriptVersion, CallScriptBadVersion, CallScriptMissing; also from a gateway timer and a tag-change script) | Live |
+| system.python3.getVersion() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetVersion) | Live |
+| system.python3.getPoolStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetPoolStats) | Live |
+| system.python3.isAvailable() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): IsAvailable) | Live |
+| system.python3.example() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Example) | Live |
+| system.python3.getDistributionInfo() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetDistributionInfo) | Live |
+| system.python3.getAvailableScripts() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetAvailableScripts) | Live |
+| system.python3.getExecutionStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetExecutionStats) | Live |
+| system.python3.resizePool() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.checkSyntax() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.getCompletions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
+| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript) | Designer |
+| system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls"; "a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can" (the client's own RPC, `tests/vision-rpc/VisionRpc.java`) | Vision |
+| Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer |
+| Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer |
+| Python3Rpc.saveScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
+| Python3Rpc.deleteScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
+| Python3Rpc.exec | RPC | `tests/designer.js` "Script Console: Run" (from the real Designer's session) | Designer |
+| Python3Rpc.getVersion | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.getPoolStats | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.health | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
+| Python3Rpc.getDiagnostics | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getModuleLogs | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getGatewayImpact | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getVersions | RPC | `tests/designer.js` "Script Console: the Python version selector" (from the real Designer's session) | Designer |
+| Python3Rpc.getDistributions | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.getPackageCatalog | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
+| Python3Rpc.checkSyntax | RPC | `tests/designer.js` "Script Console: the syntax check" (from the real Designer's session) | Designer |
+| Python3Rpc.getCompletions | RPC | `tests/designer.js` "Script Console: Autocomplete" (from the real Designer's session) | Designer |
+| Python3Rpc.createScript | RPC | `tests/designer.js` "Script Console: Save As" (from the real Designer's session) | Designer |
+| Python3Rpc.saveLoadedScript | RPC | `tests/designer.js` "Script Console: Save" (from the real Designer's session) | Designer |
+| Python3Rpc.scriptingCall | RPC | `tests/designer.js` "Ignition Script Console" (from the real Designer's session) | Designer |
+| Dashboard: Python status card (found / not found, where, why, fix) | Web page | `tests/suites/web-ui.test.js`; `tests/suites-offline/offline-status.test.js` | Live |
+| Sidebar: open Dashboard | Web page | `tests/suites/web-ui.test.js` (the page opens on it) | Live |
+| Sidebar: open IDE | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: open Scripts | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: open Python Versions | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: open Packages | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: open Diagnostics | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: open Logs | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: unsaved-changes marker on IDE | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: edit code | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: Run (button and Ctrl+Enter) | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: Save | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: Save As (dialog with name, folder, description; a name already there is refused) | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: Ctrl+S | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: Clear (asks first) | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: open saved script menu / load script | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: unsaved marker in the editor bar | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: code kept when switching views | Web page | `tests/suites/web-ui.test.js` | Live |
+| IDE: autocomplete (Ctrl+Space) | Web page | `tests/suites/web-ui.test.js` | Live |
+| Scripts tree: delete script | Web page | `tests/suites/web-ui.test.js` | Live |
+| Python Versions: Install a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
+| Python Versions: Uninstall a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
+| Packages: Install a catalog package | Web page | `tests/suites/web-ui.test.js` | Live |
+| Packages: Uninstall a package | Web page | `tests/suites/web-ui.test.js` | Live |
+| Packages: PyPI search box | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
+| Role banner: signed in but refused a token | Web page | `tests/suites-offline/offline-status.test.js` | Live |
+| Diagnostics: open (live module log) | Web page | `tests/suites/web-ui.test.js` | Live |
+| Logs view: open | Web page | `tests/suites/web-ui.test.js` | Live |
+| Sidebar: collapse / expand | Web page | `tests/suites/web-pages.test.js` | Live |
+| Dashboard: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
+| Dashboard: Open IDE | Web page | `tests/suites/web-pages.test.js` | Live |
+| Dashboard: Manage Packages | Web page | `tests/suites/web-pages.test.js` | Live |
+| IDE: choose Python version | Web page | `tests/suites/web-pages.test.js` | Live |
+| IDE: toggle split layout | Web page | `tests/suites/web-pages.test.js` | Live |
+| IDE: Output / Errors tabs | Web page | `tests/suites/web-pages.test.js` | Live |
+| IDE: clear output | Web page | `tests/suites/web-pages.test.js` | Live |
+| Scripts: Refresh | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts: Import .py (modal): import, taken name refused, Replace | Web page | `tests/suites/web-ui.test.js` | Live |
+| Scripts: New Folder | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts: New Script (a new name creates the file; an existing name is refused and the script is untouched) | Web page | `tests/suites/web-ui.test.js` | Live |
+| Scripts tree: select script | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts tree: filter | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts tree: refresh | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts tree: expand / collapse folder | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts tree: rename script | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Scripts tree: move script to folder | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Script detail: Copy | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Script detail: Export | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Script detail: Edit | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Script detail: Cancel edit | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Script detail: Save | Web page | `tests/suites/web-scripts.test.js` | Live |
+| Python Versions: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: Verify all | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: Install package (modal: name, version constraint, Use latest, Install, Cancel) | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: Installed / Search tabs (Search tab is used by the PyPI test) | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: filter installed list | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: PyPI result expand, pick version | Web page | `tests/suites/web-pages.test.js` | Live |
+| Packages: PyPI Install | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: raw data expand / collapse | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: log level filter | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: pause log | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: auto-scroll log | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: edit pool size | Web page | `tests/suites/web-pages.test.js` | Live |
+| Logs view: level, filter, pause, auto-scroll, refresh, load more | Web page | `tests/suites/web-pages.test.js` | Live |
+| Toast: close | Web page | `tests/suites/web-pages.test.js` | Live |
+| Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live |
+| Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live |
+| Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer |
+| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" | Designer |
+| Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer |
+| Script Console: Load (Ctrl+O) | Designer | `tests/designer.js` "Script Console: Load" | Designer |
+| Script Console: Save (Ctrl+S) | Designer | `tests/designer.js` "Script Console: Save (Ctrl+S)" and "Script Console: Save over a script someone else changed" | Designer |
+| Script Console: Save As | Designer | `tests/designer.js` "Script Console: Save As" | Designer |
+| Script Console: Clear (Ctrl+L) | Designer | `tests/designer.js` "Script Console: Clear" | Designer |
+| Script Console: Diagnostics | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
+| Script Console: Split | Designer | `tests/designer.js` "Script Console: Split" | Designer |
+| Script Console: Help | Designer | `tests/designer.js` "Script Console: Help" | Designer |
+| Script Console: Theme toggle | Designer | `tests/designer.js` "Script Console: Theme" | Designer |
+| Script Console: Find / Replace (Ctrl+F) | Designer | `tests/designer.js` "Script Console: Find / Replace" | Designer |
+| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" | Designer |
+| Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer |
+| Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
+| Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer |
+| Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer |
+| Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer |
+| Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live |
+| Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
+| Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called) | Live |
+| Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live |
+| Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live |
+| Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live |
+| CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live |
+| Executor timeout watchdog (a run past `ignition.python3.exec.timeout.seconds` is stopped and the pool recovers) | Background job | `tests/suites/exec-timeout.test.js` | Live |
+
+## The Designer suite
+
+`node tests/designer.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway
+with `tests/rig.js` (the Py3Fixture project and scripts, and Python 3.12 installed beside the 3.11 the module downloads, so the
+version selector has a choice), then the real Designer:
+
+- **The Designer** runs in a container built from `tests/designer-image` (the gateway image's own launch client and Linux Java
+  runtime, plus X libraries and GTK). `launch.sh` lets the launch client download the Designer from the gateway, as the
+  native Designer Launcher does, then starts it with `tests/designer-probe/Probe.java` as a Java agent. The probe only reads:
+  where each window, button, text, table row and tree row is, and what it says. It comes from the Camera Driver module's
+  Designer suite, with read-outs added for colour, text selection, split orientation and the editor's syntax notices.
+- **Input** is xdotool on an Xvfb display (1920x1080) with openbox as the window manager, so every click and key goes
+  through X as a person's would. Code goes into the Console by paste (xclip), as a person pastes code in.
+- **Sign-in** is the gateway's `admin` user on the Designer's login window, then the project is opened from Open/Create Project.
+- **Checks** read where the result lands: the `.py` and `.meta.json` files in the gateway container, the Console's output and
+  status bar, the dialog the Designer shows, a file the Designer wrote (Export), the X clipboard (Copy Name).
+
+Each test is named in the inventory. 21 tests; two consecutive runs passed 21/21. Each was break-checked: with the behaviour
+it checks broken on purpose in the module, the test fails (the commit that added the suite lists the breaks).
+
+The Designer suite does not cover:
+
+- **A Designer user without an author role** (saving and deleting refused with the roles named). Only `RpcRoleGateTest.java`
+  covers the RPC role gate, with the session's `ClientReqSession.User` supplied; the suite signs in as `admin` only.
+- **The `system.python3.` tooltips** in the Designer's own Script Console.
+- **Refusals when the gateway is stopped mid-session.**
+
+## The Vision client suite
+
+`node tests/vision.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway with
+`tests/rig.js` and the Py3Fixture project, then a real Vision client of that project:
+
+- **The client** runs in the Designer suite's container (`tests/designer-image`). `launch.sh` with `SCOPE=C` starts it the way
+  the gateway's own `lib/core/launch/legacyClient.sh` does: the gateway image's launch client, scope `C`, main
+  `ClientLaunchHook`, `-Dignition.project=Py3Fixture`, `-Dignition.runtimeOverride=true`. The launch client downloads the
+  client and every module's client jars (this module's `client.jar` among them) from the gateway; the client runs in that JVM,
+  with the same probe agent as the Designer.
+- **Sign-in** is xdotool into the client's own login window (user `admin`). A Vision client signs in against the project's user
+  source, so the fixture carries a `global-props` naming the internal source `default` (`tests/fixtures/vision-global-props.data.bin`,
+  written by Ignition's own `GlobalProps`: `tests/fixtures/tools/GlobalPropsGen.java`).
+- **The calls**: the project's Vision client startup script (`com.inductiveautomation.vision/startup/onStartup.py`) calls the
+  eleven `system.python3` calls a Vision client has (exec, eval, callModule, callScript, and their refusals) and writes each
+  result to `/tmp/py3-proof` on the client's own disk. The suite reads those files out of the client container and asserts the
+  real values (42, 10, 2, and the error texts), then the gateway's audit lines for the client-only calls (user `admin`).
+- **Not signed in**: `tests/vision-rpc/VisionRpc.java`, compiled against the gateway's own `lib/core/common` jars, sends the
+  client's RPC call (`POST /data/rpc/com.gaskony.python3/python3/scriptingCall`, scope `C`, Ignition's `ProtoRpcSerializer`,
+  gzip'd), as captured from the real client. The pre-login handshake issues no session; with no session header the call is
+  refused (403 "Missing session ID"), with a made-up one too ("Invalid session"); after a classic Vision sign-in `callScript`
+  returns 42; after sign-out the same session id is refused ("Invalid session").
+
+3 tests; two consecutive runs passed 3/3. Break-checks: with the `system.python3` registration removed from
+`ClientHook.initializeScriptManager`, the first two fail ("object has no attribute 'python3'"); with `@RpcDelegate.RunsOnClient`
+removed from `scriptingCall`, all three fail ("client is missing required permission"). With the no-user check in
+`requireScriptingRole` disabled, the third test still passes: Ignition 8.3.10 refuses a client with no signed-in user before the
+module is reached, so only `RpcRoleGateTest.aVisionSessionWithNoSignedInUserIsRefusedEverything` fails on that break. The suite's first run found that every
+Vision call was refused by the 8.3 RPC router ("client is missing required permission"); `scriptingCall` now carries
+`@RpcDelegate.RunsOnClient`, and `RpcRoleGateTest.onlyScriptingCallIsOpenToVisionClientsAtTheRouter` holds that no other RPC
+method is open to a client.
+
+The Vision suite does not cover a Vision button or window script (only the client startup script), a Vision user without an
+author role (refused exec, allowed callScript; `RpcRoleGateTest.java` only), or the `system.python3` functions the client does
+not have (the diagnostics functions are gateway and Designer only).
