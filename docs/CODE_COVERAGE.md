@@ -17,7 +17,7 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 567, all passing: 557 gateway (40 test classes), 10 designer (3 classes), 0 common.
+**Tests run:** 619, all passing: 594 gateway (44 test classes), 25 designer (6 classes), 0 common, 0 client (24/12/2026).
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
 ## What the gateway tests cover
