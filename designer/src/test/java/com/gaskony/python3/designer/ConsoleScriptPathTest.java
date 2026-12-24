@@ -30,7 +30,9 @@ class ConsoleScriptPathTest {
 
     private static Python3RestClient client(Python3Rpc rpc) {
         return new Python3RestClient("unused") {
-            @Override Python3Rpc rpc() { return rpc; }
+            @Override Python3Rpc rpc() {
+                return rpc;
+            }
         };
     }
 

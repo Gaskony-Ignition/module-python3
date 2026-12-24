@@ -34,8 +34,12 @@ class RpcRoleGateTest {
     private static Python3RpcHandler handler(boolean designer, Set<String> roles, GatewayHook hook) {
         ClientReqSession s = session(designer);
         return new Python3RpcHandler(hook) {
-            @Override ClientReqSession currentSession() { return s; }
-            @Override Set<String> sessionRoles(ClientReqSession x) { return roles; }
+            @Override ClientReqSession currentSession() {
+                return s;
+            }
+            @Override Set<String> sessionRoles(ClientReqSession x) {
+                return roles;
+            }
         };
     }
 
@@ -81,8 +85,12 @@ class RpcRoleGateTest {
         when(s.isValid()).thenReturn(true);
         when(s.isDesigner()).thenReturn(false);
         Python3RpcHandler h = new Python3RpcHandler(mock(GatewayHook.class)) {
-            @Override ClientReqSession currentSession() { return s; }
-            @Override Set<String> sessionRoles(ClientReqSession x) { return Set.of("Administrator"); }
+            @Override ClientReqSession currentSession() {
+                return s;
+            }
+            @Override Set<String> sessionRoles(ClientReqSession x) {
+                return Set.of("Administrator");
+            }
         };
         for (String f : new String[] {"callScript", "exec", "eval", "callModule"}) {
             assertThatThrownBy(() -> h.requireScriptingRole(f)).isInstanceOf(SecurityException.class)
@@ -221,7 +229,9 @@ class RpcRoleGateTest {
         ClientReqSession s = session(designer);
         when(s.getAttribute(ClientReqSession.SESSION_USER)).thenReturn(authUser);
         return new Python3RpcHandler(hook) {
-            @Override ClientReqSession currentSession() { return s; }
+            @Override ClientReqSession currentSession() {
+                return s;
+            }
         };
     }
 
