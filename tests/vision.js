@@ -78,6 +78,7 @@ async function loginFields() {
 test.before(async () => {
   const g = await gwReady;
   state.url = g.url;
+  state.password = g.password;
   dz.buildImage();
   await dz.startDisplay();
   state.rest = await dz.restSession(g.url, g.password);
@@ -129,4 +130,62 @@ test('the gateway audit log records the Vision client\'s calls under the signed-
   assert.ok(kw && nope, `no audit line for the client's callScript calls: ${r.slice(-1500)}`);
   assert.equal(kw.user, 'admin'); assert.equal(kw.success, true);
   assert.equal(nope.user, 'admin'); assert.equal(nope.success, false); assert.match(nope.error, /Script not found/);
+});
+
+// The client's own RPC call (POST /data/rpc/com.gaskony.python3/python3/scriptingCall, X-Ignition-Session and scope C,
+// gzip'd protobuf), sent by tests/vision-rpc/VisionRpc.java built against the gateway's own Ignition jars. sid '' sends no
+// session header, as a client that has not signed in has none to send.
+let rpcDir;
+function visionRpc(sid, fn, args) {
+  if (!rpcDir) {
+    rpcDir = tmp();
+    run('docker', ['cp', `${GW}:/usr/local/bin/ignition/lib/core/common`, path.join(rpcDir, 'lib')]);
+    run('javac', ['--release', '17', '-d', rpcDir, '-cp', path.join(rpcDir, 'lib', '*'), path.join(__dirname, 'vision-rpc', 'VisionRpc.java')]);
+  }
+  const r = spawnSync('java', ['-cp', `${path.join(rpcDir, 'lib', '*')}${path.delimiter}${rpcDir}`, 'VisionRpc', state.url, sid, fn, JSON.stringify(args)], { encoding: 'utf8' });
+  const line = (r.stdout || '').trim().split('\n').pop();
+  assert.equal(r.status, 0, `VisionRpc failed: ${r.stdout}${r.stderr}`);
+  return JSON.parse(line);
+}
+// What the Vision client sends to sign in (captured from the real client in this suite): JSON, scope C.
+async function visionPost(route, body, sid) {
+  const h = { 'X-Ignition-Scope': 'C', 'Content-Type': 'application/json;charset=UTF-8' };
+  if (sid) h['X-Ignition-Session'] = sid;
+  const r = await fetch(`${state.url}/data/vision/client/${route}`, { method: 'POST', headers: h, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch (e) { /* logout answers with no body */ }
+  return { status: r.status, text, json };
+}
+
+// N32 (review 9): a Vision client that has not signed in, at its login window or after signing out, has no session the
+// RPC route accepts, so it cannot call callScript; a signed-in Vision user still can. The gateway refuses a session with no
+// signed-in user too (Python3RpcHandler.requireScriptingRole, unit-tested by RpcRoleGateTest), but Ignition 8.3.10 issues
+// no such Vision session, so that refusal cannot be reached from here; this test checks the platform's half live.
+test('a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can', async () => {
+  const add = ['Fixture/add', [20, 22], null, null];
+  // what the client does before it shows its login window: the handshake answers "not authorised" and issues no session
+  const hs = await visionPost('handshake/' + PROJECT, { versionHash: 0, locale: 'en-US' });
+  assert.equal(hs.status, 200, hs.text);
+  assert.equal(hs.json.data.authorized, false, hs.text);
+  assert.doesNotMatch(hs.text, /sessionId/i, 'the pre-login handshake must issue no session');
+  // at the login window the client has no session id to send
+  const pre = visionRpc('', 'callScript', add);
+  assert.equal(pre.status, 403, JSON.stringify(pre)); assert.match(pre.error, /Missing session ID/);
+  const madeUp = visionRpc('notASession', 'callScript', add);
+  assert.equal(madeUp.status, 403, JSON.stringify(madeUp)); assert.match(madeUp.error, /Invalid session/);
+  // signed in, as the client signs in: callScript runs
+  const q = `build_number=2026100610&timezone_id=Etc%2FUTC&remote_host=127.0.0.1&project_name=${PROJECT}`;
+  const li = await visionPost(`login/classic?${q}`, { username: 'admin', password: state.password });
+  const sid = li.json && li.json.data && li.json.data.value && li.json.data.value.sessionId;
+  assert.ok(sid, `no session from the Vision sign-in: ${li.status}`);
+  const ok = visionRpc(sid, 'callScript', add);
+  assert.equal(ok.status, 200, JSON.stringify(ok));
+  assert.match(ok.result || '', /^\{/, `the signed-in call was refused: ${JSON.stringify(ok)}`);
+  assert.deepEqual(JSON.parse(ok.result), { success: true, result: 42 });
+  // signed out (the client is back at its login window): the same session id is refused
+  const lo = await visionPost('logout', undefined, sid);
+  assert.equal(lo.status, 200, lo.text);
+  const after = visionRpc(sid, 'callScript', add);
+  assert.equal(after.status, 403, JSON.stringify(after)); assert.match(after.error, /Invalid session/);
 });

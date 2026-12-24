@@ -27,6 +27,7 @@ The gateway web page and its routes need a signed-in gateway user. Within that:
 | Call `system.python3.*` from the Designer Script Console | a Designer session (run on the real 8.3.10 Designer by `tests/designer.js`) |
 | `exec`, `eval`, `callModule` from a Vision client script | one of `ignition.python3.roles.client.exec` (default: the author roles). The gateway checks this on every call (run as an administrator in a real Vision client by `tests/vision.js`; a user without the role is unit-tested only) |
 | `callScript` from a Vision client script | one of `ignition.python3.roles.client.script`; default: any signed-in user, so saved scripts that a project calls keep working in a Vision client |
+| Any `system.python3.*` call from a client session with no signed-in user | refused, before the role lists are read (`RpcRoleGateTest.aVisionSessionWithNoSignedInUserIsRefusedEverything`). Ignition 8.3.10 itself issues a Vision session only at a successful sign-in and removes it at sign-out, so `tests/vision.js` checks live that a client at its login window, or after signing out, has no session the RPC route accepts |
 | Save or delete a script from the Designer | an author role, as for the web page (run as an administrator on the real Designer; a user without the role is unit-tested only) |
 | Designer Script Console and Project Browser | a Designer login |
 
@@ -53,11 +54,13 @@ value from outside) into `exec` or `eval`. Save a script and give the input to `
 ## What is logged
 
 Each execution through `exec`, `eval`, `callModule` or `callScript` appends one JSON object per line to
-`logs/python3-audit-<date>.log`: time, user (for Designer calls; "no user" for gateway scripts), address, a SHA-256 of
+`logs/python3-audit-<date>.log`: time, user (for Designer and Vision client calls; "no user" for gateway scripts), address, a SHA-256 of
 the code, whether it succeeded, how long it took, and the error. That file holds a hash, not the code; a call made
 through the REST API (the web page) also writes the code to the gateway log at INFO level.
 
 ## Reporting a problem
 
-Open a private security advisory on the repository's GitHub **Security** tab. This is independent software with no
+Report it privately: private vulnerability reporting is on for this repository. On its GitHub **Security** tab choose
+**Report a vulnerability**, or go straight to
+<https://github.com/Gaskony-Ignition/module-python3/security/advisories/new>. This is independent software with no
 guaranteed support (see [NOTICE.md](NOTICE.md)).

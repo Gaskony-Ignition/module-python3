@@ -310,6 +310,11 @@ public class Python3RpcHandler implements Python3Rpc {
         if (session.isDesigner()) {
             return;
         }
+        // A non-Designer session must carry a signed-in user before any role list is read, so an empty list
+        // ("any signed-in user") can never admit a session that has none.
+        if (!hasSignedInUser(session)) {
+            throw new SecurityException("Sign in first: system.python3." + function + " from a Vision client needs a signed-in user.");
+        }
         boolean savedScript = "callScript".equals(function);
         Set<String> need = savedScript ? RoleResolver.clientScriptRoles() : RoleResolver.clientExecRoles();
         if (savedScript && need.isEmpty()) {
@@ -782,6 +787,12 @@ public class Python3RpcHandler implements Python3Rpc {
             return new java.util.LinkedHashSet<>(((com.inductiveautomation.ignition.common.user.AuthenticatedUser) u).getRoles());
         }
         return java.util.Collections.emptySet();
+    }
+
+    /** Whether the session carries a signed-in user (what Ignition 8.3 stores at a Designer or Vision login). */
+    static boolean hasSignedInUser(ClientReqSession session) {
+        Object u = session.getAttribute(ClientReqSession.SESSION_USER);
+        return u instanceof ClientReqSession.User || u instanceof com.inductiveautomation.ignition.common.user.AuthenticatedUser;
     }
 
     /** The author-role check REST applies, for the RPCs that change scripts. Fails closed. */

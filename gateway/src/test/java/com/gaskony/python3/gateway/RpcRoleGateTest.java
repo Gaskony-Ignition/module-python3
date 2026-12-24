@@ -27,6 +27,7 @@ class RpcRoleGateTest {
         ClientReqSession s = mock(ClientReqSession.class);
         when(s.isValid()).thenReturn(true);
         when(s.isDesigner()).thenReturn(designer);
+        when(s.getAttribute(ClientReqSession.SESSION_USER)).thenReturn(mock(ClientReqSession.User.class));
         return s;
     }
 
@@ -71,6 +72,22 @@ class RpcRoleGateTest {
                 .hasMessageContaining("Vision client").hasMessageContaining("Administrator");
         }
         assertThatCode(() -> h.requireScriptingRole("callScript")).doesNotThrowAnyException();
+    }
+
+    /** N32: with the default empty callScript role list, a Vision session with no user attribute is still refused. */
+    @Test
+    void aVisionSessionWithNoSignedInUserIsRefusedEverything() {
+        ClientReqSession s = mock(ClientReqSession.class);
+        when(s.isValid()).thenReturn(true);
+        when(s.isDesigner()).thenReturn(false);
+        Python3RpcHandler h = new Python3RpcHandler(mock(GatewayHook.class)) {
+            @Override ClientReqSession currentSession() { return s; }
+            @Override Set<String> sessionRoles(ClientReqSession x) { return Set.of("Administrator"); }
+        };
+        for (String f : new String[] {"callScript", "exec", "eval", "callModule"}) {
+            assertThatThrownBy(() -> h.requireScriptingRole(f)).isInstanceOf(SecurityException.class)
+                .hasMessageContaining("signed-in user");
+        }
     }
 
     @Test
