@@ -1,6 +1,6 @@
 # Code Coverage Report
 
-**Generated:** 23/12/2026, from a clean `./gradlew test --rerun-tasks jacocoTestReport` at v5.0.0
+**Generated:** 24/12/2026, from a clean `./gradlew --no-daemon test --rerun-tasks` (which writes `jacocoTestReport`) at v5.0.0
 **Tool:** JaCoCo 0.8.16 (`jacoco { toolVersion }` in `gateway/build.gradle.kts`)
 
 These are unit-test numbers only. The live suites (a real gateway and browser) are described in
@@ -10,14 +10,14 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 | Metric | Missed | Covered | Percentage |
 |--------|--------|---------|------------|
-| Instructions | 9,252 | 14,569 | 61.2% |
-| Branches | 1,123 | 944 | 45.7% |
-| Lines | 2,119 | 3,333 | 61.1% |
-| Methods | 178 | 463 | 72.2% |
+| Instructions | 9,701 | 15,950 | 62.2% |
+| Branches | 1,203 | 1,188 | 49.7% |
+| Lines | 2,215 | 3,608 | 62.0% |
+| Methods | 180 | 509 | 73.9% |
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 619, all passing: 594 gateway (44 test classes), 25 designer (6 classes), 0 common, 0 client (24/12/2026).
+**Tests run:** 620, all passing: 595 gateway (44 test classes), 25 designer (6 classes), 0 common, 0 client (24/12/2026).
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
 ## What the gateway tests cover

@@ -52,6 +52,12 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **`system.python3.*` from a Vision client was refused on every call** ("client is missing required permission"): Ignition's
   8.3 RPC router lets a client session reach only methods marked `RunsOnClient`. `scriptingCall` is now marked; the module's
   role check then decides (author role for exec, eval and callModule; a login for callScript). Found by the new Vision suite.
+- A client session with no signed-in user is refused every `system.python3.*` call before the role lists are read, so the
+  empty default `callScript` list ("any signed-in user") cannot admit it (review 9, N32; defence in depth: Ignition 8.3.10
+  issues a Vision session only at sign-in). Unit-tested; the Vision suite checks live that a client that has not signed in, or
+  has signed out, is refused and a signed-in one is not.
+- `SECURITY.md` links the repository's private advisory form (`Gaskony-Ignition/module-python3`) and says the audit line
+  records the user for Vision client calls as well as Designer ones.
 - A refused case-only folder rename (two folders differing only by case, both holding an entry of the same name) no longer
   leaves a new empty folder or moves a first level before refusing; the message names the two folders that clash.
 - **Project Browser Delete did nothing** (script and folder): the confirmation could not be made with no parent window and threw a
