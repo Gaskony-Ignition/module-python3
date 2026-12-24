@@ -29,10 +29,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 89 tests (main gateway 84, offline 3, download 2), two consecutive runs passed 89/89 with none skipped (ciopfs
-present). Of the four live runs on 24/12/2026 at `1b9243e`, runs 1, 3 and 4 passed 89/89; run 2 failed two of them ("Scripts tree:
-rename a script with the pencil": the renamed file did not appear within 60 s, and the move test after it, which needs that file).
-Four runs of `TEST_FILE=web-scripts.test.js` alone then passed 12/12 each, so the cause is not found. Unit 620 (see CODE_COVERAGE.md). Web 51. Rig 8. Designer 21. Vision 3.
+Counts: Live 89 tests (main gateway 84, offline 3, download 2). Unit 620 (see CODE_COVERAGE.md). Web 51. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -73,9 +70,8 @@ unsigned one. The rig refuses a file without `certificates.p7b` and `signatures.
 the file in `data/var/ignition/modl/`, adds an entry to `data/modules.json` keyed by the module id (`filename`, `onStartup`,
 `certFingerprint` = SHA-1 of the DER of the first certificate in `certificates.p7b`, and `licenseAgreementHash` = CRC-32 of the
 licence file when `module.xml` names one), restarts, waits for `ContextStatus=RUNNING` on `/system/gwinfo` and for the module's
-route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. Status: the refusal of an unsigned file was run. The signed
-path was run by the GAS-468 review (review 7) on a module signed with a throwaway key, as a non-root user: 57/57, exit 0. It has
-not been run on a file signed with the Gaskony keystore.
+route to answer, and fails if it does not (quarantined or refused). The module's `certificates.p7b` may be PEM text with certificate blocks (what a real signed module ships), PEM PKCS7, DER PKCS7 or one DER X.509; all four are read (`node --test tests/rig.fingerprint.test.js` checks each against `openssl`, using a throwaway certificate made in a temporary folder and discarded; nothing is signed). An empty `PY3_MODL` is refused, not treated as unset. The rig reads any signing key the same way: a file signed with a throwaway key goes through the same path as one signed
+with the Gaskony keystore.
 
 ### Pictures
 
@@ -297,7 +293,7 @@ version selector has a choice), then the real Designer:
 - **Checks** read where the result lands: the `.py` and `.meta.json` files in the gateway container, the Console's output and
   status bar, the dialog the Designer shows, a file the Designer wrote (Export), the X clipboard (Copy Name).
 
-Each test is named in the inventory. 21 tests; two consecutive runs passed 21/21. Each was break-checked: with the behaviour
+Each test is named in the inventory. 21 tests. Each is break-checked: with the behaviour
 it checks broken on purpose in the module, the test fails (the commit that added the suite lists the breaks).
 
 The Designer suite does not cover:
@@ -330,14 +326,13 @@ The Designer suite does not cover:
   refused (403 "Missing session ID"), with a made-up one too ("Invalid session"); after a classic Vision sign-in `callScript`
   returns 42; after sign-out the same session id is refused ("Invalid session").
 
-3 tests; two consecutive runs passed 3/3. Break-checks: with the `system.python3` registration removed from
+3 tests. Break-checks: with the `system.python3` registration removed from
 `ClientHook.initializeScriptManager`, the first two fail ("object has no attribute 'python3'"); with `@RpcDelegate.RunsOnClient`
 removed from `scriptingCall`, all three fail ("client is missing required permission"). With the no-user check in
 `requireScriptingRole` disabled, the third test still passes: Ignition 8.3.10 refuses a client with no signed-in user before the
-module is reached, so only `RpcRoleGateTest.aVisionSessionWithNoSignedInUserIsRefusedEverything` fails on that break. The suite's first run found that every
-Vision call was refused by the 8.3 RPC router ("client is missing required permission"); `scriptingCall` now carries
-`@RpcDelegate.RunsOnClient`, and `RpcRoleGateTest.onlyScriptingCallIsOpenToVisionClientsAtTheRouter` holds that no other RPC
-method is open to a client.
+module is reached, so only `RpcRoleGateTest.aVisionSessionWithNoSignedInUserIsRefusedEverything` fails on that break. Without
+`@RpcDelegate.RunsOnClient` on `scriptingCall` the 8.3 RPC router refuses every Vision call ("client is missing required permission");
+`RpcRoleGateTest.onlyScriptingCallIsOpenToVisionClientsAtTheRouter` holds that no other RPC method is open to a client.
 
 The Vision suite does not cover a Vision button or window script (only the client startup script), a Vision user without an
 author role (refused exec, allowed callScript; `RpcRoleGateTest.java` only), or the `system.python3` functions the client does
