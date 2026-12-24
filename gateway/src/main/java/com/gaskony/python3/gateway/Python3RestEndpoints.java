@@ -250,6 +250,16 @@ public final class Python3RestEndpoints {
         return isGatewayAuthenticated(req) ? RouteAccess.GRANTED : RouteAccess.UNAUTHORIZED;
     }
 
+    /**
+     * Access to {@code POST /auth/session}: a gateway login, and no run limit. Issuing the web page's token runs no Python,
+     * and the page asks for one at every load: counted against the per-address run limit, a page opened in a busy minute
+     * (anything else running from the same address, such as a proxy in front of several users) was refused its token
+     * and then could not save, rename or delete anything until reloaded. The handler still checks the user's roles.
+     */
+    static RouteAccess checkSessionPermission(RequestContext req) {
+        return isGatewayAuthenticated(req) ? RouteAccess.GRANTED : RouteAccess.UNAUTHORIZED;
+    }
+
     // NOTE: Legacy getSecurityMode removed in v2.6.0
     // Use determineSecurityMode() which returns SecurityMode enum
 
@@ -704,7 +714,7 @@ public final class Python3RestEndpoints {
             .handler(exec::handleCreateSession)
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
+            .accessControl(Python3RestEndpoints::checkSessionPermission)  // AUTH (not counted against the run limit)
             .mount();
 
         // POST /data/python3integration/api/v1/exec - Execute Python code

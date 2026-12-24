@@ -178,3 +178,34 @@ test('Scripts: New Folder, then New Script inside it, creates the file in that f
   await page.getByRole('button', { name: 'New Script' }).click();
   await env.waitFor(() => disk('WtG/wt_in_new_folder.py'), 'the script in the new folder');
 });
+
+// The run limit (100 a minute) is kept per address, and everything from one address counts together: here the browser and
+// the suites, all from 127.0.0.1; on a site, every user behind one proxy. The page's session request must not be one of
+// them, or a page opened in a busy minute is refused its token and cannot save, so a rename never lands. This fills that
+// minute's limit with real runs from the same address first, then renames from a freshly loaded page.
+test('Scripts tree: a page opened after 100 runs in a minute from the same address still renames a script', async () => {
+  assert.equal((await save({ name: 'wt_busy', code: 'result = 5' })).json.success, true);
+  const evalNow = () => bare(env.url, 'POST', API + '/eval', { expression: '1+1' }, hdrs);
+  let refused = null;
+  for (let i = 0; i < 150 && !refused; i++) {
+    const r = await evalNow();
+    if (/Rate limit exceeded/.test(r.text)) refused = r;
+    else assert.equal(r.status, 200, `eval ${i} answered ${r.status}: ${r.text}`);
+  }
+  assert.ok(refused, 'the run limit was reached (150 runs in a row were all accepted)');
+  try {
+    await openScripts();
+    await row('wt_busy').hover();
+    await page.locator('span[aria-label="Rename wt_busy"]').click();
+    await page.locator('.script-tree-rename-input').fill('wt_busy2');
+    await page.keyboard.press('Enter');
+    await env.waitFor(() => disk('wt_busy2.py'), 'the renamed file', 30).catch(async (e) => {
+      const banner = page.getByTestId('role-banner');
+      throw new Error(`${e.message}; the page's banner: ${(await banner.count()) ? await banner.innerText() : '(none)'}`);
+    });
+    assert.equal(disk('wt_busy.py'), null);
+  } finally {
+    // leave the limit as it was for the suites after this one: wait for the minute to pass
+    await env.waitFor(async () => (await evalNow()).status === 200, 'the run limit to reset', 90);
+  }
+});

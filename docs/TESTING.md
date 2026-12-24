@@ -29,7 +29,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 89 tests (main gateway 84, offline 3, download 2). Unit 620 (see CODE_COVERAGE.md). Web 51. Rig 8. Designer 21. Vision 3.
+Counts: Live 90 tests (main gateway 85, offline 3, download 2). Unit 620 (see CODE_COVERAGE.md). Web 51. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -105,7 +105,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
-| POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403) | Live |
+| POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403); `tests/suites/web-scripts.test.js` (a page opened after the run limit is reached still gets its token and renames a script) | Live |
 | POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live |

@@ -49,6 +49,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- **A web page opened in a busy minute could not save, rename or delete.** `POST /auth/session` counted against the
+  100-a-minute run limit, which is kept per address, so anything else running from that address (another tab, a script,
+  every user behind one proxy) could get the page refused its token ("Rate limit exceeded"), and every change it then sent
+  failed. Issuing the token runs nothing and is no longer counted; `exec`, `eval`, `call-module`, `call-script`, `example`
+  and `check-syntax` still are.
 - **`system.python3.*` from a Vision client was refused on every call** ("client is missing required permission"): Ignition's
   8.3 RPC router lets a client session reach only methods marked `RunsOnClient`. `scriptingCall` is now marked; the module's
   role check then decides (author role for exec, eval and callModule; a login for callScript). Found by the new Vision suite.
