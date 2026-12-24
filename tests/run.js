@@ -15,6 +15,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { withGateway, tmp } = require('./rig');
 const fixture = require('./fixtures/project');
+const { chromium, login, pageFetch, API } = require('./lib/gateway');
+
+// GET /status as the gateway's admin once the module has left 'starting' (up to 5 minutes: a first start may download Python).
+async function pythonState(url, password) {
+  const browser = await chromium.launch();
+  try {
+    const { page } = await login(browser, url, password);
+    for (let i = 0; i < 300; i++) {
+      const r = await pageFetch(page, 'GET', API + '/status', undefined, {});
+      if (r.json && r.json.state && r.json.state !== 'starting') return r.json;
+      await new Promise((res) => setTimeout(res, 1000));
+    }
+    return { state: 'starting', reason: 'still starting after 5 minutes' };
+  } finally { await browser.close(); }
+}
 
 (async () => {
   const projects = [fixture.build(tmp())];
@@ -40,6 +55,11 @@ const fixture = require('./fixtures/project');
       if (process.env.TEST_FILE && process.env.TEST_FILE.startsWith('offline-')) return;
       const args = ['--test', '--test-concurrency=1', '--test-timeout=600000'];
       if (process.env.TEST_PATTERN) args.push('--test-name-pattern', process.env.TEST_PATTERN);
+      // The module's route answers as soon as its hook starts, but the module finds (or downloads) its Python and starts the
+      // pool after that. The suites test a running Python, so they start when GET /status leaves 'starting'; a gateway whose
+      // Python failed stops the run here with the module's own reason.
+      const st = await pythonState(g.url, g.password);
+      if (st.state !== 'ready') throw new Error(`the main gateway has no Python: GET /status says ${JSON.stringify(st)}`);
       const r = runTests([...args, ...files.map((f) => path.join(dir, f))], { ...process.env, GATEWAY_URL: g.url, GATEWAY_PASSWORD: g.password, GATEWAY_CONTAINER: g.name, PY3_CASEFOLD: g.caseFold ? '1' : '' });
       if (r.status !== 0) failed = true;
     },
