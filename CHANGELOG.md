@@ -23,7 +23,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ### Added
 - **`system.python3.*` in the Designer Script Console and in Vision client scripts**, with script hints, over module
-  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. Run in the real 8.3.10 Designer by `tests/designer.js`; **no Vision client has been run.**
+  RPC (new `client` scope and hook, which now declares a dependency on the Vision module). The docs told users to try them there; they did not exist. Run in the real 8.3.10 Designer by `tests/designer.js` and in a real 8.3.10 Vision client by `tests/vision.js`.
 - `callScript(path, args)` (two arguments). Jython chooses overloads by argument count and the natural call failed
   with "expected 1 or 3 args; got 2". `callScript(path, args, kwargs, pythonVersion)` runs on a chosen Python, and a
   script runs on the Python saved with it. An unavailable version is now an error, not a silent fallback to the default.
@@ -49,6 +49,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - The audit log now records `callScript`, and is one JSON object per line as documented.
 
 ### Fixed
+- **`system.python3.*` from a Vision client was refused on every call** ("client is missing required permission"): Ignition's
+  8.3 RPC router lets a client session reach only methods marked `RunsOnClient`. `scriptingCall` is now marked; the module's
+  role check then decides (author role for exec, eval and callModule; a login for callScript). Found by the new Vision suite.
+- A refused case-only folder rename (two folders differing only by case, both holding an entry of the same name) no longer
+  leaves a new empty folder or moves a first level before refusing; the message names the two folders that clash.
 - **Project Browser Delete did nothing** (script and folder): the confirmation could not be made with no parent window and threw a
   NullPointerException. It now asks and deletes.
 - **Ctrl+Enter in the Script Console editor did not run the code**: the editor binds Ctrl+Enter to complete-word, and its own binding

@@ -64,7 +64,8 @@ just drop `.py` files into the folder tree.
 - **Designer ↔ Gateway auth**: ALL Designer↔Gateway communication goes over the
   authenticated **module RPC** channel (`Python3Rpc` in common, `Python3RpcHandler`
   in gateway, `GatewayConnection.getRpcInterface` in designer); the RPC gate
-  requires a Designer session (`requireDesignerSession`). The REST API remains for
+  requires a Designer session (`requireDesignerSession`), except `scriptingCall`, which Vision clients reach
+  (`@RpcDelegate.RunsOnClient`) and which `requireScriptingRole` gates. The REST API remains for
   the browser Web UI (Bearer token / session auth). The Designer has NO management
   surfaces — packages/versions/pool control are web-UI-only (charter §3); the
   Designer's diagnostics + environment views are read-only.

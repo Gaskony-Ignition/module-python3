@@ -11,13 +11,15 @@ response body).
 | Live | `cd tests && npm ci && npx playwright install chromium && cd .. && ./gradlew assemble && node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
-| Rig | `node --test tests/rig.fingerprint.test.js` |
+| Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
 | Designer | `./gradlew assemble && node tests/designer.js` |
+| Vision | `./gradlew assemble && node tests/vision.js` |
 | Release | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker, Node 22, and Java 17+ for the build.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
-Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading, no gateway. Designer: the real 8.3.10 Designer in a
+Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading and its temporary folders, no gateway. Vision: a real
+8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
 wmctrl and openbox. Release: the signed module (see below); `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`.
 
@@ -47,12 +49,12 @@ with code 3 (not 0). On a gateway that cannot reach the internet these are not r
 Python Versions install and uninstall; and the restart test in `tests/suites-download/` (it fails, not skips, without the network).
 
 The gateway's decision on who may use the module RPC (`Python3RpcHandler`) is exercised live for an administrator's Designer
-session by the Designer suite. A refused session (a Designer user with no author role) and Vision callers are covered by
-`RpcRoleGateTest.java` only, with the session supplied.
+session by the Designer suite, and for an administrator's Vision client session by the Vision suite. A refused session (a
+Designer or Vision user with no author role) is covered by `RpcRoleGateTest.java` only, with the session supplied.
 
 Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart with the module's own downloaded Python) and `tests/suites-offline/`
 (first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run
-in: a Perspective page with one button per function, a gateway timer script and a tag-change script.
+in: a Perspective page with one button per function, a gateway timer script, a tag-change script and a Vision client startup script.
 
 Unit suite counts and coverage numbers are in [CODE_COVERAGE.md](CODE_COVERAGE.md).
 
@@ -96,8 +98,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-170 actions, one row each; 169 covered by a live test, 1 uncovered (`system.python3.*` from a Vision client, which is not run
-here). A covered row names the test file.
+170 actions, one row each, all 170 covered by a live test. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
@@ -156,7 +157,7 @@ here). A covered row names the test file.
 | system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript) | Designer |
-| system.python3.* from Vision client scripts (ClientHook) | Vision client | uncovered (no Vision client is run here; unit: ClientFunctionsJsonTest.java covers the JSON each way) |  |
+| system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls" | Vision |
 | Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer |
 | Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer |
 | Python3Rpc.saveScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
@@ -299,7 +300,30 @@ The Designer suite does not cover:
 - **The `system.python3.` tooltips** in the Designer's own Script Console.
 - **Refusals when the gateway is stopped mid-session.**
 
-**Vision client.** No Vision client is run. A Vision client is launched from the gateway's Vision client launcher, and the
-suite does not set that up. So the Vision row is uncovered and the Vision hook has never been started in a client. The
-gateway-side role rule for Vision callers is covered by `RpcRoleGateTest.java` only. The module declares a dependency on
-the Vision module for the client scope (`moduleDependencies` in `build.gradle.kts`).
+## The Vision client suite
+
+`node tests/vision.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway with
+`tests/rig.js` and the Py3Fixture project, then a real Vision client of that project:
+
+- **The client** runs in the Designer suite's container (`tests/designer-image`). `launch.sh` with `SCOPE=C` starts it the way
+  the gateway's own `lib/core/launch/legacyClient.sh` does: the gateway image's launch client, scope `C`, main
+  `ClientLaunchHook`, `-Dignition.project=Py3Fixture`, `-Dignition.runtimeOverride=true`. The launch client downloads the
+  client and every module's client jars (this module's `client.jar` among them) from the gateway; the client runs in that JVM,
+  with the same probe agent as the Designer.
+- **Sign-in** is xdotool into the client's own login window (user `admin`). A Vision client signs in against the project's user
+  source, so the fixture carries a `global-props` naming the internal source `default` (`tests/fixtures/vision-global-props.data.bin`,
+  written by Ignition's own `GlobalProps`: `tests/fixtures/tools/GlobalPropsGen.java`).
+- **The calls**: the project's Vision client startup script (`com.inductiveautomation.vision/startup/onStartup.py`) calls the
+  eleven `system.python3` calls a Vision client has (exec, eval, callModule, callScript, and their refusals) and writes each
+  result to `/tmp/py3-proof` on the client's own disk. The suite reads those files out of the client container and asserts the
+  real values (42, 10, 2, and the error texts), then the gateway's audit lines for the client-only calls (user `admin`).
+
+2 tests; two consecutive runs passed 2/2. Break-check: with the `system.python3` registration removed from
+`ClientHook.initializeScriptManager`, both fail ("object has no attribute 'python3'"). The suite's first run found that every
+Vision call was refused by the 8.3 RPC router ("client is missing required permission"); `scriptingCall` now carries
+`@RpcDelegate.RunsOnClient`, and `RpcRoleGateTest.onlyScriptingCallIsOpenToVisionClientsAtTheRouter` holds that no other RPC
+method is open to a client.
+
+The Vision suite does not cover a Vision button or window script (only the client startup script), a Vision user without an
+author role (refused exec, allowed callScript; `RpcRoleGateTest.java` only), or the `system.python3` functions the client does
+not have (the diagnostics functions are gateway and Designer only).
