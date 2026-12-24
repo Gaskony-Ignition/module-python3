@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const env = require('../lib/env');
-const { chromium, login, pageFetch, API, AUTH } = require('../lib/gateway');
+const { chromium, login, pageFetch, bare, API, AUTH } = require('../lib/gateway');
 
 const SCRIPTS = '/usr/local/bin/ignition/data/python3-integration/scripts';
 const NETWORK = !!process.env.PY3_RIG_PROXY || process.env.PY3_RIG_NETWORK === '1';
@@ -11,6 +11,15 @@ const needNet = { skip: NETWORK ? false : 'needs outbound network (set PY3_RIG_P
 
 let browser; let page; let hdrs;
 const call = (m, p, b) => pageFetch(page, m, API + p, b, hdrs);   // another person's edit, made through the REST API
+// Waits until the gateway's file watcher has seen a script deleted out of band: polled from Node with the suite's Bearer token,
+// not from the page, which a JavaScript dialog holds (review 8, N28: it was a fixed 4 s sleep).
+async function watcherSawDelete(folderPath, name) {
+  await env.waitFor(async () => {
+    const r = await bare(env.url, 'GET', API + '/scripts/list', undefined, hdrs);
+    assert.equal(r.status, 200, `scripts/list from Node answered ${r.status}: ${r.text}`);
+    return !r.json.scripts.some((s) => s.folderPath === folderPath && s.name === name);
+  }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
+}
 test.before(async () => {
   browser = await chromium.launch();
   ({ page } = await login(browser, env.url, env.password));
@@ -224,7 +233,7 @@ test('IDE: Overwrite after a refusal does not bring back a script deleted while 
     asked.push(d.message());
     if (asked.length === 1) {
       env.exec(`rm -f ${SCRIPTS}/UiRace/race1.py ${SCRIPTS}/UiRace/race1.meta.json`);
-      await new Promise((r) => setTimeout(r, 4000));   // the gateway's file watcher sees the delete (the page is blocked by the dialog, so no call from it)
+      await watcherSawDelete('UiRace', 'race1');
     }
     await d.accept();
   };

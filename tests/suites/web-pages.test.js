@@ -218,8 +218,25 @@ test('Logs view: level, filter, pause, auto-scroll, Refresh, Load more', async (
   await page.locator('[title="Auto-scroll disabled"]').waitFor();
   await page.locator('.logs-autoscroll-btn').click();
   await Promise.all([answered(/\/api\/v1\/logs/), page.locator('.logs-refresh-btn').click()]);
+  // Load more: the page asks for 100 lines and shows the button when the gateway says there are more (review 8, N27: the
+  // button was clicked only if it happened to be there). The gateway is given more than 100 log lines first (each session
+  // request logs lines), then the button must be there, and a click must add the next, older rows below.
+  for (let i = 0; i < 40; i++) {
+    const r = await call('GET', '/logs?lines=101');
+    if (r.json && (r.json.data || r.json).count >= 101) break;
+    await pageFetch(page, 'POST', AUTH, { client_id: 'web-pages-logs' });
+  }
+  await page.locator('.logs-pause-btn').click();   // paused, so the 5 s auto-refresh does not put back the first 100 rows
+  await page.locator('[title="Resume live logs"]').waitFor();
+  await Promise.all([answered(/\/api\/v1\/logs/), page.locator('.logs-refresh-btn').click()]);
   const more = page.locator('.logs-load-more-btn');
-  if (await more.count()) { await Promise.all([answered(/\/api\/v1\/logs/), more.click()]); }
+  await more.waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('.logs-entry').count(), 100);
+  const [r2] = await Promise.all([page.waitForResponse((x) => /\/api\/v1\/logs\?.*after=\d+/.test(x.url()) && x.status() === 200, { timeout: 30000 }), more.click()]);
+  const added = ((await r2.json()).data || (await r2.json())).entries.length;
+  assert.ok(added > 0, 'the gateway sent older rows');
+  await page.waitForFunction((n) => document.querySelectorAll('.logs-entry').length === n, 100 + added, { timeout: 10000 });
+  await page.locator('.logs-pause-btn').click();
 });
 
 test('Toast: a failure toast appears and its close button removes it', async () => {
