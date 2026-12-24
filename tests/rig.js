@@ -40,6 +40,19 @@ function sh(cmd, args, opts = {}) {
 }
 const docker = (...a) => sh('docker', a);
 
+// Temporary folders the rig makes, removed when the process ends (review 8, N24). Not with KEEP_GATEWAY or REUSE_GATEWAY: a
+// kept gateway still mounts the proxy trust store from one of them.
+const made = [];
+function mkTmp(prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  made.push(d);
+  return d;
+}
+process.on('exit', () => {
+  if (process.env.KEEP_GATEWAY || process.env.REUSE_GATEWAY) return;
+  for (const d of made) fs.rmSync(d, { recursive: true, force: true });
+});
+
 function findModl() {
   // an empty PY3_MODL must not fall back to the unsigned build: a release run that silently tests the wrong file is worse than none
   if ('PY3_MODL' in process.env && !process.env.PY3_MODL) throw new Error('PY3_MODL is set but empty');
@@ -71,6 +84,14 @@ function fingerprintOf(buf) {
   const text = buf.toString('latin1');
   let first = (text.match(BLOCK) || [])[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-p7b-'));
+  try {
+    return fingerprintIn(dir, buf, text, first);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+function fingerprintIn(dir, buf, text, first) {
+  const BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/;
   const file = path.join(dir, 'in');
   fs.writeFileSync(file, buf);
   const openssl = (args) => spawnSync('openssl', args, { encoding: 'utf8' });
@@ -130,7 +151,7 @@ async function commission(url) {
 // and reported as skipped) when they are not there.
 function mountCaseFold() {
   if (spawnSync('sh', ['-c', 'command -v ciopfs && test -e /dev/fuse']).status !== 0) return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-cf-'));
+  const dir = mkTmp('py3-cf-');
   const src = path.join(dir, 'src');
   const mnt = path.join(dir, 'mnt');
   fs.mkdirSync(src); fs.mkdirSync(mnt);
@@ -205,7 +226,7 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     IMAGE, '-n', 'py3', '-m', '2048', '--', ...(process.env.PY3_MODL ? [] : ['-Dignition.allowunsignedmodules=true']), ...pyArgs, ...proxyJvm, ...jvmArgs);
   try {
     await until(url, (s) => s.state === 'RUNNING', 'RUNNING after first start');
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-e2e-'));
+    const tmp = mkTmp('py3-e2e-');
     const signed = !!process.env.PY3_MODL;
     const inContainer = signed ? `${HOME}/data/var/ignition/modl/${path.basename(findModl())}` : `${HOME}/user-lib/modules/Python3-unsigned.modl`;
     if (signed) docker('exec', '-u', '0', name, 'mkdir', '-p', path.dirname(inContainer));
@@ -254,7 +275,7 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
 
 // A Java trust store holding the proxy's CA bundle (the JVM must trust what the proxy re-signs with).
 function makeTrustStore(pemFile) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-ca-'));
+  const dir = mkTmp('py3-ca-');
   const jks = path.join(dir, 'proxy-ca.jks');
   const certs = fs.readFileSync(pemFile, 'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) || [];
   certs.forEach((c, i) => {
@@ -277,5 +298,5 @@ function makeCtx(url, password, name) {
   };
 }
 
-const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'py3-fx-'));
-module.exports = { fingerprintOf, withGateway, tmp, REPO, until, status, HOME, MODULE_ID };
+const tmp = () => mkTmp('py3-fx-');
+module.exports = { fingerprintOf, makeTrustStore, withGateway, tmp, REPO, until, status, HOME, MODULE_ID };

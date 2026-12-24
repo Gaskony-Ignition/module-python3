@@ -10,6 +10,7 @@ const path = require('node:path');
 const { fingerprintOf } = require('./rig');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'py3-fp-'));
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const ossl = (...a) => { const r = spawnSync('openssl', a, { encoding: 'utf8', cwd: dir }); assert.equal(r.status, 0, r.stderr); return r.stdout; };
 ossl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'k.pem', '-out', 'c.pem', '-subj', '/CN=rig-fingerprint-selftest', '-days', '1');
 const expected = ossl('x509', '-in', 'c.pem', '-noout', '-fingerprint', '-sha1').trim().split('=')[1].replace(/:/g, '').toLowerCase();
