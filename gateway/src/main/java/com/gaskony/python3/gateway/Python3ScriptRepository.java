@@ -20,6 +20,7 @@ import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,10 +43,8 @@ import java.util.stream.Collectors;
  * not an Ignition project resource. The legacy single {@code index.json} blob is
  * migrated to the per-file layout automatically on first startup.</p>
  *
- * <p>Because the {@code .py} file is now the source of truth and filesystem write
- * access is the trust boundary, the HMAC signature is recomputed from the file's
- * current contents on load — so a hand-edited script always verifies. The signature
- * remains in the API/RPC responses for compatibility.</p>
+ * <p>The {@code .py} file is the source of truth and filesystem write access is the
+ * trust boundary, so a hand-edited script loads as written.</p>
  */
 public class Python3ScriptRepository {
 
@@ -55,10 +54,23 @@ public class Python3ScriptRepository {
     private static final String META_EXT = ".meta.json";
 
     private final Path scriptsDirectory;
+
+    /** The module's data folder (data/python3-integration); scripts live in its scripts/ subfolder. */
+    public Path getBaseDirectory() {
+        return scriptsDirectory.getParent();
+    }
+
     private final Path legacyIndexFile;
 
     /** Replaced atomically on each reload; reads always see a consistent snapshot. */
     private volatile Map<String, SavedScript> scriptIndex = new HashMap<>();
+    private volatile List<String> nameCollisions = List.of();
+    /** Test seam: runs once, on the watcher thread, as it enters its debounce window (so a test can act inside it without a sleep). */
+    private volatile Runnable debounceHook;
+
+    void setDebounceHookForTesting(Runnable hook) {
+        this.debounceHook = hook;
+    }
 
     private WatchService watchService;
     private Thread watcherThread;
@@ -93,23 +105,96 @@ public class Python3ScriptRepository {
      */
     public SavedScript saveScript(String name, String code, String description, String author,
                                   String folderPath, String version) throws IOException {
+        return saveScript(name, code, description, author, folderPath, version, null);
+    }
+
+    /**
+     * As above, and {@code pythonVersion} (for example "3.12") is the interpreter this script runs
+     * on when called without an explicit version; blank means the gateway's default Python.
+     */
+    public SavedScript saveScript(String name, String code, String description, String author,
+                                  String folderPath, String version, String pythonVersion) throws IOException {
+        return saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    /**
+     * A script's identity is its folder and its name. Names are not case-sensitive within a folder (a Windows
+     * file system would not tell them apart either), so a save whose name differs from an existing script's only by
+     * case is refused, not treated as a replacement. A save only ever replaces the script at its own folder and name.
+     *
+     * <p>A move happens only when the caller names the script being moved: {@code previousPath}
+     * ({@code "Folder/Name"}, or just the name for the top level). The script is written at the new place and the one
+     * at {@code previousPath} is removed. Nothing is ever removed because another script has the same name.</p>
+     *
+     * @throws ScriptConflictException when the save would collide with a different script, or the destination exists on a move
+     */
+    public synchronized SavedScript saveScript(String name, String code, String description, String author,
+                                  String folderPath, String version, String pythonVersion,
+                                  String previousPath) throws IOException {
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("Script name cannot be empty");
         }
         String cleanName = name.trim();
         String cleanFolder = normalizeFolder(folderPath);
         String now = Instant.now().toString();
+        String where = cleanFolder.isEmpty() ? "the top level" : "folder '" + cleanFolder + "'";
 
-        SavedScript existing = loadScriptByPath(cleanFolder.isEmpty() ? cleanName : cleanFolder + "/" + cleanName);
-        String createdDate = existing != null ? existing.getCreatedDate() : now;
+        SavedScript atDest = scriptIndex.get(key(cleanFolder, cleanName));
+        SavedScript source = null;
+        if (previousPath != null && !previousPath.isBlank()) {
+            source = scriptIndex.get(key(folderOf(previousPath), nameOf(previousPath)));
+            if (source == null) {
+                throw new IllegalArgumentException("The script to move, '" + previousPath + "', was not found.");
+            }
+        }
+        boolean samePlace = source != null && source == atDest;
+        // A caller that names the script it is renaming may change its case: report -> Report. Anyone else naming a
+        // script that differs from an existing one only by case is refused.
+        // the same script with the case of its name, or of its folder, changed (report -> Report, Alpha -> alpha)
+        boolean caseRename = samePlace && (!atDest.getName().equals(cleanName) || !atDest.getFolderPath().equals(cleanFolder));
+        if (atDest != null && !atDest.getName().equals(cleanName) && !caseRename) {
+            throw new ScriptConflictException("A script named '" + atDest.getName() + "' already exists in " + where
+                + ". Script names are not case-sensitive within a folder: use that exact name to replace it, or choose another name"
+                + " (to change the case of this script's own name, rename it from its previous name).");
+        }
+        if (!caseRename) {
+            // A folder is one folder whatever its case: use the spelling already on disk, so "alpha" does not become a second
+            // folder next to "Alpha" on a case-sensitive file system. Only a rename that names its source may change the case.
+            cleanFolder = canonicalFolder(cleanFolder);
+        }
+        if (samePlace) {
+            source = null;   // same place: an ordinary save (or a case-only rename, handled below)
+        }
+        if (source != null && atDest != null) {
+            throw new ScriptConflictException("Cannot move '" + previousPath + "': a script named '" + atDest.getName()
+                + "' already exists in " + where + ".");
+        }
+
+        SavedScript basis = atDest != null ? atDest : source;
+        String createdDate = basis != null ? basis.getCreatedDate() : now;
         String auth = author != null ? author : "Unknown";
         String ver = version != null ? version : "1.0";
+        // A save that does not name a Python (the Designer, an older caller) keeps the one already saved.
+        if ((pythonVersion == null || pythonVersion.isBlank()) && basis != null) {
+            pythonVersion = basis.getPythonVersion();
+        }
 
         Path dir = resolveFolder(cleanFolder);
+        if (caseRename) {
+            // A folder is one folder whatever its case, so a case-only change of the folder renames the folder itself, with
+            // everything in it (other scripts, files that are not scripts), through a temporary name so it also happens on a
+            // case-insensitive file system. Done before the new spelling is created, so a refused rename leaves no folder.
+            renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
+        }
         Files.createDirectories(dir);
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
 
+        if (caseRename) {
+            // the script's own files take the new case of its name (never delete then write: a failed write would lose it)
+            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
+            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
+        }
         Files.writeString(pyFile, code == null ? "" : code,
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
@@ -119,12 +204,260 @@ public class Python3ScriptRepository {
         meta.addProperty("author", auth);
         meta.addProperty("createdDate", createdDate);
         meta.addProperty("version", ver);
+        if (pythonVersion != null && !pythonVersion.isBlank()) {
+            meta.addProperty("pythonVersion", pythonVersion.trim());
+        }
         Files.writeString(metaFile, GSON.toJson(meta),
                 StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
+        if (source != null) {
+            Path oldDir = resolveFolder(normalizeFolder(source.getFolderPath()));
+            Files.deleteIfExists(oldDir.resolve(fileBase(source.getName()) + PY_EXT));
+            Files.deleteIfExists(oldDir.resolve(fileBase(source.getName()) + META_EXT));
+            // a folder renamed or emptied by moves is not left behind as an empty directory
+            removeEmptyFolders(oldDir, dir);
+        }
+
         reloadFromDisk();
-        logger.info("Script saved: {} in folder: '{}' -> {}", cleanName, cleanFolder, pyFile.getFileName());
-        return loadScript(cleanName);
+        logger.info("Script saved: {} in folder: '{}' -> {}{}", cleanName, cleanFolder, pyFile.getFileName(),
+                source != null ? " (moved from " + previousPath + ")" : "");
+        return scriptIndex.get(key(cleanFolder, cleanName));
+    }
+
+    /**
+     * Creates a script only if nothing is at that folder and name (any case): the check and the write happen under one
+     * lock, so two callers cannot both create it and the second one never replaces the first one's script.
+     *
+     * @throws ScriptConflictException when a script is already there
+     */
+    public synchronized SavedScript createScript(String name, String code, String description, String author,
+                                                 String folderPath, String version, String pythonVersion) throws IOException {
+        if (name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("Script name cannot be empty");
+        }
+        SavedScript there = scriptIndex.get(key(normalizeFolder(folderPath), name.trim()));
+        if (there != null) {
+            String where = there.getFolderPath().isEmpty() ? "the top level" : "folder '" + there.getFolderPath() + "'";
+            throw new ScriptConflictException("A script named '" + there.getName() + "' already exists in " + where
+                + ". Nothing was changed: open it to edit it, or choose another name.");
+        }
+        return saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    private String canonicalFolder(String folder) {
+        if (folder.isEmpty()) {
+            return folder;
+        }
+        // match each leading segment path: the longest existing spelling of this folder or of its parents
+        String[] parts = folder.split("/");
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String prefix = String.join("/", java.util.Arrays.copyOfRange(parts, 0, i + 1));
+            String spelling = null;
+            for (SavedScript sc : scriptIndex.values()) {
+                String f = sc.getFolderPath();
+                if (f.equalsIgnoreCase(prefix) || (f.length() > prefix.length() && f.substring(0, prefix.length()).equalsIgnoreCase(prefix) && f.charAt(prefix.length()) == '/')) {
+                    spelling = f.substring(0, prefix.length());
+                    break;
+                }
+            }
+            out.append(i == 0 ? "" : "/").append(spelling != null ? spelling.substring(spelling.lastIndexOf('/') + 1) : parts[i]);
+        }
+        return out.toString();
+    }
+
+    /**
+     * The version stamp an editor holds: a SHA-256 of the script's code, description and Python version. A save that sends
+     * it is refused if any of them has changed since.
+     */
+    public static String hashOf(SavedScript s) {
+        try {
+            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(stampOf(s).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) {
+                sb.append(String.format("%02x", b));
+            }
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);   // SHA-256 is in every JRE
+        }
+    }
+
+    private static String stampOf(SavedScript s) {
+        // each field length-prefixed, so no two different scripts give the same text
+        StringBuilder b = new StringBuilder();
+        for (String f : new String[] {s.getCode(), s.getDescription(), s.getPythonVersion()}) {
+            String v = f == null ? "" : f;
+            b.append(v.length()).append(':').append(v);
+        }
+        return b.toString();
+    }
+
+    /** An {@code expectedHash} of {@value} overwrites whatever is there, but the script must still be there. */
+    public static final String ANY_VERSION = "*";
+
+    /**
+     * Saves over the script the editor loaded, but only if it is still what the editor loaded ({@code expectedHash} is
+     * {@link #hashOf} of what it opened). If another person saved since, or the script was renamed, moved or deleted, the
+     * save is refused and nothing is written. The check and the write are one locked step.
+     *
+     * @throws ScriptConflictException when the script changed or is no longer there
+     */
+    public synchronized SavedScript saveScriptIfUnchanged(String expectedHash, String name, String code, String description,
+                                                          String author, String folderPath, String version,
+                                                          String pythonVersion) throws IOException {
+        SavedScript there = scriptIndex.get(key(normalizeFolder(folderPath), name == null ? "" : name.trim()));
+        if (there == null) {
+            throw new ScriptConflictException("'" + name + "' is no longer there: it was renamed, moved or deleted since you opened it. "
+                + "Nothing was saved. Use Save As to keep your code.");
+        }
+        String asked = name == null ? "" : name.trim();
+        String askedFolder = normalizeFolder(folderPath);
+        if (!there.getName().equals(asked) || !there.getFolderPath().equals(askedFolder)) {
+            // the same script, renamed elsewhere with only the case changed (report -> Report): not someone else's script
+            String now = there.getFolderPath().isEmpty() ? there.getName() : there.getFolderPath() + "/" + there.getName();
+            throw new ScriptConflictException("'" + (askedFolder.isEmpty() ? asked : askedFolder + "/" + asked)
+                + "' is no longer there: it was renamed to '" + now + "' since you opened it. Nothing was saved. "
+                + "Open '" + now + "' to edit it, or use Save As to keep your code.");
+        }
+        if (expectedHash != null && !ANY_VERSION.equals(expectedHash) && !expectedHash.equals(hashOf(there))) {
+            throw new ScriptConflictException("'" + there.getName() + "' was changed by someone else since you opened it. "
+                + "Nothing was saved. Reload it to see their change, or overwrite it with yours.");
+        }
+        return saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    /** Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name. */
+    private static void moveCaseOnly(Path from, Path to) throws IOException {
+        if (!Files.exists(from) || from.equals(to)) {
+            return;
+        }
+        // on a case-insensitive file system `to` exists because it is `from`: its exact name is not listed in the folder
+        // (isSameFile cannot tell: a FUSE file system may give the two spellings different inode numbers)
+        if (Files.exists(to) && !hasEntryNamed(to.getParent(), to.getFileName().toString())) {
+            Path tmp = from.resolveSibling(from.getFileName() + ".renaming");
+            Files.move(from, tmp);
+            Files.move(tmp, to);
+        } else {
+            Files.move(from, to);
+        }
+    }
+
+    /**
+     * Renames each folder segment whose spelling differs only by case ({@code Alpha/Reports} to {@code alpha/reports}) as a
+     * whole directory, through a temporary name. If the new spelling already exists as a separate directory (a case-sensitive
+     * file system holding both), the old one's entries are moved in, and anything that would clash is refused before
+     * anything moves.
+     */
+    private void renameFolderCase(String oldFolder, String newFolder) throws IOException {
+        if (oldFolder.equals(newFolder) || oldFolder.isEmpty()) {
+            return;
+        }
+        String[] o = oldFolder.split("/");
+        String[] n = newFolder.split("/");
+        checkFolderCaseRename(o, n);
+        Path parent = scriptsDirectory;
+        for (int i = 0; i < o.length && i < n.length; i++) {
+            Path from = parent.resolve(o[i]);
+            Path to = parent.resolve(n[i]);
+            if (!o[i].equals(n[i]) && o[i].equalsIgnoreCase(n[i]) && Files.isDirectory(from)) {
+                if (!Files.exists(to) || !hasEntryNamed(parent, n[i])) {
+                    // no separate folder of that exact spelling: on a case-insensitive file system `to` is `from` itself
+                    Path tmp = parent.resolve(o[i] + ".renaming-" + System.nanoTime());
+                    Files.move(from, tmp);
+                    Files.move(tmp, to);
+                } else {
+                    mergeInto(from, to);
+                }
+            }
+            parent = to;
+        }
+    }
+
+    /**
+     * Refuses a case-only folder rename before anything moves, if any level would have to merge two folders that both
+     * hold an entry of the same name. It follows the folders as they will be after each level: a level that merges reads
+     * on from both spellings. The message names the two folders that clash, as they are on disk.
+     */
+    private void checkFolderCaseRename(String[] o, String[] n) throws IOException {
+        java.util.List<Path> parents = java.util.List.of(scriptsDirectory);
+        for (int i = 0; i < o.length && i < n.length; i++) {
+            java.util.List<Path> from = new java.util.ArrayList<>();
+            java.util.List<Path> to = new java.util.ArrayList<>();
+            for (Path p : parents) {
+                if (Files.isDirectory(p) && hasEntryNamed(p, o[i])) {
+                    from.add(p.resolve(o[i]));
+                }
+                if (!o[i].equals(n[i]) && Files.isDirectory(p) && hasEntryNamed(p, n[i])) {
+                    to.add(p.resolve(n[i]));
+                }
+            }
+            if (!to.isEmpty() && !from.isEmpty()) {
+                java.util.Set<String> there = new java.util.HashSet<>();
+                for (Path t : to) {
+                    try (var s = Files.list(t)) {
+                        s.forEach(e -> there.add(e.getFileName().toString()));
+                    }
+                }
+                for (Path f : from) {
+                    try (var s = Files.list(f)) {
+                        for (Path e : s.toList()) {
+                            if (there.contains(e.getFileName().toString())) {
+                                throw new ScriptConflictException("Cannot rename folder '" + rel(f) + "' to '" + rel(to.get(0))
+                                    + "': both exist and '" + e.getFileName() + "' is in each. Nothing was moved.");
+                            }
+                        }
+                    }
+                }
+            }
+            java.util.List<Path> next = new java.util.ArrayList<>(from);
+            next.addAll(to);
+            parents = next;
+        }
+    }
+
+    private String rel(Path p) {
+        return scriptsDirectory.relativize(p).toString().replace('\\', '/');
+    }
+
+    /** Whether {@code dir} lists an entry spelled exactly {@code name} (case and all). */
+    private static boolean hasEntryNamed(Path dir, String name) throws IOException {
+        try (var s = Files.list(dir)) {
+            return s.anyMatch(p -> p.getFileName().toString().equals(name));
+        }
+    }
+
+    /** Moves every entry of {@code from} into {@code to}, refusing first (nothing moved) if any name is taken there. */
+    private static void mergeInto(Path from, Path to) throws IOException {
+        java.util.List<Path> entries;
+        try (var s = Files.list(from)) {
+            entries = s.toList();
+        }
+        for (Path e : entries) {
+            if (Files.exists(to.resolve(e.getFileName().toString()))) {
+                throw new ScriptConflictException("Cannot rename folder '" + from.getFileName() + "' to '" + to.getFileName()
+                    + "': both exist and '" + e.getFileName() + "' is in each. Nothing was moved.");
+            }
+        }
+        for (Path e : entries) {
+            Files.move(e, to.resolve(e.getFileName().toString()));
+        }
+        Files.delete(from);
+    }
+
+    /** Removes {@code from} and its parents while they are empty, stopping at the scripts root and at {@code keep}. */
+    private void removeEmptyFolders(Path from, Path keep) throws IOException {
+        Path d = from;
+        while (d != null && d.startsWith(scriptsDirectory) && !d.equals(scriptsDirectory) && Files.isDirectory(d)
+                && !(Files.exists(keep) && Files.isSameFile(d, keep))) {
+            try (var s = Files.list(d)) {
+                if (s.findAny().isPresent()) {
+                    return;
+                }
+            }
+            Files.delete(d);
+            d = d.getParent();
+        }
     }
 
     public SavedScript saveScript(String name, String code, String description) throws IOException {
@@ -132,31 +465,58 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * Loads a saved script by name. Signature verification is preserved for
-     * compatibility; in file-backed mode the signature is recomputed on load, so a
-     * hand-edited script verifies cleanly (the file is the source of truth).
+     * Loads a saved script by name. The {@code .py} file is the source of truth, so a
+     * hand-edited script loads as written (filesystem access is the trust boundary).
      */
     public SavedScript loadScript(String name) {
-        String sanitizedName = sanitizeName(name);
-        SavedScript script = scriptIndex.get(sanitizedName);
+        SavedScript script = find(name);
         if (script == null) {
             logger.warn("Script not found: {}", name);
-            return null;
-        }
-
-        boolean enforceSignatures = Boolean.parseBoolean(
-                System.getProperty("ignition.python3.enforce.signatures", "false"));
-        if (script.getSignature() != null) {
-            boolean valid = Python3ScriptSigner.verifyScript(script.getCode(), script.getSignature());
-            if (!valid) {
-                if (enforceSignatures) {
-                    logger.error("SECURITY: Script signature verification FAILED for: {} - possible tampering!", name);
-                    throw new SecurityException("Script signature verification failed for: " + name);
-                }
-                logger.warn("SECURITY: Script signature mismatch for {} (enforcement disabled)", name);
-            }
         }
         return script;
+    }
+
+    /**
+     * Resolves {@code "Folder/Name"} exactly; a bare name means the top level, else the one script with that name
+     * anywhere. When several folders have a script of that name it is ambiguous and the caller must say which.
+     */
+    private SavedScript find(String nameOrPath) {
+        if (nameOrPath == null || nameOrPath.trim().isEmpty()) {
+            return null;
+        }
+        String p = nameOrPath.replaceAll("^/+|/+$", "").trim();
+        // a leading slash says "the top level, exactly"; Folder/Name is exact; a bare name may be found in a folder
+        if (nameOrPath.trim().startsWith("/") || p.indexOf('/') >= 0) {
+            return scriptIndex.get(key(folderOf(p), nameOf(p)));
+        }
+        SavedScript top = scriptIndex.get(key("", p));
+        if (top != null) {
+            return top;
+        }
+        List<SavedScript> same = scriptIndex.values().stream()
+                .filter(s -> fileBase(s.getName()).equalsIgnoreCase(fileBase(p))).collect(Collectors.toList());
+        if (same.size() > 1) {
+            throw new ScriptConflictException("There is more than one script named '" + p + "' ("
+                + same.stream().map(s -> s.getFolderPath().isEmpty() ? "top level" : s.getFolderPath()).sorted().collect(Collectors.joining(", "))
+                + "). Say which: use Folder/Name.");
+        }
+        return same.isEmpty() ? null : same.get(0);
+    }
+
+    private static String folderOf(String path) {
+        String p = path.replaceAll("^/+|/+$", "").trim();
+        int i = p.lastIndexOf('/');
+        return i < 0 ? "" : p.substring(0, i);
+    }
+
+    private static String nameOf(String path) {
+        String p = path.replaceAll("^/+|/+$", "").trim();
+        return p.substring(p.lastIndexOf('/') + 1);
+    }
+
+    /** Index key: the folder and the file name, both compared without regard to case. */
+    private String key(String folder, String name) {
+        return normalizeFolder(folder).toLowerCase() + "\u0000" + fileBase(name).toLowerCase();
     }
 
     /**
@@ -168,46 +528,25 @@ public class Python3ScriptRepository {
             logger.warn("Script path is empty");
             return null;
         }
-        String normalizedPath = scriptPath.replaceAll("^/+|/+$", "").trim();
-        String folderPath;
-        String scriptName;
-        int lastSlash = normalizedPath.lastIndexOf('/');
-        if (lastSlash == -1) {
-            folderPath = "";
-            scriptName = normalizedPath;
-        } else {
-            folderPath = normalizedPath.substring(0, lastSlash);
-            scriptName = normalizedPath.substring(lastSlash + 1);
+        String p = scriptPath.replaceAll("^/+|/+$", "").trim();
+        SavedScript s = scriptIndex.get(key(folderOf(p), nameOf(p)));
+        if (s == null) {
+            logger.warn("Script not found by path: {}", scriptPath);
         }
-
-        Map<String, SavedScript> snapshot = scriptIndex;
-        for (SavedScript script : snapshot.values()) {
-            String f = script.getFolderPath() != null ? script.getFolderPath() : "";
-            if (script.getName().equals(scriptName) && f.equals(folderPath)) {
-                return script;
-            }
-        }
-        for (SavedScript script : snapshot.values()) {
-            String f = script.getFolderPath() != null ? script.getFolderPath() : "";
-            if (script.getName().equalsIgnoreCase(scriptName) && f.equalsIgnoreCase(folderPath)) {
-                return script;
-            }
-        }
-        logger.warn("Script not found by path: {}", scriptPath);
-        return null;
+        return s;
     }
 
     public List<ScriptMetadata> listScripts() {
         return scriptIndex.values().stream()
                 .map(s -> new ScriptMetadata(s.getId(), s.getName(), s.getDescription(),
                         s.getAuthor(), s.getCreatedDate(), s.getLastModified(),
-                        s.getFolderPath(), s.getVersion()))
+                        s.getFolderPath(), s.getVersion()).withPythonVersion(s.getPythonVersion()))
                 .collect(Collectors.toList());
     }
 
     /** Deletes a saved script's {@code .py} and {@code .meta.json} files. */
     public boolean deleteScript(String name) throws IOException {
-        SavedScript script = scriptIndex.get(sanitizeName(name));
+        SavedScript script = find(name);
         if (script == null) {
             logger.warn("Script not found for deletion: {}", name);
             return false;
@@ -215,13 +554,18 @@ public class Python3ScriptRepository {
         Path dir = resolveFolder(script.getFolderPath());
         Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + PY_EXT));
         Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + META_EXT));
+        removeEmptyFolders(dir, scriptsDirectory);   // a folder whose last script was deleted goes with it
         reloadFromDisk();
         logger.info("Script deleted: {}", name);
         return true;
     }
 
     public boolean exists(String name) {
-        return scriptIndex.containsKey(sanitizeName(name));
+        try {
+            return find(name) != null;
+        } catch (ScriptConflictException e) {
+            return true;
+        }
     }
 
     public int getScriptCount() {
@@ -251,15 +595,28 @@ public class Python3ScriptRepository {
     /** Rebuilds the in-memory index by scanning every {@code .py} file under the tree. */
     private synchronized void reloadFromDisk() {
         Map<String, SavedScript> rebuilt = new HashMap<>();
+        Map<String, String> fileOf = new HashMap<>();
+        List<String> collisions = new ArrayList<>();
         try {
             if (Files.exists(scriptsDirectory)) {
                 try (var stream = Files.walk(scriptsDirectory)) {
-                    stream.filter(p -> p.toString().endsWith(PY_EXT))
+                    // sorted, so which of two clashing files is kept does not depend on the file system's listing order
+                    stream.filter(p -> p.toString().endsWith(PY_EXT)).sorted()
                           .forEach(py -> {
                               try {
                                   SavedScript s = readScriptFile(py);
                                   if (s != null) {
-                                      rebuilt.put(sanitizeName(s.getName()), s);
+                                      String k = key(s.getFolderPath(), s.getName());
+                                      String rel = scriptsDirectory.relativize(py).toString().replace('\\', '/');
+                                      if (rebuilt.containsKey(k)) {
+                                          String msg = "Two script files in one folder differ only by case, and names are not case-sensitive: '"
+                                              + fileOf.get(k) + "' is used and '" + rel + "' is hidden. Rename or remove one of them.";
+                                          collisions.add(msg);
+                                          logger.warn(msg);
+                                      } else {
+                                          rebuilt.put(k, s);
+                                          fileOf.put(k, rel);
+                                      }
                                   }
                               } catch (Exception e) {
                                   logger.warn("Skipping unreadable script {}: {}", py, e.getMessage());
@@ -271,6 +628,12 @@ public class Python3ScriptRepository {
             logger.error("Failed to scan scripts directory {}", scriptsDirectory, e);
         }
         this.scriptIndex = rebuilt;
+        this.nameCollisions = List.copyOf(collisions);
+    }
+
+    /** Files hidden because another file in the same folder differs from them only by case; shown on Diagnostics. */
+    public List<String> getNameCollisions() {
+        return nameCollisions;
     }
 
     /** Reads one {@code .py} file (+ optional {@code .meta.json}) into a SavedScript. */
@@ -291,6 +654,7 @@ public class Python3ScriptRepository {
         String author = "Unknown";
         String createdDate = fileTime(pyFile);
         String version = "1.0";
+        String pythonVersion = null;
 
         Path metaFile = pyFile.getParent().resolve(fileBase + META_EXT);
         if (Files.exists(metaFile)) {
@@ -311,15 +675,16 @@ public class Python3ScriptRepository {
                 if (meta.has("version")) {
                     version = meta.get("version").getAsString();
                 }
+                if (meta.has("pythonVersion")) {
+                    pythonVersion = meta.get("pythonVersion").getAsString();
+                }
             } catch (Exception e) {
                 logger.warn("Bad meta for {}, using defaults: {}", pyFile.getFileName(), e.getMessage());
             }
         }
 
-        // File is the source of truth: derive a fresh signature so hand-edits verify.
-        String signature = Python3ScriptSigner.signScript(code);
         return new SavedScript(sanitizeName(name), name, code, description, author,
-                createdDate, fileTime(pyFile), folderPath, version, signature);
+                createdDate, fileTime(pyFile), folderPath, version, pythonVersion);
     }
 
     private String fileTime(Path p) {
@@ -445,6 +810,11 @@ public class Python3ScriptRepository {
 
             if (relevant) {
                 // Debounce: editors often fire several events per save.
+                Runnable hook = debounceHook;
+                if (hook != null) {
+                    debounceHook = null;
+                    hook.run();
+                }
                 try {
                     TimeUnit.MILLISECONDS.sleep(250);
                 } catch (InterruptedException e) {
@@ -455,6 +825,14 @@ public class Python3ScriptRepository {
                 while ((extra = watchService.poll()) != null) {
                     extra.pollEvents();
                     extra.reset();
+                }
+                // The drain above can swallow the create event of a folder made during the debounce window; register every
+                // folder again, after the drain and before the scan, so none is left unwatched (a later delete in it would
+                // otherwise never be noticed). Registering a folder already watched is harmless.
+                try {
+                    registerAll(scriptsDirectory);
+                } catch (IOException e) {
+                    logger.debug("Re-register before reload failed: {}", e.getMessage());
                 }
                 int before = scriptIndex.size();
                 reloadFromDisk();
@@ -518,11 +896,18 @@ public class Python3ScriptRepository {
         private final String lastModified;
         private final String folderPath;
         private final String version;
-        private final String signature;
+        private final String pythonVersion;
 
         public SavedScript(String id, String name, String code, String description,
                            String author, String createdDate, String lastModified,
-                           String folderPath, String version, String signature) {
+                           String folderPath, String version) {
+            this(id, name, code, description, author, createdDate, lastModified, folderPath, version, null);
+        }
+
+        public SavedScript(String id, String name, String code, String description,
+                           String author, String createdDate, String lastModified,
+                           String folderPath, String version, String pythonVersion) {
+            this.pythonVersion = pythonVersion;
             this.id = id;
             this.name = name;
             this.code = code;
@@ -532,16 +917,12 @@ public class Python3ScriptRepository {
             this.lastModified = lastModified;
             this.folderPath = folderPath;
             this.version = version;
-            this.signature = signature;
         }
 
-        public SavedScript(String id, String name, String code, String description,
-                           String author, String createdDate, String lastModified,
-                           String folderPath, String version) {
-            this(id, name, code, description, author, createdDate, lastModified,
-                    folderPath, version, null);
+        /** The Python this script runs on by default (e.g. "3.12"), or null for the gateway default. */
+        public String getPythonVersion() {
+            return pythonVersion;
         }
-
         public String getId() {
             return id;
         }
@@ -568,11 +949,7 @@ public class Python3ScriptRepository {
         }
         public String getVersion() {
             return version;
-        }
-        public String getSignature() {
-            return signature;
-        }
-    }
+        }    }
 
     public static class ScriptMetadata {
         private final String id;
@@ -583,6 +960,16 @@ public class Python3ScriptRepository {
         private final String lastModified;
         private final String folderPath;
         private final String version;
+        private String pythonVersion;
+
+        public String getPythonVersion() {
+            return pythonVersion;
+        }
+
+        public ScriptMetadata withPythonVersion(String v) {
+            this.pythonVersion = v;
+            return this;
+        }
 
         public ScriptMetadata(String id, String name, String description,
                               String author, String createdDate, String lastModified,

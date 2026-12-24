@@ -17,6 +17,8 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
   const [status, setStatus] = useState<'idle' | 'saving' | 'success' | 'error'>('idle')
   const [errorMsg, setErrorMsg] = useState<string>('')
   const fileInputRef = useRef<HTMLInputElement>(null)
+  // Set when the name is taken: the modal says which script exists and offers an explicit Replace (never silently)
+  const [clash, setClash] = useState<string>('')
 
   if (!isOpen) return null
 
@@ -41,7 +43,7 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
     reader.readAsText(file)
   }
 
-  const handleImport = async () => {
+  const handleImport = async (replace = false) => {
     if (!scriptName.trim()) {
       setErrorMsg('Script name is required.')
       setStatus('error')
@@ -55,13 +57,17 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
 
     setStatus('saving')
     setErrorMsg('')
+    setClash('')
 
     try {
-      await apiPost('/api/v1/scripts/save', {
+      const res = await apiPost<{ success?: boolean; error?: string }>('/api/v1/scripts/save', {
         name: scriptName.trim(),
         code: fileContent,
         description: description.trim(),
+        // an import is a new script unless the user confirmed replacing the one that is there
+        ...(replace ? {} : { createOnly: true }),
       })
+      if (res && res.success === false) throw new Error(res.error || 'the gateway refused the script')
 
       setStatus('success')
       onImported()
@@ -71,7 +77,14 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
         handleClose()
       }, 1500)
     } catch (err) {
-      setErrorMsg(`Import failed: ${err}`)
+      const msg = err instanceof Error ? err.message : String(err)
+      if (!replace && msg.includes('already exists')) {
+        setClash(msg)
+        setStatus('error')
+        setErrorMsg('')
+        return
+      }
+      setErrorMsg(`Import failed: ${msg}`)
       setStatus('error')
     }
   }
@@ -83,6 +96,7 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
     setFileName('')
     setStatus('idle')
     setErrorMsg('')
+    setClash('')
     if (fileInputRef.current) fileInputRef.current.value = ''
     onClose()
   }
@@ -104,7 +118,7 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
           </button>
           <button
             className="modal-btn primary"
-            onClick={handleImport}
+            onClick={() => handleImport(false)}
             disabled={status === 'saving' || !fileContent}
           >
             {status === 'saving' ? 'Importing...' : 'Import'}
@@ -161,7 +175,16 @@ function ImportExportModal({ isOpen, onClose, onImported }: ImportExportModalPro
       </div>
 
       {/* Status messages */}
-      {status === 'error' && (
+      {clash && (
+        <div className="modal-status error" role="alert">
+          {clash}
+          <div style={{ marginTop: 8 }}>
+            <button className="modal-btn" onClick={() => handleImport(true)}>Replace the existing script</button>
+            {' '}or change the name above and press Import.
+          </div>
+        </div>
+      )}
+      {status === 'error' && errorMsg && (
         <div className="modal-status error" role="alert">{errorMsg}</div>
       )}
       {status === 'success' && (

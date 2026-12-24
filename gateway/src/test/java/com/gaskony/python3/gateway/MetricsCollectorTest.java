@@ -198,17 +198,6 @@ class MetricsCollectorTest {
         assertThat(mc.getTotalBorrows()).isEqualTo(0);
     }
 
-    // ===== Prometheus format =====
-
-    @Test
-    void toPrometheusFormat_returnsNonEmpty() {
-        MetricsCollector mc = new MetricsCollector();
-        mc.recordExecution(true, 100);
-        String prometheus = mc.toPrometheusFormat();
-        assertThat(prometheus).isNotEmpty();
-        assertThat(prometheus).contains("python3");
-    }
-
     // ===== toString =====
 
     @Test

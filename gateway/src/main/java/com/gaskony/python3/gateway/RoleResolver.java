@@ -123,30 +123,90 @@ class RoleResolver {
     }
 
     /**
-     * @return {@code true} iff the caller has the Ignition {@value #ADMIN_ROLE} role.
+     * Role names that count as a gateway administrator for this module (pool size, and everything an
+     * author may do). Default {@value #ADMIN_ROLE}; a gateway whose identity provider names its roles
+     * differently sets {@code -Dignition.python3.roles.admin=Role1,Role2} (or
+     * {@code IGNITION_PYTHON3_ROLES_ADMIN}). Matching ignores case.
      */
-    boolean isAdministrator(RequestContext req) {
-        Set<String> roles = getRoles(req);
-        for (String r : roles) {
-            if (ADMIN_ROLE.equalsIgnoreCase(r)) {
-                return true;
+    static Set<String> adminRoles() {
+        return configured("ignition.python3.roles.admin", "IGNITION_PYTHON3_ROLES_ADMIN", ADMIN_ROLE);
+    }
+
+    /**
+     * Role names that count as an author (save and delete scripts, call a script, obtain a token).
+     * Default {@value #ADMIN_ROLE} and {@value #DESIGNER_ROLE}; override with
+     * {@code -Dignition.python3.roles.author=Role1,Role2} (or {@code IGNITION_PYTHON3_ROLES_AUTHOR}).
+     * Administrator roles always count as authors too.
+     */
+    static Set<String> authorRoles() {
+        Set<String> out = new LinkedHashSet<>(configured("ignition.python3.roles.author",
+                "IGNITION_PYTHON3_ROLES_AUTHOR", ADMIN_ROLE + "," + DESIGNER_ROLE));
+        out.addAll(adminRoles());
+        return out;
+    }
+
+    /**
+     * Roles a Vision client user needs for exec, eval and callModule (arbitrary code): by default the author
+     * roles. Override with {@code ignition.python3.roles.client.exec}.
+     */
+    static Set<String> clientExecRoles() {
+        Set<String> c = configured("ignition.python3.roles.client.exec", "IGNITION_PYTHON3_ROLES_CLIENT_EXEC", "");
+        return c.isEmpty() ? authorRoles() : c;
+    }
+
+    /**
+     * Roles a Vision client user needs for callScript (running a script an author saved): by default any signed-in
+     * user, so saved scripts called from a project keep working in every scope. Returns an empty set for "anyone";
+     * override with {@code ignition.python3.roles.client.script=Role1,Role2}.
+     */
+    static Set<String> clientScriptRoles() {
+        return configured("ignition.python3.roles.client.script", "IGNITION_PYTHON3_ROLES_CLIENT_SCRIPT", "");
+    }
+
+    private static Set<String> configured(String prop, String env, String dflt) {
+        String v = System.getProperty(prop);
+        if (v == null || v.isBlank()) {
+            v = System.getenv(env);
+        }
+        if (v == null || v.isBlank()) {
+            v = dflt;
+        }
+        Set<String> out = new LinkedHashSet<>();
+        for (String r : v.split(",")) {
+            if (!r.isBlank()) {
+                out.add(r.trim());
+            }
+        }
+        return out;
+    }
+
+    private static boolean hasAny(Set<String> have, Set<String> want) {
+        for (String r : have) {
+            for (String w : want) {
+                if (w.equalsIgnoreCase(r)) {
+                    return true;
+                }
             }
         }
         return false;
     }
 
-    /**
-     * @return {@code true} iff the caller has the Ignition {@value #DESIGNER_ROLE} role
-     *         <em>or</em> the {@value #ADMIN_ROLE} role.
-     */
+    /** @return {@code true} iff the caller holds one of {@link #adminRoles()}. */
+    boolean isAdministrator(RequestContext req) {
+        return hasAny(getRoles(req), adminRoles());
+    }
+
+    /** @return {@code true} iff the caller holds one of {@link #authorRoles()}. */
     boolean isDesignerOrAdministrator(RequestContext req) {
-        Set<String> roles = getRoles(req);
-        for (String r : roles) {
-            if (ADMIN_ROLE.equalsIgnoreCase(r) || DESIGNER_ROLE.equalsIgnoreCase(r)) {
-                return true;
-            }
-        }
-        return false;
+        return hasAny(getRoles(req), authorRoles());
+    }
+
+    static boolean isAdminRole(Set<String> roles) {
+        return roles != null && hasAny(roles, adminRoles());
+    }
+
+    static boolean isAuthorRole(Set<String> roles) {
+        return roles != null && hasAny(roles, authorRoles());
     }
 
     /**

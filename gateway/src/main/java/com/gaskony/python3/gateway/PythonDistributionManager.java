@@ -38,7 +38,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
  * directory (e.g., {@code python3-integration/distributions/3.11/}).</p>
  *
  * <p>Available versions for download are sourced from the
- * <a href="https://github.com/indygreg/python-build-standalone">python-build-standalone</a> project.</p>
+ * <a href="https://github.com/astral-sh/python-build-standalone">python-build-standalone</a> project.</p>
  *
  * @since v3.1.0 - Multi-version support
  */
@@ -85,61 +85,59 @@ public class PythonDistributionManager {
         }
     }
 
+    // python-build-standalone release the pins below were taken from. Looked up on 23/12/2026 from
+    // https://raw.githubusercontent.com/astral-sh/python-build-standalone/latest-release/latest-release.json
+    // (tag 20261215); the project moved from indygreg/ to astral-sh/, the old name still redirects.
+    // Versions: the CPython lines still supported on 23/12/2026 (3.11 to 2027-10, 3.12 to 2028-10,
+    // 3.13 to 2029-10, 3.14 to 2030-10, per endoflife.date). 3.9 and 3.10 are end-of-life and dropped.
+    // 3.15 shipped in October 2026 but its package wheels lag, so it is not offered yet.
+    static final String RELEASE_TAG = "20261215";
+    static final String RELEASE_BASE = "https://github.com/astral-sh/python-build-standalone/releases/download/" + RELEASE_TAG + "/";
+
     // Available Python distributions (from python-build-standalone)
     static final Map<String, PythonDistribution> AVAILABLE_DISTRIBUTIONS = new LinkedHashMap<>();  // package-private for pin-coverage test
     static {
-        // Python 3.9
-        Map<String, String> py39 = new HashMap<>();
-        py39.put("windows", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        py39.put("linux", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        py39.put("macos-x64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-apple-darwin-install_only.tar.gz");
-        py39.put("macos-arm64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-aarch64-apple-darwin-install_only.tar.gz");
-        AVAILABLE_DISTRIBUTIONS.put("3.9", new PythonDistribution("3.9", "3.9.18", "20231002", py39));
-
-        // Python 3.10
-        Map<String, String> py310 = new HashMap<>();
-        py310.put("windows", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        py310.put("linux", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        py310.put("macos-x64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-apple-darwin-install_only.tar.gz");
-        py310.put("macos-arm64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-aarch64-apple-darwin-install_only.tar.gz");
-        AVAILABLE_DISTRIBUTIONS.put("3.10", new PythonDistribution("3.10", "3.10.13", "20231002", py310));
-
-        // Python 3.11
         Map<String, String> py311 = new HashMap<>();
-        py311.put("windows", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        py311.put("linux", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        py311.put("macos-x64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-apple-darwin-install_only.tar.gz");
-        py311.put("macos-arm64", "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-aarch64-apple-darwin-install_only.tar.gz");
-        AVAILABLE_DISTRIBUTIONS.put("3.11", new PythonDistribution("3.11", "3.11.6", "20231002", py311));
+        py311.put("windows", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz");
+        py311.put("linux", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz");
+        py311.put("linux-arm64", RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz");
+        py311.put("macos-x64", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-apple-darwin-install_only.tar.gz");
+        py311.put("macos-arm64", RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-apple-darwin-install_only.tar.gz");
+        AVAILABLE_DISTRIBUTIONS.put("3.11", new PythonDistribution("3.11", "3.11.18", RELEASE_TAG, py311));
 
-        // Python 3.12
         Map<String, String> py312 = new HashMap<>();
-        py312.put("windows", "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        py312.put("linux", "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        py312.put("macos-x64", "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-apple-darwin-install_only.tar.gz");
-        py312.put("macos-arm64", "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-aarch64-apple-darwin-install_only.tar.gz");
-        AVAILABLE_DISTRIBUTIONS.put("3.12", new PythonDistribution("3.12", "3.12.1", "20240107", py312));
+        py312.put("windows", RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz");
+        py312.put("linux", RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz");
+        py312.put("linux-arm64", RELEASE_BASE + "cpython-3.12.16+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz");
+        py312.put("macos-x64", RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz");
+        py312.put("macos-arm64", RELEASE_BASE + "cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz");
+        AVAILABLE_DISTRIBUTIONS.put("3.12", new PythonDistribution("3.12", "3.12.16", RELEASE_TAG, py312));
 
-        // Python 3.13
         Map<String, String> py313 = new HashMap<>();
-        py313.put("windows", "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        py313.put("linux", "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        py313.put("macos-x64", "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-apple-darwin-install_only.tar.gz");
-        py313.put("macos-arm64", "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-aarch64-apple-darwin-install_only.tar.gz");
-        AVAILABLE_DISTRIBUTIONS.put("3.13", new PythonDistribution("3.13", "3.13.0", "20241016", py313));
+        py313.put("windows", RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz");
+        py313.put("linux", RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz");
+        py313.put("linux-arm64", RELEASE_BASE + "cpython-3.13.18+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz");
+        py313.put("macos-x64", RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-apple-darwin-install_only.tar.gz");
+        py313.put("macos-arm64", RELEASE_BASE + "cpython-3.13.18+20261215-aarch64-apple-darwin-install_only.tar.gz");
+        AVAILABLE_DISTRIBUTIONS.put("3.13", new PythonDistribution("3.13", "3.13.18", RELEASE_TAG, py313));
+
+        Map<String, String> py314 = new HashMap<>();
+        py314.put("windows", RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-pc-windows-msvc-install_only.tar.gz");
+        py314.put("linux", RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz");
+        py314.put("linux-arm64", RELEASE_BASE + "cpython-3.14.11+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz");
+        py314.put("macos-x64", RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-apple-darwin-install_only.tar.gz");
+        py314.put("macos-arm64", RELEASE_BASE + "cpython-3.14.11+20261215-aarch64-apple-darwin-install_only.tar.gz");
+        AVAILABLE_DISTRIBUTIONS.put("3.14", new PythonDistribution("3.14", "3.14.11", RELEASE_TAG, py314));
     }
 
-    // Legacy single-version URLs (backward compatibility)
+    // Legacy single-version URLs (the embedded default, Python 3.11)
     static final Map<String, String> DISTRIBUTION_URLS = new HashMap<>();  // package-private for pin-coverage test
     static {
-        DISTRIBUTION_URLS.put("windows",
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz");
-        DISTRIBUTION_URLS.put("linux",
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz");
-        DISTRIBUTION_URLS.put("macos-x64",
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-apple-darwin-install_only.tar.gz");
-        DISTRIBUTION_URLS.put("macos-arm64",
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-aarch64-apple-darwin-install_only.tar.gz");
+        DISTRIBUTION_URLS.put("windows", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz");
+        DISTRIBUTION_URLS.put("linux", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz");
+        DISTRIBUTION_URLS.put("linux-arm64", RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz");
+        DISTRIBUTION_URLS.put("macos-x64", RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-apple-darwin-install_only.tar.gz");
+        DISTRIBUTION_URLS.put("macos-arm64", RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-apple-darwin-install_only.tar.gz");
     }
 
     private final Path moduleDataDir;
@@ -493,10 +491,79 @@ public class PythonDistributionManager {
     // Legacy single-version API (backward compatibility)
     // ========================================================================
 
+    /** Why an explicitly configured interpreter was refused, for the status view; null when none was. */
+    private volatile String configuredPathProblem;
+    /** Where the interpreter in use came from, in words for the status view. */
+    private volatile String lastSource;
+
+    /** An interpreter named by -Dignition.python3.venv / .path / IGNITION_PYTHON3_PATH that works, else null. */
+    public String getExplicitPython() {
+        return detectVirtualEnv();
+    }
+
+    private Path savedDefaultFile() {
+        return moduleDataDir.resolve("default-python.txt");
+    }
+
+    /** The interpreter chosen at first start, if it is still there; the default stays it when others are installed. */
+    public String readSavedDefault() {
+        try {
+            Path f = savedDefaultFile();
+            if (Files.exists(f)) {
+                String p = Files.readString(f).trim();
+                if (!p.isEmpty() && isPythonValid(p)) {
+                    lastSource = "the Python chosen when the module first started";
+                    return p;
+                }
+            }
+        } catch (IOException e) {
+            logger.warn("Could not read the saved default Python: {}", e.getMessage());
+        }
+        return null;
+    }
+
+    /** Remember the default so installing another Python from the Versions page never replaces it. */
+    public void saveDefault(String pythonPath) {
+        try {
+            Files.createDirectories(moduleDataDir);
+            if (!Files.exists(savedDefaultFile())) {
+                Files.writeString(savedDefaultFile(), pythonPath);
+            }
+        } catch (IOException e) {
+            logger.warn("Could not save the default Python: {}", e.getMessage());
+        }
+    }
+
+    public String getLastSource() {
+        return lastSource;
+    }
+
+    public String getConfiguredPathProblem() {
+        return configuredPathProblem;
+    }
+
+    public boolean isAutoDownloadEnabled() {
+        return autoDownload;
+    }
+
+    /** A download failure in words a gateway administrator can act on. */
+    static String explainDownloadFailure(Throwable e) {
+        Throwable root = e;
+        while (root.getCause() != null && root.getCause() != root) {
+            root = root.getCause();
+        }
+        String m = root.getClass().getSimpleName() + (root.getMessage() != null ? ": " + root.getMessage() : "");
+        if (root instanceof java.net.UnknownHostException || root instanceof java.net.ConnectException
+                || root instanceof java.net.SocketTimeoutException || root instanceof java.net.NoRouteToHostException) {
+            return "No Python 3 was found and this gateway could not download one (it cannot reach github.com: " + m + ").";
+        }
+        return "No Python 3 was found and downloading one failed: " + e.getMessage();
+    }
+
     /**
      * Get Python executable path.
      * Priority for self-contained module:
-     * 1. Virtual environment (if configured via system property)
+     * 1. A configured interpreter or virtual environment (system property or environment variable)
      * 2. Embedded Python (if already installed)
      * 3. Download embedded Python (if autoDownload enabled)
      * 4. System Python (fallback if autoDownload disabled)
@@ -512,12 +579,20 @@ public class PythonDistributionManager {
             return venvPath;
         }
 
-        // Priority 2: Check installed distributions (multi-version)
+        // Priority 2: Check if embedded Python already extracted (legacy path)
+        if (isEmbeddedPythonInstalled()) {
+            logger.info("Using embedded Python: {}", pythonExecutable);
+            lastSource = "the Python this module downloaded earlier";
+            return pythonExecutable;
+        }
+
+        // Priority 3: Check installed distributions (multi-version)
         if (!installedVersionPaths.isEmpty()) {
             // Prefer 3.11 if available, otherwise use the latest installed
             String preferred = installedVersionPaths.get("3.11");
             if (preferred != null) {
                 logger.info("Using installed distribution Python 3.11: {}", preferred);
+                lastSource = "a Python installed from the Versions page";
                 return preferred;
             }
             // Use highest version
@@ -526,26 +601,34 @@ public class PythonDistributionManager {
             String latest = versions.get(versions.size() - 1);
             String latestPath = installedVersionPaths.get(latest);
             logger.info("Using installed distribution Python {}: {}", latest, latestPath);
+            lastSource = "a Python installed from the Versions page";
             return latestPath;
-        }
-
-        // Priority 3: Check if embedded Python already extracted (legacy path)
-        if (isEmbeddedPythonInstalled()) {
-            logger.info("Using embedded Python: {}", pythonExecutable);
-            return pythonExecutable;
         }
 
         // Priority 4: Download if enabled (prioritize self-contained distribution)
         if (autoDownload) {
             logger.info("Embedded Python not found, downloading distribution...");
-            downloadAndInstall();
-            return pythonExecutable;
+            try {
+                downloadAndInstall();
+                lastSource = "a Python this module downloaded";
+                return pythonExecutable;
+            } catch (IOException e) {
+                // An offline gateway that already has a system Python should simply use it.
+                String fallback = detectSystemPython();
+                if (fallback != null) {
+                    logger.warn("Could not download Python ({}); using the system Python at {}", e.getMessage(), fallback);
+                    lastSource = "the system Python (the download failed)";
+                    return fallback;
+                }
+                throw new IOException(explainDownloadFailure(e), e);
+            }
         }
 
         // Priority 5: Try system Python as fallback (only when autoDownload disabled)
         String systemPython = detectSystemPython();
         if (systemPython != null) {
             logger.info("Using system Python: {}", systemPython);
+            lastSource = "the system Python";
             return systemPython;
         }
 
@@ -580,6 +663,7 @@ public class PythonDistributionManager {
                 String pythonPath = venvPath.toString();
                 if (isPythonValid(pythonPath)) {
                     logger.info("Virtual environment detected: {}", venvDir);
+                    lastSource = "the virtual environment in ignition.python3.venv";
                     return pythonPath;
                 } else {
                     logger.warn("Virtual environment Python is invalid: {}", pythonPath);
@@ -589,32 +673,23 @@ public class PythonDistributionManager {
             }
         }
 
-        // Method 2: Python path pointing to venv (check if it's in a venv)
+        // Method 2: an explicit interpreter, -Dignition.python3.path or IGNITION_PYTHON3_PATH.
+        // CLAUDE.md and the docs promise this wins over everything else; until 5.0.0 it was
+        // honoured only when the file sat inside a venv, so a plain /usr/bin/python3 was ignored
+        // and the module downloaded its own copy instead.
         String pythonPath = System.getProperty("ignition.python3.path");
+        if (pythonPath == null || pythonPath.isEmpty()) {
+            pythonPath = System.getenv("IGNITION_PYTHON3_PATH");
+        }
         if (pythonPath != null && !pythonPath.isEmpty()) {
-            Path path = Path.of(pythonPath);
-
-            // Check if this Python is inside a virtual environment
-            // Typical venv structure: venv/bin/python3 or venv/Scripts/python.exe
-            if (path.getParent() != null) {
-                Path parentDir = path.getParent();
-                String parentName = parentDir.getFileName().toString();
-
-                if ("bin".equals(parentName) || "Scripts".equals(parentName)) {
-                    Path possibleVenvRoot = parentDir.getParent();
-
-                    // Verify venv markers exist
-                    if (possibleVenvRoot != null) {
-                        Path pyvenvCfg = possibleVenvRoot.resolve("pyvenv.cfg");
-                        if (Files.exists(pyvenvCfg)) {
-                            logger.info("Virtual environment detected via python3.path: {}", possibleVenvRoot);
-                            if (isPythonValid(pythonPath)) {
-                                return pythonPath;
-                            }
-                        }
-                    }
-                }
+            if (isPythonValid(pythonPath)) {
+                logger.info("Using the configured Python: {}", pythonPath);
+                lastSource = "the configured path (ignition.python3.path)";
+                return pythonPath;
             }
+            configuredPathProblem = "The configured Python path '" + pythonPath
+                    + "' does not run as Python 3.8 or newer.";
+            logger.warn("{} Falling back to the other sources.", configuredPathProblem);
         }
 
         return null;
@@ -1145,7 +1220,7 @@ public class PythonDistributionManager {
      *
      * <p>The hashes are sourced from the upstream {@code .sha256} sidecar files
      * published next to each release tarball at
-     * <a href="https://github.com/indygreg/python-build-standalone/releases">github.com/indygreg/python-build-standalone/releases</a>.
+     * <a href="https://github.com/astral-sh/python-build-standalone/releases">github.com/astral-sh/python-build-standalone/releases</a>.
      * Entries without a real hash
      * intentionally remain {@code null} so {@link #verifySha256} refuses to
      * extract them — operators must opt-in to skip verification by setting
@@ -1156,72 +1231,48 @@ public class PythonDistributionManager {
      */
     static final Map<String, String> PINNED_SHA256 = new HashMap<>();
     static {
-        // v4.3.5: all 20 hashes populated from the upstream .sha256 sidecars —
-        // the "verify out-of-band then pin" rollout step had been left as
-        // null-seeding, so a clean gateway with no system Python refused to
-        // extract its own auto-download and the pool never started
-        // (Acceptance Contract workflow 1 defect, found 04/07/2026).
-        // Any URL not listed here still resolves to null = refuse to extract.
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-aarch64-apple-darwin-install_only.tar.gz",
-                "fd027b1dedf1ea034cdaa272e91771bdf75ddef4c8653b05d224a0645aa2ca3c");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-apple-darwin-install_only.tar.gz",
-                "be0b19b6af1f7d8c667e5abef5505ad06cf72e5a11bb5844970c395a7e5b1275");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz",
-                "b8d930ce0d04bda83037ad3653d7450f8907c88e24bb8255a29b8dab8930d6f1");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.10.13+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz",
-                "5d0429c67c992da19ba3eb58b3acd0b35ec5e915b8cae9a4aa8ca565c423847a");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-aarch64-apple-darwin-install_only.tar.gz",
-                "916c35125b5d8323a21526d7a9154ca626453f63d0878e95b9f613a95006c990");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-apple-darwin-install_only.tar.gz",
-                "178cb1716c2abc25cb56ae915096c1a083e60abeba57af001996e8bc6ce1a371");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz",
-                "3933545e6d41462dd6a47e44133ea40995bc6efeed8c2e4cbdf1a699303e95ea");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.11.6+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz",
-                "ee37a7eae6e80148c7e3abc56e48a397c1664f044920463ad0df0fc706eacea8");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-aarch64-apple-darwin-install_only.tar.gz",
-                "fdc4054837e37b69798c2ef796222a480bc1f80e8ad3a01a95d0168d8282a007");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-apple-darwin-install_only.tar.gz",
-                "82231cb77d4a5c8081a1a1d5b8ae440abe6993514eb77a926c826e9a69a94fb1");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-pc-windows-msvc-shared-install_only.tar.gz",
-                "02ea7bb64524886bd2b05d6b6be4401035e4ba4319146f274f0bcd992822cd75");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20231002/cpython-3.9.18+20231002-x86_64-unknown-linux-gnu-install_only.tar.gz",
-                "f3ff38b1ccae7dcebd8bbf2e533c9a984fac881de0ffd1636fbb61842bd924de");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-aarch64-apple-darwin-install_only.tar.gz",
-                "f93f8375ca6ac0a35d58ff007043cbd3a88d9609113f1cb59cf7c8d215f064af");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-apple-darwin-install_only.tar.gz",
-                "eca96158c1568dedd9a0b3425375637a83764d1fa74446438293089a8bfac1f8");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-pc-windows-msvc-shared-install_only.tar.gz",
-                "fd5a9e0f41959d0341246d3643f2b8794f638adc0cec8dd5e1b6465198eae08a");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20240107/cpython-3.12.1+20240107-x86_64-unknown-linux-gnu-install_only.tar.gz",
-                "74e330b8212ca22fd4d9a2003b9eec14892155566738febc8e5e572f267b9472");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-aarch64-apple-darwin-install_only.tar.gz",
-                "31397953849d275aa2506580f3fa1cb5a85b6a3d392e495f8030e8b6412f5556");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-apple-darwin-install_only.tar.gz",
-                "cff1b7e7cd26f2d47acac1ad6590e27d29829776f77e8afa067e9419f2f6ce77");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-pc-windows-msvc-shared-install_only.tar.gz",
-                "b25926e8ce4164cf103bacc4f4d154894ea53e07dd3fdd5ebb16fb1a82a7b1a0");
-        PINNED_SHA256.put(
-                "https://github.com/indygreg/python-build-standalone/releases/download/20241016/cpython-3.13.0+20241016-x86_64-unknown-linux-gnu-install_only.tar.gz",
-                "2c8cb15c6a2caadaa98af51df6fe78a8155b8471cb3dd7b9836038e0d3657fb4");
+        // SHA-256 of each tarball, from the SHA256SUMS file published with release 20261215.
+        // The legacy single-version URLs are the 3.11 entries below, so one pin covers both.
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+                "5a58e2f6b1dae96d8c6494b9d6452ef428498a6513a6097a157a6569f7aeb489");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+                "ef9f5f57239a37e2b2cb0d8b46224e0d42726a6cf052eb66031674138bc35388");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz",
+                "5600ee81f8844e91c346836cacb9bfd25fb049a1c7c39441388cb3db1040f442");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.11.18+20261215-x86_64-apple-darwin-install_only.tar.gz",
+                "7131faaefc67e6ac91fe6358c332997b1978e8bffc4d7f876f6c4cc9405b9be3");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.11.18+20261215-aarch64-apple-darwin-install_only.tar.gz",
+                "d9fcb9ccd4e3bc66bc775bdf595789bc5bd1a12716d2742a0f071e7f8502446f");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+                "b5bd28026facbca690b9bd546d98e638a1fa9351298de0896f0d31073c4e7a81");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+                "bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.12.16+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz",
+                "71bdb4f0109369e12e46517eaf12b0b665164afa7742845e7bca9344ae66e7ae");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.12.16+20261215-x86_64-apple-darwin-install_only.tar.gz",
+                "b97d29d167d50b9e266b853edfcf8a2ff7923fb063cdf72c7e8f62e4ea9fc2f6");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.12.16+20261215-aarch64-apple-darwin-install_only.tar.gz",
+                "8f49cf65aeaf5f9e412ba809c8fd298bdd062e51995dcbe68fc566d70495ead4");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+                "92289fa6f7d1a60d0f2d16518af4e18061a6a2f9408876ff8b74a7c7e87c212b");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+                "f047c0214cc4e037b2189b0d48be9e499bb51d8342fe981d4584b2e1414f9740");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.13.18+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz",
+                "afa942232391bfac4d2be350fc27cb5d9cff324ec3f1e6c512d7d3d9d59d8737");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.13.18+20261215-x86_64-apple-darwin-install_only.tar.gz",
+                "7acd7e68e2acfc14a3ef90b9b542083a098cd2a34372827cc3169482b7516391");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.13.18+20261215-aarch64-apple-darwin-install_only.tar.gz",
+                "181427362c2020b901e316118aecf7f1c8960a5cba34981c597e2dde35b01793");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-pc-windows-msvc-install_only.tar.gz",
+                "39653187e85c3a2adb2367e20129da5f8a643625ff2d4b39296d865d9ce088e9");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-unknown-linux-gnu-install_only.tar.gz",
+                "a4077fcbc4043af06bde0e6739bacc660dcbacb52d39d0f69287031f6113d018");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.14.11+20261215-aarch64-unknown-linux-gnu-install_only.tar.gz",
+                "5426f31ae33f3ace9fed4fea4a381ba8d2592792778933de9e44ca20e2a1805c");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.14.11+20261215-x86_64-apple-darwin-install_only.tar.gz",
+                "addf05290dabf0e21a07d7e623529e5beda6df65d1e7b8d3118a04e5862be4c4");
+        PINNED_SHA256.put(RELEASE_BASE + "cpython-3.14.11+20261215-aarch64-apple-darwin-install_only.tar.gz",
+                "1484d8e95022ead98930a7adb668a33f318c23e99ac148b416d8b9c31f37fcd9");
     }
 
     /**
@@ -1279,7 +1330,9 @@ public class PythonDistributionManager {
                 return "macos-x64";
             }
         } else {
-            return "linux";
+            // An ARM Linux gateway (a Raspberry Pi, a Graviton instance) used to be sent the x86_64
+            // build, which cannot run there.
+            return (arch.contains("aarch64") || arch.contains("arm64")) ? "linux-arm64" : "linux";
         }
     }
 

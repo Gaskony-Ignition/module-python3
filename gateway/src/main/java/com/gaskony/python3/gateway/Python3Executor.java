@@ -43,7 +43,14 @@ public class Python3Executor {
     private static final Gson GSON = new GsonBuilder()
             .serializeNulls()  // Serialize null values as "null" in JSON
             .create();
-    private static final long DEFAULT_TIMEOUT_MS = 30000; // 30 seconds
+    /** How long one execution may run before it is stopped: -Dignition.python3.exec.timeout.seconds, default 30. */
+    static long defaultTimeoutMs() {
+        try {
+            return Math.max(1L, Long.parseLong(System.getProperty("ignition.python3.exec.timeout.seconds", "30").trim())) * 1000L;
+        } catch (NumberFormatException e) {
+            return 30000L;
+        }
+    }
 
     /**
      * Default audit-label passed downstream in the JSON envelope. The bridge ignores
@@ -262,7 +269,7 @@ public class Python3Executor {
         request.put("variables", variables);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -293,7 +300,7 @@ public class Python3Executor {
         request.put("variables", variables);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
 
     }
 
@@ -333,7 +340,7 @@ public class Python3Executor {
         request.put("kwargs", kwargs);
         request.put("security_mode", securityMode);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -348,7 +355,7 @@ public class Python3Executor {
         request.put("command", "check_syntax");
         request.put("code", code);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -367,7 +374,7 @@ public class Python3Executor {
         request.put("line", line);
         request.put("column", column);
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -380,7 +387,7 @@ public class Python3Executor {
         Map<String, Object> request = new HashMap<>();
         request.put("command", "version");
 
-        return sendRequest(request, DEFAULT_TIMEOUT_MS);
+        return sendRequest(request, defaultTimeoutMs());
     }
 
     /**
@@ -424,7 +431,23 @@ public class Python3Executor {
 
                 if (responseLine == null) {
                     isHealthy = false;
-                    throw new Python3Exception("No response from Python process (timeout: " + timeoutMs + "ms)");
+                    boolean exited = false;
+                    try {
+                        exited = process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                    }
+                    if (exited && process.exitValue() == 152) {   // 128 + SIGXCPU
+                        throw new Python3Exception("The script used more than the CPU limit of "
+                            + System.getProperty("ignition.python3.max.cpu.seconds", "60")
+                            + " s for one run and was stopped. Raise -Dignition.python3.max.cpu.seconds if it needs longer.");
+                    }
+                    if (exited) {
+                        throw new Python3Exception("The Python process ended unexpectedly (exit code " + process.exitValue()
+                            + "), for example because the script used more memory than ignition.python3.max.memory.mb allows.");
+                    }
+                    throw new Python3Exception("The script ran longer than " + (timeoutMs / 1000)
+                        + " s and was stopped. Shorten it, or raise -Dignition.python3.exec.timeout.seconds.");
                 }
 
                 logger.debug("Received response: {}", responseLine);
@@ -447,6 +470,8 @@ public class Python3Executor {
             } catch (IOException e) {
                 isHealthy = false;
                 throw new Python3Exception("Communication error with Python process", e);
+            } catch (Python3Exception e) {
+                throw e;   // already says what happened (CPU limit, timeout, process ended)
             } catch (Exception e) {
                 throw new Python3Exception("Error processing Python request", e);
             }

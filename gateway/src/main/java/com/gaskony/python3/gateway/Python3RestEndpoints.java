@@ -65,47 +65,8 @@ public final class Python3RestEndpoints {
     private static final int MAX_SCRIPT_NAME_LENGTH = 255;
     private static final int MAX_FOLDER_PATH_LENGTH = 1000;
 
-    // Security: IP whitelisting for ADMIN mode (v2.15.9) — delegated to IpWhitelist instance (v3.7.1)
-    private static final IpWhitelist IP_WHITELIST = new IpWhitelist(true); // skipLoad=true; load() called in mountRoutes
-
     private Python3RestEndpoints() {
         // Private constructor for utility class
-    }
-
-    /**
-     * Load the IP whitelist from the system property.
-     * Delegates to {@link IpWhitelist#load()}. Called once from {@link #mountRoutes}.
-     */
-    static void loadIPWhitelist() {
-        IP_WHITELIST.load();
-    }
-
-    /**
-     * Validate request IP against the whitelist (if enabled).
-     * Only enforced for ADMIN mode requests. Delegates to {@link IpWhitelist#validate}.
-     */
-    static void validateIPWhitelist(RequestContext req, SecurityMode securityMode) throws SecurityException {
-        IP_WHITELIST.validate(req, securityMode);
-    }
-
-    /** @see IpWhitelist#isAllowed(String) */
-    static boolean isIPAllowed(String clientIP) {
-        return IP_WHITELIST.isAllowed(clientIP);
-    }
-
-    /** @see IpWhitelist#isInCIDR(String, String) */
-    static boolean isIPInCIDR(String ip, String cidr) {
-        return IP_WHITELIST.isInCIDR(ip, cidr);
-    }
-
-    /** @see IpWhitelist#tolong(String) */
-    static long ipToLong(String ip) {
-        return IpWhitelist.tolong(ip);
-    }
-
-    /** @see IpWhitelist#getClientIPAddress(RequestContext) */
-    static String getClientIPAddress(RequestContext req) {
-        return IP_WHITELIST.getClientIPAddress(req);
     }
 
     /**
@@ -143,8 +104,6 @@ public final class Python3RestEndpoints {
      * <ul>
      *   <li>{@link SecurityMode#DESIGNER_ADMIN}: caller authenticated via
      *       Designer/Administrator role</li>
-     *   <li>{@link SecurityMode#ADMIN}: caller authenticated via the legacy
-     *       admin API key</li>
      *   <li>Unauthenticated/invalid token: throws {@link SecurityException}
      *       (handled by the route's standard wrapper as a 401/403)</li>
      * </ul>
@@ -166,12 +125,6 @@ public final class Python3RestEndpoints {
         }
 
         SecurityMode mode = securityService.determineSecurityMode(req);
-
-        // Enforce HTTPS requirement for ADMIN mode
-        securityService.enforceHttpsRequirement(mode, req);
-
-        // v2.15.9: Enforce IP whitelist for ADMIN mode
-        validateIPWhitelist(req, mode);
 
         return mode;
     }
@@ -362,10 +315,68 @@ public final class Python3RestEndpoints {
             JsonObject result = logic.execute();
             logger.debug("REST API: /{} completed", endpoint);
             return result;
+        } catch (ScriptConflictException e) {
+            res.setStatus(409);
+            return ApiResponse.error(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            // a request the gateway refuses (bad name, empty code, a script to move that is not there): a 400, not a 200 that
+            // hides the refusal where a caller that checks only the status would read it as success
+            res.setStatus(400);
+            return ApiResponse.error(e.getMessage());
+        } catch (SecurityException e) {
+            // A refused caller is a 403 the UI can show as written, not a 200 with a hidden flag.
+            logger.warn("REST API: /{} refused: {}", endpoint, e.getMessage());
+            res.setStatus(403);
+            return ApiResponse.error(e.getMessage());
         } catch (Exception e) {
             logger.error("REST API: /{} failed", endpoint, e);
             return ApiResponse.error(e.getMessage());
         }
+    }
+
+    private static volatile RoleResolver roleResolver = RoleResolver.getDefault();
+
+    /** Test hook, as {@link ExecutionHandlers#setRoleResolverForTesting}. Pass null to restore. */
+    static void setRoleResolverForTesting(RoleResolver resolver) {
+        roleResolver = (resolver != null) ? resolver : RoleResolver.getDefault();
+    }
+
+    /** The sentence shown to a user who lacks the role, naming the roles that would work. */
+    static String roleMessage(String action, boolean adminOnly) {
+        java.util.Set<String> roles = adminOnly ? RoleResolver.adminRoles() : RoleResolver.authorRoles();
+        return "You are signed in, but your account has none of the Ignition roles needed to " + action + " ("
+                + String.join(", ", roles) + "). Ask a gateway administrator to add one of them to your user, "
+                + "or to name your roles in -Dignition.python3.roles."
+                + (adminOnly ? "admin" : "author") + ".";
+    }
+
+    /**
+     * Role gate for the routes that change something. The caller's real Ignition roles are read from
+     * the gateway session; a caller with no session (a REST client holding a session token) is let
+     * through at author level only, because tokens are issued only to authors, never at admin level.
+     *
+     * @throws SecurityException naming the roles that would be accepted
+     */
+    static void requireRole(RequestContext req, String action, boolean adminOnly) {
+        java.util.Set<String> have = roleResolver.getRoles(req);
+        if (!have.isEmpty()) {
+            if (adminOnly ? RoleResolver.isAdminRole(have) : RoleResolver.isAuthorRole(have)) {
+                return;
+            }
+            throw new SecurityException(roleMessage(action, adminOnly));
+        }
+        if (!adminOnly && securityService != null) {
+            String h = req.getRequest().getHeader("Authorization");
+            if (h != null && h.startsWith("Bearer ")) {
+                try {
+                    securityService.determineSecurityMode(req);
+                    return;
+                } catch (SecurityException ignored) {
+                    // fall through to the refusal below
+                }
+            }
+        }
+        throw new SecurityException(roleMessage(action, adminOnly));
     }
 
     // CSRF Protection (v1.17.0) — delegated to CsrfProtection instance (v3.7.1)
@@ -479,7 +490,7 @@ public final class Python3RestEndpoints {
     }
 
     /**
-     * Validate script name (alphanumeric, no SQL keywords, length limits)
+     * Validate script name (allowed characters, safe file name, length limit)
      */
     static void validateScriptName(String name) {
         if (name == null || name.trim().isEmpty()) {
@@ -499,22 +510,31 @@ public final class Python3RestEndpoints {
             );
         }
 
-        // Blacklist SQL keywords (defense in depth, even though we don't use SQL)
-        String upperName = name.toUpperCase();
-        String[] sqlKeywords = {"SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "CREATE",
-                                "ALTER", "UNION", "' OR '", "1=1", "--", ";", "/*", "*/"};
+        requireFileSafe(name, "Script name");
+    }
 
-        for (String keyword : sqlKeywords) {
-            if (upperName.contains(keyword)) {
-                throw new IllegalArgumentException(
-                    "Script name contains forbidden keyword: " + keyword
-                );
-            }
+    private static final java.util.regex.Pattern WINDOWS_DEVICE =
+        java.util.regex.Pattern.compile("(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\..*)?$");
+
+    /**
+     * One name or one folder segment becomes a file or directory name, so it must be one on every file system the gateway
+     * may run on: not "." or "..", no leading or trailing space or dot, no ".." inside, and not a Windows device name. Words
+     * such as select or create are fine (create_report is a good script name): nothing here builds SQL from a name.
+     */
+    private static void requireFileSafe(String part, String what) {
+        if (part.equals(".") || part.equals("..") || part.contains("..")) {
+            throw new IllegalArgumentException(what + " cannot be '.' or '..' or contain '..'");
+        }
+        if (part.startsWith(" ") || part.endsWith(" ") || part.startsWith(".") || part.endsWith(".")) {
+            throw new IllegalArgumentException(what + " cannot start or end with a space or a dot");
+        }
+        if (WINDOWS_DEVICE.matcher(part).matches()) {
+            throw new IllegalArgumentException(what + " '" + part + "' is a reserved name on Windows; choose another");
         }
     }
 
     /**
-     * Validate folder path (alphanumeric, no SQL keywords, length limits)
+     * Validate folder path (allowed characters, safe directory names, length limit)
      */
     static void validateFolderPath(String folderPath) {
         if (folderPath == null) {
@@ -534,15 +554,14 @@ public final class Python3RestEndpoints {
             );
         }
 
-        // Blacklist SQL keywords and path traversal
-        String upperPath = folderPath.toUpperCase();
-        String[] forbiddenPatterns = {"SELECT", "DROP", "--", "/*", "*/", "..", "\\\\", "'", "\""};
-
-        for (String pattern : forbiddenPatterns) {
-            if (upperPath.contains(pattern) || folderPath.contains(pattern)) {
-                throw new IllegalArgumentException(
-                    "Folder path contains forbidden pattern: " + pattern
-                );
+        // each segment is a directory name: no empty segment (a//b), no '.' or '..', no leading or trailing space or dot
+        String trimmed = folderPath.replaceAll("^/+|/+$", "");
+        if (!trimmed.isEmpty()) {
+            for (String segment : trimmed.split("/", -1)) {
+                if (segment.isEmpty()) {
+                    throw new IllegalArgumentException("Folder path cannot have an empty folder name (a//b)");
+                }
+                requireFileSafe(segment, "Folder name");
             }
         }
     }
@@ -664,8 +683,6 @@ public final class Python3RestEndpoints {
     public static void mountRoutes(RouteGroup routes) {
         logger.info("Mounting Python3 REST API routes (Ignition 8.3 OpenAPI compliant)");
 
-        // v2.15.9: Initialize IP whitelist for ADMIN mode protection
-        loadIPWhitelist();
 
         EndpointContext ctx = new EndpointContext(
             scriptModule, scriptRepository, packageManager, securityService,
@@ -754,6 +771,14 @@ public final class Python3RestEndpoints {
             .accessControl(Python3RestEndpoints::checkReadPermission)  // AUTH (read-only)
             .mount();
 
+        // GET /data/python3integration/api/v1/status - Python found or why not, and the fix
+        routes.newRoute(ApiEndpoints.ROUTE_STATUS)
+            .handler(monitoring::handleStatus)
+            .method(HttpMethod.GET)
+            .type(RouteGroup.TYPE_JSON)
+            .accessControl(Python3RestEndpoints::checkReadPermission)
+            .mount();
+
         // GET /data/python3integration/api/v1/versions - Available Python versions (v3.1.0)
         routes.newRoute(ApiEndpoints.ROUTE_VERSIONS)
             .handler(monitoring::handleGetVersions)
@@ -820,51 +845,11 @@ public final class Python3RestEndpoints {
             .accessControl(Python3RestEndpoints::checkReadPermission)
             .mount();
 
-        // GET /data/python3integration/api/v1/metrics/historical - Get historical metrics (NEW v1.16.0)
-        routes.newRoute(ApiEndpoints.ROUTE_METRICS_HISTORICAL)
-            .handler(monitoring::handleGetHistoricalMetrics)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/metrics/alerts - Get active health alerts (NEW v1.16.0)
-        routes.newRoute(ApiEndpoints.ROUTE_METRICS_ALERTS)
-            .handler(monitoring::handleGetHealthAlerts)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
         // GET /data/python3integration/api/v1/monitoring/metrics - Get enhanced metrics (NEW v2.14.0 Phase 2 Week 3-4)
         routes.newRoute(ApiEndpoints.ROUTE_MONITORING_METRICS)
             .handler(monitoring::handleGetEnhancedMetrics)
             .method(HttpMethod.GET)
             .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/circuit-breaker - Get circuit breaker status (NEW v2.14.0 Phase 2 Week 3-4)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_CIRCUIT_BREAKER)
-            .handler(monitoring::handleGetCircuitBreakerStatus)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/alerts - Get alert manager status (NEW v2.14.0 Phase 2 Week 3-4)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_ALERTS)
-            .handler(monitoring::handleGetAlertManagerStatus)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)
-            .accessControl(Python3RestEndpoints::checkReadPermission)
-            .mount();
-
-        // GET /data/python3integration/api/v1/monitoring/prometheus - Get Prometheus metrics (NEW v2.15.0 Phase 3 Week 1-2)
-        routes.newRoute(ApiEndpoints.ROUTE_MONITORING_PROMETHEUS)
-            .handler(monitoring::handleGetPrometheusMetrics)
-            .method(HttpMethod.GET)
-            .type(RouteGroup.TYPE_JSON)  // Handler will override content-type to text/plain
             .accessControl(Python3RestEndpoints::checkReadPermission)
             .mount();
 

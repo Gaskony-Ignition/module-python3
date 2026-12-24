@@ -29,6 +29,30 @@ from typing import Any, Dict
 MAX_MEMORY_MB = int(os.environ.get('PYTHON3_MAX_MEMORY_MB', '2048'))
 MAX_CPU_SECONDS = int(os.environ.get('PYTHON3_MAX_CPU_SECONDS', '60'))
 
+def arm_cpu_limit():
+    """Allow MAX_CPU_SECONDS more CPU from now (POSIX). The hard limit stays unlimited so the soft
+    limit can be raised again for the next request."""
+    try:
+        import resource
+        used = resource.getrusage(resource.RUSAGE_SELF)
+        now = int(used.ru_utime + used.ru_stime)
+        resource.setrlimit(resource.RLIMIT_CPU, (now + MAX_CPU_SECONDS, resource.RLIM_INFINITY))
+    except (ImportError, ValueError, OSError):
+        pass  # Windows uses a Job Object below; nothing to arm per request
+
+
+def refresh_user_site():
+    """Make a user site-packages directory created after start-up importable."""
+    try:
+        import site
+        user_site = site.getusersitepackages()
+        if user_site and os.path.isdir(user_site) and user_site not in sys.path:
+            site.addsitedir(user_site)
+        importlib.invalidate_caches()
+    except Exception:
+        pass
+
+
 # Apply resource limits (Unix/Linux and Windows)
 try:
     import platform
@@ -40,9 +64,10 @@ try:
     resource.setrlimit(resource.RLIMIT_AS, (max_memory_bytes, max_memory_bytes))
     print(f"Resource limit applied: Max memory = {MAX_MEMORY_MB}MB", file=sys.stderr)
 
-    # Set CPU time limit (prevents runaway CPU-intensive scripts)
-    resource.setrlimit(resource.RLIMIT_CPU, (MAX_CPU_SECONDS, MAX_CPU_SECONDS))
-    print(f"Resource limit applied: Max CPU time = {MAX_CPU_SECONDS}s", file=sys.stderr)
+    # CPU time limit (stops runaway scripts). It is armed per request by arm_cpu_limit() below,
+    # not here: RLIMIT_CPU counts the process's cumulative CPU, so a limit set once at start-up
+    # killed a warm worker after 60 s of CPU spread over many short executions.
+    print(f"Resource limit applied: Max CPU time = {MAX_CPU_SECONDS}s per execution", file=sys.stderr)
 
 except ImportError:
     # Windows doesn't have resource module - use Job Objects (v2.9.0 - HIGH-05 fix)
@@ -104,7 +129,9 @@ except ImportError:
             # Set CPU time limit (in 100-nanosecond intervals)
             cpu_time_100ns = MAX_CPU_SECONDS * 10_000_000  # Convert seconds to 100ns units
             extendedInfo.BasicLimitInformation.PerProcessUserTimeLimit = cpu_time_100ns
-            extendedInfo.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_TIME
+            # No CPU time limit here: a Job Object's PerProcessUserTimeLimit is cumulative for the life of the
+            # process, so it would kill a warm worker after 60 s of CPU spread over many runs. The per-run
+            # limit (arm_cpu_limit) is Linux and macOS only; memory is still capped.
 
             # Apply limits to Job Object
             JobObjectExtendedLimitInformation = 9  # Constant for extended limit info class
@@ -476,6 +503,12 @@ class PythonBridge:
 
     def process_request(self, request: Dict[str, Any]) -> Dict[str, Any]:
         """Process a request and return response"""
+        arm_cpu_limit()
+        # Packages are installed into the user site (~/.local/lib/pythonX.Y/site-packages). Python adds
+        # that directory to sys.path at start-up only if it already exists, and the first package
+        # (Jedi, installed in the background on first boot) creates it, so every warm process missed
+        # it and completions failed until the module was restarted.
+        refresh_user_site()
         command = request.get('command')
 
         # ``security_mode`` is accepted for protocol back-compat but ignored

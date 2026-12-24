@@ -31,7 +31,7 @@ interface InstallResult {
 
 interface Props {
   gatewayUrl: string
-  showToast: (message: string, type: 'success' | 'error' | 'info') => void
+  showToast: (message: string, type: 'success' | 'error' | 'info' | 'warning') => void
 }
 
 function PackagesView({ gatewayUrl: _gatewayUrl, showToast }: Props) {
@@ -104,7 +104,8 @@ function PackagesView({ gatewayUrl: _gatewayUrl, showToast }: Props) {
   }
 
   const handleInstall = async (packageName: string, version?: string) => {
-    const fullName = version ? `${packageName}==${version}` : packageName
+    // A bare version (from the PyPI list) pins with ==; a constraint typed in the dialog (>=1.0, ==2.28, ~=1.4) is used as typed.
+    const fullName = !version ? packageName : /^[=<>!~]/.test(version.trim()) ? `${packageName}${version.trim()}` : `${packageName}==${version.trim()}`
     setActionInProgress(packageName)
     // Long-running installs (e.g. pandas, numpy) can take minutes — let the user
     // know straight away rather than leaving the Search tab looking dead.
@@ -126,7 +127,9 @@ function PackagesView({ gatewayUrl: _gatewayUrl, showToast }: Props) {
       if (data.success === false) {
         showToast(data.error || data.message || 'Installation failed', 'error')
       } else {
-        showToast('Package installed successfully', 'success')
+        // The gateway says which Pythons did not get the package; that must not read as plain success.
+        const msg = data.message || 'Package installed successfully'
+        showToast(msg, /could not/i.test(msg) ? 'warning' : 'success')
       }
       await fetchPackages()
     } catch (err) {

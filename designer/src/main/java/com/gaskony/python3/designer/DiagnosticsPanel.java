@@ -570,7 +570,7 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
                 List<Python3RestClient.DistributionInfo> distributions = restClient.getDistributions();
                 String defaultVersion = restClient.getDefaultPythonVersion();
                 List<Python3RestClient.PackageCatalogEntry> packages = restClient.getPackageCatalog();
-                return new EnvironmentData(distributions, defaultVersion, packages);
+                return new EnvironmentData(distributions, defaultVersion, packages, restClient.getAvailableVersions());
             }
 
             @Override
@@ -601,6 +601,19 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
                 }
                 boolean isDefault = dist.version != null && dist.version.equals(data.defaultVersion);
                 versionsTableModel.addRow(new Object[]{dist.version, isDefault ? "Installed (default)" : "Installed"});
+            }
+        }
+        // A Python the pool runs that is not an installed distribution (the one the module downloaded at first start, or
+        // one set by -Dignition.python3.path) is listed too: the Console runs on it, so it is not "no versions".
+        if (data.running != null) {
+            for (String v : data.running) {
+                boolean listed = false;
+                for (int r = 0; r < versionsTableModel.getRowCount(); r++) {
+                    listed |= v.equals(versionsTableModel.getValueAt(r, 0));
+                }
+                if (!listed) {
+                    versionsTableModel.addRow(new Object[]{v, v.equals(data.defaultVersion) ? "Running (default)" : "Running"});
+                }
             }
         }
         if (versionsTableModel.getRowCount() == 0) {
@@ -648,12 +661,15 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
         final List<Python3RestClient.DistributionInfo> distributions;
         final String defaultVersion;
         final List<Python3RestClient.PackageCatalogEntry> packages;
+        /** the Pythons the pool is running now, whatever provided them (downloaded at first start, a configured path) */
+        final List<String> running;
 
         EnvironmentData(List<Python3RestClient.DistributionInfo> distributions, String defaultVersion,
-                List<Python3RestClient.PackageCatalogEntry> packages) {
+                List<Python3RestClient.PackageCatalogEntry> packages, List<String> running) {
             this.distributions = distributions;
             this.defaultVersion = defaultVersion;
             this.packages = packages;
+            this.running = running;
         }
     }
 

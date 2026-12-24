@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import DiagnosticsView from './DiagnosticsView'
 import {
-  mockGateway, defaultRoutes, callsTo, jsonResponse, GATEWAY_PREFIX,
+  mockGateway, defaultRoutes, diagnosticsPayload, callsTo, jsonResponse, GATEWAY_PREFIX,
 } from '../test/gatewayMock'
 
 const GATEWAY_URL = window.location.origin + GATEWAY_PREFIX
@@ -32,6 +32,22 @@ describe('DiagnosticsView', () => {
     expect(screen.getByText('No log entries found')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Raw Diagnostics/ }))
     expect(screen.getByText('(no diagnostics data)')).toBeInTheDocument()
+  })
+
+  it('names both files when two saved scripts differ only by case, and shows nothing when none do', async () => {
+    mockGateway({
+      ...defaultRoutes(),
+      '/api/v1/diagnostics': { ...diagnosticsPayload, scriptWarnings: ['Two script files in one folder differ only by case: \'T/Twin.py\' is used and \'T/twin.py\' is hidden.'] },
+    })
+    const { unmount } = render(<DiagnosticsView gatewayUrl={GATEWAY_URL} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('T/Twin.py')
+    expect(alert).toHaveTextContent('T/twin.py')
+    unmount()
+    mockGateway(defaultRoutes())
+    render(<DiagnosticsView gatewayUrl={GATEWAY_URL} />)
+    await screen.findByText('Executor 2 slow to respond')
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('requests only ERROR logs when the ERROR filter is chosen', async () => {

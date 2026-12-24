@@ -85,6 +85,8 @@ public class Python3ScriptConsole extends JPanel {
 
     // Script tracking
     private String loadedScriptName;
+    /** The gateway's version stamp of the loaded script's code; a Save sends it so a change made meanwhile is refused. */
+    private String loadedHash;
     private JLabel scriptNameLabel;
     private JPanel scriptNameBar;
 
@@ -304,11 +306,12 @@ public class Python3ScriptConsole extends JPanel {
 
     private void updateScriptNameBar(String name) {
         if (name != null && !name.isEmpty()) {
-            loadedScriptName = name;
-            scriptNameLabel.setText("Script: " + name);
+            loadedScriptName = name;   // the exact path ("Folder/Name" or "/Name"), not the bare name
+            scriptNameLabel.setText("Script: " + name.replaceAll("^/+", ""));
             scriptNameBar.setVisible(true);
         } else {
             loadedScriptName = null;
+            loadedHash = null;
             scriptNameLabel.setText("");
             scriptNameBar.setVisible(false);
         }
@@ -613,8 +616,9 @@ public class Python3ScriptConsole extends JPanel {
                     }
 
                     // Build list of script names
+                    // shown as Folder/Name, so two scripts of one name in different folders can be told apart
                     String[] scriptNames = scripts.stream()
-                            .map(ScriptMetadata::getName)
+                            .map(s -> s.getPath().replaceAll("^/+", ""))
                             .toArray(String[]::new);
 
                     String selected = (String) javax.swing.JOptionPane.showInputDialog(
@@ -628,7 +632,7 @@ public class Python3ScriptConsole extends JPanel {
                     );
 
                     if (selected != null) {
-                        loadScriptByName(selected);
+                        loadScriptByName(Python3RestClient.exactPath(selected));
                     }
                 } catch (Exception ex) {
                     logger.error("Failed to list scripts", ex);
@@ -652,8 +656,10 @@ public class Python3ScriptConsole extends JPanel {
                     SavedScript script = get();
                     codeEditor.setText(script.getCode());
                     codeEditor.setCaretPosition(0);
-                    updateScriptNameBar(script.getName());
-                    statusBar.setStatus("Loaded: " + script.getName(),
+                    updateScriptNameBar(Python3RestClient.exactPath(script.folderPath() == null || script.folderPath().isEmpty()
+                            ? script.getName() : script.folderPath() + "/" + script.getName()));
+                    loadedHash = script.hash();
+                    statusBar.setStatus("Loaded: " + loadedScriptName.replaceAll("^/+", ""),
                             ModernStatusBar.MessageType.SUCCESS);
                 } catch (Exception ex) {
                     logger.error("Failed to load script: {}", name, ex);
@@ -669,34 +675,56 @@ public class Python3ScriptConsole extends JPanel {
      */
     private void saveScript() {
         if (loadedScriptName != null && !loadedScriptName.isEmpty()) {
-            // Auto-save to existing name
-            String code = codeEditor.getText();
-            statusBar.setStatus("Saving...", ModernStatusBar.MessageType.INFO);
-
-            new SwingWorker<Void, Void>() {
-                @Override
-                protected Void doInBackground() throws Exception {
-                    restClient.saveScript(loadedScriptName, code, "");
-                    return null;
-                }
-
-                @Override
-                protected void done() {
-                    try {
-                        get();
-                        statusBar.setStatus("Saved: " + loadedScriptName,
-                                ModernStatusBar.MessageType.SUCCESS);
-                    } catch (Exception ex) {
-                        logger.error("Failed to save script", ex);
-                        statusBar.setStatus("Save failed",
-                                ModernStatusBar.MessageType.ERROR);
-                    }
-                }
-            }.execute();
+            saveLoaded(loadedHash);
         } else {
             // No script loaded, fall through to Save As
             saveScriptAs();
         }
+    }
+
+    /** Saves over the loaded script; {@code expectedHash} null overwrites whatever is there (after the user said so). */
+    private void saveLoaded(String expectedHash) {
+        String code = codeEditor.getText();
+        String path = loadedScriptName;
+        statusBar.setStatus("Saving...", ModernStatusBar.MessageType.INFO);
+
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                return restClient.saveExisting(path, code, expectedHash);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    String hash = get();
+                    if (path.equals(loadedScriptName)) {
+                        loadedHash = hash;
+                    }
+                    statusBar.setStatus("Saved: " + path.replaceAll("^/+", ""), ModernStatusBar.MessageType.SUCCESS);
+                } catch (Exception ex) {
+                    logger.error("Failed to save script", ex);
+                    statusBar.setStatus("Save failed", ModernStatusBar.MessageType.ERROR);
+                    String why = String.valueOf(ex.getCause() != null ? ex.getCause().getMessage() : ex.getMessage());
+                    if (why.contains("changed by someone else")) {
+                        // two people edited it: the later Save must not silently replace the earlier edit
+                        Object[] options = {"Reload (discard my edits)", "Overwrite their change", "Cancel"};
+                        int choice = javax.swing.JOptionPane.showOptionDialog(Python3ScriptConsole.this,
+                                "'" + path.replaceAll("^/+", "") + "' was changed by someone else since you opened it.\nNothing was saved.",
+                                "Script changed", javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE,
+                                null, options, options[2]);
+                        if (choice == 0) {
+                            loadScriptByName(path);
+                        } else if (choice == 1) {
+                            saveLoaded(null);
+                        }
+                        return;
+                    }
+                    // the reason (a refused name clash, a missing role, a script that is gone) is shown, never swallowed
+                    DarkDialog.showMessage(Python3ScriptConsole.this, "Failed to save script: " + why, "Error");
+                }
+            }
+        }.execute();
     }
 
     /**
@@ -724,18 +752,19 @@ public class Python3ScriptConsole extends JPanel {
         statusBar.setStatus("Saving...", ModernStatusBar.MessageType.INFO);
 
         final String trimmedName = name.trim();
-        new SwingWorker<Void, Void>() {
+        new SwingWorker<String, Void>() {
             @Override
-            protected Void doInBackground() throws Exception {
-                restClient.saveScript(trimmedName, code, description);
-                return null;
+            protected String doInBackground() throws Exception {
+                // Save As makes a new script: one already at that name is refused, never replaced
+                return restClient.createScript(trimmedName, code, description);
             }
 
             @Override
             protected void done() {
                 try {
-                    get();
-                    updateScriptNameBar(trimmedName);
+                    String hash = get();
+                    updateScriptNameBar(Python3RestClient.exactPath(trimmedName));
+                    loadedHash = hash;
                     statusBar.setStatus("Saved: " + trimmedName,
                             ModernStatusBar.MessageType.SUCCESS);
                 } catch (Exception ex) {
@@ -1095,6 +1124,11 @@ public class Python3ScriptConsole extends JPanel {
                 executeCode();
             }
         });
+
+        // The editor binds Ctrl+Enter itself (RSyntaxTextArea: complete word), and a focused component's own binding wins over
+        // the window's: so Ctrl+Enter is bound on the editor too, or it never runs the script while the cursor is in the code.
+        codeEditor.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, KeyEvent.CTRL_DOWN_MASK), "execute");
+        codeEditor.getActionMap().put("execute", actionMap.get("execute"));
 
         // Ctrl+S -> Save
         inputMap.put(KeyStroke.getKeyStroke(KeyEvent.VK_S, KeyEvent.CTRL_DOWN_MASK), "save");

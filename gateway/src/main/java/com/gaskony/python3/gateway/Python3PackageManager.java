@@ -368,6 +368,7 @@ public class Python3PackageManager {
         // Python version is a WARN, not a failure of the whole operation).
         List<String> pythons = getAllPythonExecutables();
         PipResult primaryResult = runPipInstall(pythons.get(0), safeSpec);
+        List<String> failedElsewhere = new ArrayList<>();
 
         for (int i = 1; i < pythons.size(); i++) {
             String exe = pythons.get(i);
@@ -377,6 +378,7 @@ public class Python3PackageManager {
             } else {
                 logger.warn("Failed to install {} into secondary distribution {}: {}",
                         safeSpec, exe, secondaryResult.message);
+                failedElsewhere.add(exe + ": " + explainPipFailure(secondaryResult.message));
             }
         }
 
@@ -389,12 +391,25 @@ public class Python3PackageManager {
             logger.info("Successfully installed from PyPI: {}", safeSpec);
             List<String> installed = new ArrayList<>();
             installed.add(safeSpec);
-            return new InstallResult(true, "Successfully installed " + safeSpec, installed);
+            // Say which Pythons did not get it; "success" used to hide that.
+            String msg = "Successfully installed " + safeSpec + " into " + (pythons.size() - failedElsewhere.size())
+                    + " of " + pythons.size() + " Python(s)."
+                    + (failedElsewhere.isEmpty() ? "" : " It could NOT be installed into: " + String.join("; ", failedElsewhere));
+            return new InstallResult(true, msg, installed);
         } else {
             logger.error("pip install failed for {} on primary distribution ({}): {}",
                     safeSpec, pythons.get(0), primaryResult.message);
-            return new InstallResult(false, "Installation failed: " + primaryResult.message, new ArrayList<>());
+            return new InstallResult(false, "Installation failed: " + explainPipFailure(primaryResult.message), new ArrayList<>());
         }
+    }
+
+    /** pip's own refusal on an operating-system Python (PEP 668) in words that say what to do. */
+    static String explainPipFailure(String message) {
+        if (message != null && message.contains("externally-managed-environment")) {
+            return "this Python belongs to the operating system and refuses pip installs (PEP 668). Point the module at a "
+                    + "virtual environment (-Dignition.python3.venv=/path/to/venv) or let it download its own Python.";
+        }
+        return message;
     }
 
     /**

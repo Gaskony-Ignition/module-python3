@@ -13,7 +13,7 @@ configure<org.owasp.dependencycheck.gradle.extension.DependencyCheckExtension> {
     analyzers.assemblyEnabled = false
 }
 
-version = "4.6.9"
+version = "5.0.0"
 group = "com.gaskony"
 
 allprojects {
@@ -39,7 +39,8 @@ ignitionModule {
 
     projectScopes.putAll(
         mapOf(
-            ":common" to "GD",
+            ":common" to "GCD",
+            ":client" to "C",
             ":gateway" to "G",
             ":designer" to "D"  // Designer scope for Python 3 IDE (v1.7.0+, REST API communication)
         )
@@ -48,8 +49,14 @@ ignitionModule {
     hooks.putAll(
         mapOf(
             "com.gaskony.python3.gateway.GatewayHook" to "G",
-            "com.gaskony.python3.designer.DesignerHook" to "D"  // Designer hook for IDE UI
+            "com.gaskony.python3.designer.DesignerHook" to "D",
+            "com.gaskony.python3.client.ClientHook" to "C"  // Vision client scope: system.python3.* over RPC
         )
+    )
+
+    // ClientHook extends the Vision client hook class, so the client scope needs the Vision module.
+    moduleDependencies.putAll(
+        mapOf("com.inductiveautomation.vision" to "C")
     )
 
     // Module signing configuration
@@ -73,6 +80,9 @@ tasks.register("syncVersion") {
             val updated = text.replace(pattern, replacement)
             if (updated != text) { f.writeText(updated); logger.lifecycle("  synced ${f.name} → $ver") }
         }
+        // the lockfile repeats the version (twice); a stale one dirties the tree on every clean build
+        sync(file("web-ui/package-lock.json"),
+            Regex("""("name":\s*"python3-ide-ui",\s*"version":\s*)"[^"]+""""), "$1\"$ver\"")
         sync(file("web-ui/package.json"),
             Regex(""""version":\s*"[^"]+""""), """"version": "$ver"""")
         sync(file("README.md"),

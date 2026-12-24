@@ -28,4 +28,4 @@ enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")
 
 rootProject.name = "python3-integration"
 
-include(":common", ":gateway", ":designer")
+include(":common", ":gateway", ":designer", ":client")

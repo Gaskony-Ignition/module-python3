@@ -1,6 +1,7 @@
+import PythonStatus from './PythonStatus'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import {
-  Activity, Layers, Code2, Package, ExternalLink,
+  Activity, Layers, Code2, Package,
   RefreshCw, AlertCircle, Zap, BarChart2, LayoutDashboard
 } from 'lucide-react'
 import PageHeader from './PageHeader'
@@ -267,6 +268,8 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
       </div>
 
       {/* Quick Actions */}
+      <PythonStatus variant="card" />
+
       <div>
         <div className="dashboard-section-label">Quick Actions</div>
         <div className="dashboard-quick-actions">
@@ -277,13 +280,6 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
           <button className="action-btn" onClick={() => onNavigate('packages')}>
             <span className="action-btn__icon"><Package size={14} /></span>
             Manage Packages
-          </button>
-          <button
-            className="action-btn"
-            onClick={() => window.open('/res/python3integration/standalone.html', '_blank')}
-          >
-            <span className="action-btn__icon"><ExternalLink size={14} /></span>
-            Open Dedicated Page
           </button>
         </div>
       </div>

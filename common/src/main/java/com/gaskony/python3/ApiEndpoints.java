@@ -67,7 +67,6 @@ public final class ApiEndpoints {
     // Shell endpoint segments
     // =========================================================================
 
-    public static final String SHELL_EXEC = "/shell-exec";
 
     // =========================================================================
     // Status / diagnostic endpoint segments
@@ -75,6 +74,7 @@ public final class ApiEndpoints {
 
     public static final String POOL_STATS = "/pool-stats";
     public static final String POOL_SIZE = "/pool-size";
+    public static final String STATUS = "/status";
     public static final String HEALTH = "/health";
     public static final String DIAGNOSTICS = "/diagnostics";
     public static final String VERSION = "/version";
@@ -95,12 +95,7 @@ public final class ApiEndpoints {
 
     public static final String METRICS = "/metrics";
     public static final String METRICS_SCRIPT_METRICS = "/metrics/script-metrics";
-    public static final String METRICS_HISTORICAL = "/metrics/historical";
-    public static final String METRICS_ALERTS = "/metrics/alerts";
     public static final String MONITORING_METRICS = "/monitoring/metrics";
-    public static final String MONITORING_CIRCUIT_BREAKER = "/monitoring/circuit-breaker";
-    public static final String MONITORING_ALERTS = "/monitoring/alerts";
-    public static final String MONITORING_PROMETHEUS = "/monitoring/prometheus";
 
     // =========================================================================
     // Script management endpoint segments
@@ -153,10 +148,10 @@ public final class ApiEndpoints {
     public static final String ROUTE_CALL_MODULE               = API_V1_PREFIX + CALL_MODULE;
     public static final String ROUTE_CALL_SCRIPT               = API_V1_PREFIX + CALL_SCRIPT;
     public static final String ROUTE_EXAMPLE                   = API_V1_PREFIX + EXAMPLE;
-    public static final String ROUTE_SHELL_EXEC                = API_V1_PREFIX + SHELL_EXEC;
     public static final String ROUTE_POOL_STATS                = API_V1_PREFIX + POOL_STATS;
     public static final String ROUTE_POOL_SIZE                 = API_V1_PREFIX + POOL_SIZE;
     public static final String ROUTE_HEALTH                    = API_V1_PREFIX + HEALTH;
+    public static final String ROUTE_STATUS                    = API_V1_PREFIX + STATUS;
     public static final String ROUTE_DIAGNOSTICS               = API_V1_PREFIX + DIAGNOSTICS;
     public static final String ROUTE_VERSION                   = API_V1_PREFIX + VERSION;
     public static final String ROUTE_VERSIONS                  = API_V1_PREFIX + VERSIONS;
@@ -166,12 +161,7 @@ public final class ApiEndpoints {
     public static final String ROUTE_COMPLETIONS               = API_V1_PREFIX + COMPLETIONS;
     public static final String ROUTE_METRICS                   = API_V1_PREFIX + METRICS;
     public static final String ROUTE_METRICS_SCRIPT_METRICS    = API_V1_PREFIX + METRICS_SCRIPT_METRICS;
-    public static final String ROUTE_METRICS_HISTORICAL        = API_V1_PREFIX + METRICS_HISTORICAL;
-    public static final String ROUTE_METRICS_ALERTS            = API_V1_PREFIX + METRICS_ALERTS;
     public static final String ROUTE_MONITORING_METRICS        = API_V1_PREFIX + MONITORING_METRICS;
-    public static final String ROUTE_MONITORING_CIRCUIT_BREAKER = API_V1_PREFIX + MONITORING_CIRCUIT_BREAKER;
-    public static final String ROUTE_MONITORING_ALERTS         = API_V1_PREFIX + MONITORING_ALERTS;
-    public static final String ROUTE_MONITORING_PROMETHEUS     = API_V1_PREFIX + MONITORING_PROMETHEUS;
     public static final String ROUTE_SCRIPTS_SAVE              = API_V1_PREFIX + SCRIPTS_SAVE;
     public static final String ROUTE_SCRIPTS_LOAD              = API_V1_PREFIX + SCRIPTS_LOAD;
     public static final String ROUTE_SCRIPTS_LIST              = API_V1_PREFIX + SCRIPTS_LIST;

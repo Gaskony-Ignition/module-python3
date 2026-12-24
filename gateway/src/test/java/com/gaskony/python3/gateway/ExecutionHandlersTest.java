@@ -47,6 +47,13 @@ class ExecutionHandlersTest {
 
     @BeforeEach
     void setUp() {
+        // check-syntax, completions and example now need an author role like /exec
+        Python3RestEndpoints.setRoleResolverForTesting(new RoleResolver() {
+            @Override
+            java.util.Set<String> getRoles(com.inductiveautomation.ignition.gateway.dataroutes.RequestContext r) {
+                return java.util.Set.of("Administrator");
+            }
+        });
         // Default: no session (CSRF skipped), X-Source header set (auth passes)
         when(req.getRequest()).thenReturn(httpReq);
         lenient().when(httpReq.getSession(false)).thenReturn(null);

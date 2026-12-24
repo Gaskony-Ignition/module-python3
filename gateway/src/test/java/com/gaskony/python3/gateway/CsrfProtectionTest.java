@@ -199,7 +199,7 @@ class CsrfProtectionTest {
     void cleanupExpired_removesExpiredEntries() throws InterruptedException {
         csrf.csrfTokens.put("old", "token");
         // Put a timestamp that is already expired (8 hours + 1 ms ago)
-        csrf.csrfTokenTimestamps.put("old", System.currentTimeMillis() - CsrfProtection.CSRF_TOKEN_EXPIRY_MS - 1);
+        csrf.csrfTokenTimestamps.put("old", System.currentTimeMillis() - CsrfProtection.expiryMs() - 1);
 
         csrf.csrfTokens.put("fresh", "token2");
         csrf.csrfTokenTimestamps.put("fresh", System.currentTimeMillis());
@@ -225,7 +225,7 @@ class CsrfProtectionTest {
     void cleanupExpired_calledByGenerateToken() {
         // Insert an already-expired entry
         csrf.csrfTokens.put("stale", "token");
-        csrf.csrfTokenTimestamps.put("stale", System.currentTimeMillis() - CsrfProtection.CSRF_TOKEN_EXPIRY_MS - 1);
+        csrf.csrfTokenTimestamps.put("stale", System.currentTimeMillis() - CsrfProtection.expiryMs() - 1);
 
         // generateToken triggers cleanup
         csrf.generateToken("new-session");

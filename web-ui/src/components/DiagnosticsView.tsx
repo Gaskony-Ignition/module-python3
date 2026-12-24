@@ -211,6 +211,16 @@ function DiagnosticsView({ gatewayUrl }: Props) {
 
       {/* Scrollable body */}
       <div className="diag-body">
+        {/* 0. Saved scripts the owner has to fix by hand (two files in one folder that differ only by case) */}
+        {Array.isArray(diagnostics?.scriptWarnings) && (diagnostics.scriptWarnings as string[]).length > 0 && (
+          <div className="diag-panel diag-script-warnings" role="alert" style={{ borderColor: 'var(--warning, #d29922)' }}>
+            <strong>Saved scripts need attention</strong>
+            <ul>
+              {(diagnostics.scriptWarnings as string[]).map((w) => <li key={w}>{w}</li>)}
+            </ul>
+          </div>
+        )}
+
         {/* 1. Pool Stats */}
         <PoolStatsPanel stats={normalizedPool} onResizePool={handleResizePool} />
 

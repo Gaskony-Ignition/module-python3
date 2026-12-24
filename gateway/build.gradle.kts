@@ -184,33 +184,6 @@ tasks.register<Task>("copyReactUIResources") {
             }
             into("${gatewayResourcesDir}/mounted")
         }
-
-        // Copy standalone HTML page from static resources
-        copy {
-            from("${gatewayResourcesDir}/static") {
-                include("standalone.html")
-            }
-            into("${gatewayResourcesDir}/mounted")
-        }
-
-        // Copy React UMD files for standalone page
-        val reactUmdDir = file("${reactUIDir}/node_modules/react/umd")
-        val reactDomUmdDir = file("${reactUIDir}/node_modules/react-dom/umd")
-
-        if (reactUmdDir.exists() && reactDomUmdDir.exists()) {
-            copy {
-                from(reactUmdDir) {
-                    include("react.production.min.js")
-                }
-                from(reactDomUmdDir) {
-                    include("react-dom.production.min.js")
-                }
-                into("${gatewayResourcesDir}/mounted")
-            }
-            logger.lifecycle("Copied React UMD files for standalone page")
-        } else {
-            logger.warn("React UMD files not found - standalone page will not work")
-        }
     }
 
     doLast {

@@ -59,7 +59,8 @@ public class Python3RestClient {
     }
 
     /** Lazily create the module-RPC proxy bound to this module and the default proto serializer. */
-    private Python3Rpc rpc() {
+    // package-private so a test can supply the RPC the client talks to
+    Python3Rpc rpc() {
         Python3Rpc local = rpc;
         if (local == null) {
             synchronized (this) {
@@ -149,49 +150,6 @@ public class Python3RestClient {
         final String version = pythonVersion != null ? pythonVersion : "";
         String response = callRpc(() -> rpc().exec(code, varsJson.toString(), version));
         logger.info("Received exec response via RPC (length: {} chars)", response.length());
-
-        // Parse response
-        return parseExecutionResult(response);
-    }
-
-    /**
-     * Evaluates a Python expression on the Gateway.
-     *
-     * @param expression the Python expression to evaluate
-     * @param variables variables to pass to the Python environment
-     * @return execution result with the expression value or error
-     * @throws IOException if the HTTP request fails
-     */
-    public ExecutionResult evaluateExpression(String expression, Map<String, Object> variables) throws IOException {
-        return evaluateExpression(expression, variables, null);
-    }
-
-    /**
-     * Evaluates a Python expression on the Gateway with a specific Python version.
-     *
-     * @param expression the Python expression to evaluate
-     * @param variables variables to pass to the Python environment
-     * @param pythonVersion Python version to use (e.g., "3.11"), null for default
-     * @return execution result with the expression value or error
-     * @throws IOException if the HTTP request fails
-     * @since v3.1.0
-     */
-    public ExecutionResult evaluateExpression(String expression, Map<String, Object> variables, String pythonVersion) throws IOException {
-        logger.debug("Evaluating Python expression via Gateway RPC: {} (version: {})",
-            expression, pythonVersion != null ? pythonVersion : "default");
-
-        // Build variables JSON object
-        JsonObject varsJson = new JsonObject();
-        if (variables != null) {
-            for (Map.Entry<String, Object> entry : variables.entrySet()) {
-                addToJson(varsJson, entry.getKey(), entry.getValue());
-            }
-        }
-
-        // Evaluate via authenticated Gateway RPC (v4.2.0). Coerce null version to ""
-        // (the proto RPC serializer rejects null arguments; blank = default pool).
-        final String version = pythonVersion != null ? pythonVersion : "";
-        String response = callRpc(() -> rpc().eval(expression, varsJson.toString(), version));
 
         // Parse response
         return parseExecutionResult(response);
@@ -576,12 +534,32 @@ public class Python3RestClient {
                 getJsonString(scriptJson, "createdDate"),
                 getJsonString(scriptJson, "lastModified"),
                 getJsonString(scriptJson, "folderPath"),
-                getJsonString(scriptJson, "version")
+                getJsonString(scriptJson, "version"),
+                getJsonString(scriptJson, "pythonVersion"),
+                getJsonString(scriptJson, "hash")
             );
             return script;
         }
 
-        throw new IOException("Failed to load script: " + name);
+        // Not found is its own type: a save treats it as "a new script"; any other failure (a 409 for a bare name that
+        // matches scripts in several folders, a lost connection) must reach the user, never be read as "new".
+        throw new ScriptNotFoundException("Failed to load script: " + name);
+    }
+
+    /** The gateway has no script at the path asked for. */
+    public static class ScriptNotFoundException extends IOException {
+        public ScriptNotFoundException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * The exact form of a script's path for the gateway: "Folder/Name", or "/Name" for the top level. A bare name is
+     * not exact: it matches a top-level script, else a script of that name in any one folder.
+     */
+    static String exactPath(String nameOrPath) {
+        String p = nameOrPath.replaceAll("^/+|/+$", "").trim();
+        return p.indexOf('/') < 0 ? "/" + p : p;
     }
 
     /**
@@ -597,6 +575,19 @@ public class Python3RestClient {
      */
     public void saveScript(String name, String code, String description,
                           String author, String folderPath, String version) throws IOException {
+        saveScript(name, code, description, author, folderPath, version, null);
+    }
+
+    /** As above; {@code pythonVersion} null or blank keeps the Python already saved with the script. */
+    public void saveScript(String name, String code, String description,
+                          String author, String folderPath, String version, String pythonVersion) throws IOException {
+        saveScript(name, code, description, author, folderPath, version, pythonVersion, null);
+    }
+
+    /** {@code previousPath} ("Folder/Name") names the script being renamed or moved; nothing else is ever removed. */
+    public void saveScript(String name, String code, String description,
+                          String author, String folderPath, String version, String pythonVersion,
+                          String previousPath) throws IOException {
         logger.debug("Saving script: {} in folder: {}", name, folderPath);
 
         // The proto RPC serializer rejects null arguments; normalise optional fields to "".
@@ -604,7 +595,9 @@ public class Python3RestClient {
         final String auth = author != null ? author : "";
         final String folder = folderPath != null ? folderPath : "";
         final String ver = version != null ? version : "";
-        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver));
+        final String pyVer = pythonVersion != null ? pythonVersion : "";
+        final String prev = previousPath != null ? previousPath : "";
+        String response = callRpc(() -> rpc().saveScript(name, code, desc, auth, folder, ver, pyVer, prev));
         JsonObject json = JsonParser.parseString(response).getAsJsonObject();
 
         if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
@@ -622,8 +615,94 @@ public class Python3RestClient {
      * @param description optional description
      * @throws IOException if the HTTP request fails
      */
-    public void saveScript(String name, String code, String description) throws IOException {
-        saveScript(name, code, description, "Unknown", "", "1.0");
+    public void saveScript(String nameOrPath, String code, String description) throws IOException {
+        // The Console and the Project Browser pass "Folder/Name"; the script is saved back to that folder.
+        String path = exactPath(nameOrPath);
+        int slash = path.lastIndexOf('/');
+        String name = path.substring(slash + 1);
+        SavedScript existing;
+        try {
+            existing = loadScript(path);
+        } catch (ScriptNotFoundException e) {
+            existing = null;   // a new script; every other IOException is thrown to the caller
+        }
+        String[] f = saveFields(existing, description);
+        String folder = existing == null && slash > 0 ? path.substring(0, slash) : f[2];
+        saveScript(name, code, f[0], f[1], folder, f[3], f[4]);
+    }
+
+    /**
+     * Saves a script that was loaded earlier (the Console's Save). Refused, and nothing written, if it is no longer at that
+     * path (renamed, moved or deleted since: saving would bring the old script back), or, when {@code expectedHash} is given, if
+     * it changed since it was loaded (someone else saved). The gateway decides, in one step.
+     *
+     * @param expectedHash the {@code hash} the script was loaded with; null overwrites whatever is there
+     * @return the hash of what was written, to hold for the next save
+     */
+    public String saveExisting(String path, String code, String expectedHash) throws IOException {
+        String exact = exactPath(path);
+        SavedScript existing;
+        try {
+            existing = loadScript(exact);
+        } catch (ScriptNotFoundException e) {
+            throw new IOException("'" + exact.replaceAll("^/+", "") + "' is no longer there: it was renamed, moved or deleted. "
+                + "Nothing was saved; use Save As to keep this code.");
+        }
+        String[] f = saveFields(existing, null);
+        String response = callRpc(() -> rpc().saveLoadedScript(existing.getName(), code, f[0], f[1], f[2], f[3], f[4],
+            expectedHash != null ? expectedHash : ""));
+        JsonObject json = JsonParser.parseString(response).getAsJsonObject();
+        if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
+            String msg = json.has(JsonFields.MESSAGE) ? json.get(JsonFields.MESSAGE).getAsString() : "Unknown error";
+            throw new IOException("Failed to save script '" + existing.getName() + "': " + msg);
+        }
+        return getJsonString(json, "hash");
+    }
+
+    /**
+     * Creates a new script, or fails and changes nothing when one is already at that folder and name (any case). The
+     * check is made by the gateway under one lock, so two people creating the same script cannot both succeed.
+     */
+    public String createScript(String nameOrPath, String code, String description) throws IOException {
+        String path = nameOrPath.replaceAll("^/+|/+$", "").trim();
+        int slash = path.lastIndexOf('/');
+        return createScript(path.substring(slash + 1), code, description, "Designer", slash > 0 ? path.substring(0, slash) : "", "1.0");
+    }
+
+    /** @return the hash of what was written, for the next save */
+    public String createScript(String name, String code, String description, String author, String folderPath, String version) throws IOException {
+        String desc = description != null ? description : "";
+        String folder = folderPath != null ? folderPath : "";
+        String response = callRpc(() -> rpc().createScript(name, code, desc, author != null ? author : "Designer", folder,
+            version != null ? version : "1.0", ""));
+        JsonObject json = JsonParser.parseString(response).getAsJsonObject();
+        if (!json.has(JsonFields.SUCCESS) || !json.get(JsonFields.SUCCESS).getAsBoolean()) {
+            String msg = json.has(JsonFields.MESSAGE) ? json.get(JsonFields.MESSAGE).getAsString() : "Unknown error";
+            throw new IOException("Failed to create script '" + name + "': " + msg);
+        }
+        return getJsonString(json, "hash");
+    }
+
+    /**
+     * What a save sends for each field: the loaded script's own author, folder, version and Python are kept (the
+     * Console's save used to overwrite them with "Unknown" and "1.0"), and a null description keeps the saved one.
+     * Returns {description, author, folder, version, pythonVersion}.
+     */
+    static String[] saveFields(SavedScript existing, String description) {
+        if (existing == null) {
+            return new String[] {description != null ? description : "", "Unknown", "", "1.0", ""};
+        }
+        return new String[] {
+            description != null ? description : nz(existing.description()),
+            existing.author() != null && !existing.author().isBlank() ? existing.author() : "Unknown",
+            nz(existing.folderPath()),
+            existing.version() != null && !existing.version().isBlank() ? existing.version() : "1.0",
+            nz(existing.pythonVersion())
+        };
+    }
+
+    private static String nz(String s) {
+        return s == null ? "" : s;
     }
 
     /**

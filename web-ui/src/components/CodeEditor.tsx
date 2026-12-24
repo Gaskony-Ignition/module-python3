@@ -6,6 +6,8 @@ import { keymap } from '@codemirror/view'
 import { Prec } from '@codemirror/state'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { tags } from '@lezer/highlight'
+import { autocompletion, CompletionContext, CompletionResult } from '@codemirror/autocomplete'
+import { apiPost } from '../utils/api'
 
 // oneDark's own comment colour measured 3.6:1 on oneDark's own editor
 // background (axe color-contrast, WCAG 1.4.3) -- override just that token,
@@ -18,17 +20,45 @@ interface Props {
   value: string
   onChange: (value: string) => void
   onExecute?: () => void
+  onSave?: () => void
 }
 
-function CodeEditor({ value, onChange, onExecute }: Props) {
+// Completions come from the Jedi engine on the gateway (POST /completions), the same source the
+// Designer console uses, so they show the members of the Python 3 packages actually installed.
+async function gatewayCompletions(context: CompletionContext): Promise<CompletionResult | null> {
+  const word = context.matchBefore(/[\w.]*/)
+  if (!word || (word.from === word.to && !context.explicit)) return null
+  const line = context.state.doc.lineAt(context.pos)
+  try {
+    const data = await apiPost<{ success?: boolean; completions?: { text: string; type?: string; description?: string }[] }>(
+      '/api/v1/completions',
+      { code: context.state.doc.toString(), line: line.number, column: context.pos - line.from },
+      5000,
+    )
+    if (data.success === false || !data.completions?.length) return null
+    // Jedi returns the part still to type after the cursor's own word; replace just that word.
+    const dot = word.text.lastIndexOf('.')
+    return {
+      from: word.from + dot + 1,
+      options: data.completions.map(c => ({ label: c.text, type: c.type, info: c.description || undefined })),
+      validFor: /^\w*$/,
+    }
+  } catch {
+    return null
+  }
+}
+
+function CodeEditor({ value, onChange, onExecute, onSave }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const onChangeRef = useRef(onChange)
   const onExecuteRef = useRef(onExecute)
+  const onSaveRef = useRef(onSave)
 
   // Keep refs current to avoid stale closures in extensions
   useEffect(() => { onChangeRef.current = onChange }, [onChange])
   useEffect(() => { onExecuteRef.current = onExecute }, [onExecute])
+  useEffect(() => { onSaveRef.current = onSave }, [onSave])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -39,6 +69,14 @@ function CodeEditor({ value, onChange, onExecute }: Props) {
           key: 'Ctrl-Enter',
           run: () => {
             onExecuteRef.current?.()
+            return true
+          },
+        },
+        {
+          key: 'Mod-s',
+          preventDefault: true,
+          run: () => {
+            onSaveRef.current?.()
             return true
           },
         },
@@ -95,6 +133,7 @@ function CodeEditor({ value, onChange, onExecute }: Props) {
       doc: value,
       extensions: [
         basicSetup,
+        autocompletion({ override: [gatewayCompletions] }),
         python(),
         oneDark,
         editorTheme,

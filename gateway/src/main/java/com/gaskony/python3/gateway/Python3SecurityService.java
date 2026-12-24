@@ -24,8 +24,7 @@ import javax.crypto.spec.SecretKeySpec;
  *
  * Security Model:
  * - DESIGNER_ADMIN: Designer IDE users (trusted, authenticated via Designer login)
- * - ADMIN: REST API users with admin key (requires HTTPS)
- * - RESTRICTED: Unauthenticated REST API users (safe modules only)
+ * - Unauthenticated callers are refused; there is no admin API key.
  *
  * @since v2.6.0
  */
@@ -34,7 +33,6 @@ public class Python3SecurityService {
 
     private final GatewayHook gatewayHook;
     private final Map<String, ApiToken> activeTokens = new ConcurrentHashMap<>();
-    private String adminApiKey;
     private final SecureRandom secureRandom = new SecureRandom();
     private byte[] tokenSigningKey;
 
@@ -64,41 +62,8 @@ public class Python3SecurityService {
         loadConfiguration();
     }
 
-    /**
-     * Load security configuration from system properties.
-     */
+    /** Loads the session-token signing key. There is no admin API key: callers log in. */
     private void loadConfiguration() {
-        adminApiKey = System.getProperty("ignition.python3.admin.apikey");
-
-        if (adminApiKey != null) {
-            // v2.15.9: Strengthened validation - minimum 64 chars, entropy check
-            if (adminApiKey.length() < 64) {
-                logger.error("CRITICAL SECURITY ERROR: Admin API key is too short.");
-                logger.error("Minimum 64 characters required for production use.");
-                logger.error("Generate a secure key: openssl rand -hex 32");
-                throw new IllegalStateException(
-                    "Admin API key must be at least 64 characters for production security."
-                );
-            }
-
-            // Check for minimum complexity/entropy (v2.15.9)
-            if (!hasMinimumEntropy(adminApiKey)) {
-                logger.error("CRITICAL SECURITY ERROR: Admin API key has insufficient entropy.");
-                logger.error("Key must contain mix of uppercase, lowercase, numbers, and symbols.");
-                throw new IllegalStateException(
-                    "Admin API key must have sufficient complexity (mixed case, numbers, symbols)."
-                );
-            }
-
-            logger.info("Admin API key configured (meets security requirements)");
-            logger.info("ADMIN mode available via: Authorization: Bearer <admin-key>");
-            logger.warn("ADMIN mode should ONLY be used over HTTPS!");
-            logger.warn("Rotate API keys regularly (recommended: every 90 days)");
-        } else {
-            logger.info("No admin API key configured. ADMIN mode unavailable via REST API.");
-            logger.info("Designer IDE users can obtain session tokens via /auth/session endpoint.");
-        }
-
         // v2.15.9: Load or generate persistent signing key for session tokens
         loadOrGenerateSigningKey();
     }
@@ -184,8 +149,6 @@ public class Python3SecurityService {
      * Decision flow:
      * <ol>
      *   <li>Valid session token (Designer IDE / API) → token's security mode</li>
-     *   <li>Admin API key in {@code Authorization: Bearer ...} → ADMIN</li>
-     *   <li>Legacy {@code X-Python3-Admin-Key} → ADMIN</li>
      *   <li>No authentication / invalid token → throws {@link SecurityException}</li>
      * </ol>
      * <p>The previous "fall through to RESTRICTED" branch was removed when
@@ -198,7 +161,7 @@ public class Python3SecurityService {
      * @throws SecurityException if no valid authentication is presented
      */
     public SecurityMode determineSecurityMode(RequestContext req) {
-        // 1. Check for Bearer token (session tokens or admin API key)
+        // 1. Check for a Bearer session token
         String authHeader = req.getRequest().getHeader("Authorization");
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             String token = authHeader.substring(7);
@@ -206,18 +169,11 @@ public class Python3SecurityService {
                 return validateApiToken(token);
             } catch (SecurityException e) {
                 logger.warn("Invalid API token: {}", e.getMessage());
-                // Fall through to legacy admin-key check, then deny.
+                // Fall through and deny.
             }
         }
 
-        // 2. Legacy support: Check X-Python3-Admin-Key header
-        String adminKeyHeader = req.getRequest().getHeader("X-Python3-Admin-Key");
-        if (adminKeyHeader != null && isValidAdminKey(adminKeyHeader)) {
-            logger.debug("Valid admin key provided via X-Python3-Admin-Key header - granting ADMIN mode");
-            return SecurityMode.ADMIN;
-        }
-
-        // 3. No authentication — deny. (The previous RESTRICTED fallback was
+        // 2. No authentication — deny. (The previous RESTRICTED fallback was
         // removed because the underlying sandbox was bypassable.)
         logger.debug("No valid authentication provided — denying access");
         throw new SecurityException(
@@ -226,21 +182,15 @@ public class Python3SecurityService {
 
     /**
      * Validate API token for REST API access.
-     * Supports both session tokens (with HMAC signature) and admin API keys.
+     * Accepts session tokens (HMAC signed) only.
      *
      * @param token The API token to validate
-     * @return SecurityMode granted (RESTRICTED, ADMIN, or DESIGNER_ADMIN)
+     * @return SecurityMode granted
      * @throws SecurityException if token is invalid
      */
     public SecurityMode validateApiToken(String token) throws SecurityException {
         if (token == null || token.trim().isEmpty()) {
             throw new SecurityException("API token required");
-        }
-
-        // Check if token is the admin API key (simple string comparison)
-        if (isValidAdminKey(token)) {
-            logger.debug("Admin API key validated - granting ADMIN mode");
-            return SecurityMode.ADMIN;
         }
 
         // Check if token has signature format (payload.signature)
@@ -315,30 +265,6 @@ public class Python3SecurityService {
     }
 
     /**
-     * Check if provided key matches the configured admin API key.
-     * Uses constant-time comparison to prevent timing attacks.
-     *
-     * @param providedKey The key to validate
-     * @return true if valid admin key
-     */
-    private boolean isValidAdminKey(String providedKey) {
-        if (adminApiKey == null || providedKey == null) {
-            return false;
-        }
-
-        // Constant-time comparison to prevent timing attacks
-        try {
-            return MessageDigest.isEqual(
-                providedKey.getBytes(StandardCharsets.UTF_8),
-                adminApiKey.getBytes(StandardCharsets.UTF_8)
-            );
-        } catch (Exception e) {
-            logger.error("Error validating admin key", e);
-            return false;
-        }
-    }
-
-    /**
      * Generate a new session token with HMAC signature.
      * <p>
      * Tokens are cryptographically secure and include:
@@ -400,74 +326,6 @@ public class Python3SecurityService {
             return true;
         }
         return false;
-    }
-
-    /**
-     * Check if HTTPS is required for the given security mode.
-     *
-     * @param securityMode The security mode
-     * @param req The request context
-     * @throws SecurityException if HTTPS is required but not used
-     */
-    public void enforceHttpsRequirement(SecurityMode securityMode, RequestContext req) throws SecurityException {
-        // ADMIN mode requires HTTPS (unless disabled for development)
-        if (securityMode == SecurityMode.ADMIN) {
-            boolean requireHttps = Boolean.parseBoolean(
-                System.getProperty("ignition.python3.admin.requirehttps", "true")
-            );
-
-            if (requireHttps && !req.getRequest().isSecure()) {
-                throw new SecurityException(
-                    "ADMIN mode requires HTTPS. Use 'https://' or disable with -Dignition.python3.admin.requirehttps=false (NOT recommended for production)"
-                );
-            }
-        }
-    }
-
-    /**
-     * Check if API key has minimum entropy/complexity.
-     * v2.15.9: Added for stronger API key validation
-     *
-     * @param key The API key to validate
-     * @return true if key has sufficient entropy
-     */
-    private boolean hasMinimumEntropy(String key) {
-        if (key == null || key.length() < 64) {
-            return false;
-        }
-
-        boolean hasUppercase = false;
-        boolean hasLowercase = false;
-        boolean hasDigit = false;
-        boolean hasSpecial = false;
-
-        for (char c : key.toCharArray()) {
-            if (Character.isUpperCase(c)) {
-                hasUppercase = true;
-            } else if (Character.isLowerCase(c)) {
-                hasLowercase = true;
-            } else if (Character.isDigit(c)) {
-                hasDigit = true;
-            } else if (!Character.isLetterOrDigit(c)) {
-                hasSpecial = true;
-            }
-        }
-
-        // Require at least 3 of 4 character types
-        int types = (hasUppercase ? 1 : 0) + (hasLowercase ? 1 : 0) +
-                   (hasDigit ? 1 : 0) + (hasSpecial ? 1 : 0);
-
-        return types >= 3;
-    }
-
-    /**
-     * Get the admin API key (for testing purposes only).
-     * DO NOT expose this in production API.
-     *
-     * @return The admin API key or null if not configured
-     */
-    String getAdminApiKey() {
-        return adminApiKey;
     }
 
     /**

@@ -34,9 +34,22 @@ public interface Python3Rpc {
     /** @return JSON {@code {"success":true,"script":{...}}} — see REST GET /scripts/load/:name. */
     String loadScript(String name) throws Exception;
 
-    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. */
+    /** @return JSON {@code {"success":true}} — see REST POST /scripts/save. {@code pythonVersion}: blank keeps the script's saved Python. {@code previousPath} ("Folder/Name", or blank): the script being moved or renamed; a save never removes any other script. */
     String saveScript(String name, String code, String description,
-                      String author, String folderPath, String version) throws Exception;
+                      String author, String folderPath, String version, String pythonVersion,
+                      String previousPath) throws Exception;
+
+    /**
+     * Saves over a script the caller loaded: refused (and nothing written) when the script changed since ({@code expectedHash}
+     * is the {@code hash} it was loaded with; blank skips that check) or is no longer at that folder and name.
+     * @return JSON {@code {"success":true,"hash":"..."}} with the hash of what was written.
+     */
+    String saveLoadedScript(String name, String code, String description, String author, String folderPath,
+                            String version, String pythonVersion, String expectedHash) throws Exception;
+
+    /** Creates a script only if none is at that folder and name (any case); otherwise it fails and nothing changes. Same arguments as {@link #saveScript} without {@code previousPath}. */
+    String createScript(String name, String code, String description,
+                        String author, String folderPath, String version, String pythonVersion) throws Exception;
 
     /** @return JSON {@code {"success":...,"message":"..."}} — see REST POST /scripts/delete/:name. */
     String deleteScript(String name) throws Exception;
@@ -51,13 +64,15 @@ public interface Python3Rpc {
     String exec(String code, String variablesJson, String pythonVersion) throws Exception;
 
     /**
-     * Evaluate a Python expression.
+     * The {@code system.python3.*} scripting functions for the Designer Script Console and Vision
+     * clients. Any authenticated client session may call it, as any project script may; the
+     * gateway's {@code ignition.python3.scriptingFunctions.allowed} opt-out applies.
      *
-     * @param variablesJson JSON object of variables (may be {@code null}/blank)
-     * @param pythonVersion target Python version (may be {@code null}/blank for default)
-     * @return JSON {@code {"success":...,"result":...,"error":...}} — see REST POST /eval.
+     * @param function one of {@code exec}, {@code eval}, {@code callModule}, {@code callScript}
+     * @param argsJson JSON array of the positional arguments, as the Jython caller passed them
+     * @return JSON {@code {"success":true,"result":<typed JSON>}} or {@code {"success":false,"error":"..."}}
      */
-    String eval(String expression, String variablesJson, String pythonVersion) throws Exception;
+    String scriptingCall(String function, String argsJson) throws Exception;
 
     /** @return JSON with {@code version}/{@code pythonVersion} fields — see REST GET /version. */
     String getVersion() throws Exception;

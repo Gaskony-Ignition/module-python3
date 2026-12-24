@@ -94,10 +94,18 @@ class Python3RestEndpointsUtilTest {
     }
 
     @Test
-    void validateScriptName_sqlKeyword_throwsIllegalArgument() {
-        assertThatThrownBy(() -> Python3RestEndpoints.validateScriptName("DROP"))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("forbidden keyword");
+    void validateScriptName_aWordLikeSelectOrCreateIsAnOrdinaryName() {
+        for (String ok : new String[] {"create_report", "update_tags", "SELECT", "drop", "Delete Old Rows", "alter-ego", "a.b", "x1"}) {
+            assertThatCode(() -> Python3RestEndpoints.validateScriptName(ok)).as(ok).doesNotThrowAnyException();
+        }
+    }
+
+    @Test
+    void validateScriptName_namesThatCannotBeFilesAreRefused() {
+        for (String bad : new String[] {".", "..", "a..b", " lead", "trail ", ".hidden", "dot.", "CON", "nul", "COM1", "lpt9.txt"}) {
+            assertThatThrownBy(() -> Python3RestEndpoints.validateScriptName(bad)).as(bad)
+                .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test
@@ -134,13 +142,20 @@ class Python3RestEndpointsUtilTest {
     void validateFolderPath_pathTraversal_throwsIllegalArgument() {
         assertThatThrownBy(() -> Python3RestEndpoints.validateFolderPath("../secret"))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("forbidden pattern");
+            .hasMessageContaining("'..'");
     }
 
     @Test
-    void validateFolderPath_sqlKeyword_throwsIllegalArgument() {
-        assertThatThrownBy(() -> Python3RestEndpoints.validateFolderPath("DROP"))
-            .isInstanceOf(IllegalArgumentException.class);
+    void validateFolderPath_aWordLikeDropOrSelectIsAnOrdinaryFolder() {
+        assertThatCode(() -> Python3RestEndpoints.validateFolderPath("Select/Drop Zone/create")).doesNotThrowAnyException();
+    }
+
+    @Test
+    void validateFolderPath_segmentsThatCannotBeDirectoriesAreRefused() {
+        for (String bad : new String[] {"a//b", "a/./b", "a/../b", "a/ b", "a/b ", "a/.hidden", "NUL", "a/COM3"}) {
+            assertThatThrownBy(() -> Python3RestEndpoints.validateFolderPath(bad)).as(bad)
+                .isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     @Test

@@ -122,6 +122,8 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         // have no blocking I/O and several downstream consumers (e.g. REST handler
         // wiring inside #mountRouteHandlers) need them set.
 
+        RemovedSettings.warn();
+
         // Initialize audit logger (v2.6.0)
         String logsDir = System.getProperty("ignition.logs.dir", "logs");
         auditLogger = new Python3AuditLogger(logsDir);
@@ -159,11 +161,37 @@ public class GatewayHook extends AbstractGatewayModuleHook {
      *
      * @since v3.13.0
      */
+    /** Why the pool could not start; shown on the Dashboard instead of only in the log. */
+    private volatile Throwable initFailure;
+
     private void runDeferredInit() {
         long start = System.nanoTime();
         try {
             // Load configured Python versions (v3.1.0)
-            Map<String, String> configuredVersions = loadConfiguredVersions();
+            Map<String, String> configuredVersions = new java.util.LinkedHashMap<>(loadConfiguredVersions());
+
+            if (configuredVersions.isEmpty()) {
+                // Single-version mode: the interpreter the module resolves (an explicit
+                // ignition.python3.path or venv, else one it downloaded, else the system's) is the
+                // default. It is resolved first so that installing another Python from the Versions
+                // page never changes which one is the default after a restart.
+                // Order: what the administrator configured; else the interpreter chosen at first start (saved,
+                // so a Python installed later from the Versions page cannot take its place on restart); else resolve.
+                String pythonPath = distributionManager.getExplicitPython();
+                if (pythonPath == null) {
+                    pythonPath = distributionManager.readSavedDefault();
+                }
+                if (pythonPath == null) {
+                    pythonPath = distributionManager.getPythonPath();
+                    distributionManager.saveDefault(pythonPath);
+                }
+                String detectedVersion = detectPythonVersion(pythonPath);
+                configuredVersions.put(detectedVersion, pythonPath);
+                if (defaultPythonVersion == null) {
+                    defaultPythonVersion = detectedVersion;
+                }
+                logger.info("Default Python {} at {}", detectedVersion, pythonPath);
+            }
 
             // Also add any versions installed via the distribution manager
             for (String installedVersion : distributionManager.getInstalledVersions()) {
@@ -174,17 +202,6 @@ public class GatewayHook extends AbstractGatewayModuleHook {
                         logger.info("Found installed distribution: Python {} at {}", installedVersion, execPath);
                     }
                 }
-            }
-
-            if (configuredVersions.isEmpty()) {
-                // Single-version mode (backward compatible)
-                String pythonPath = distributionManager.getPythonPath();
-                String detectedVersion = detectPythonVersion(pythonPath);
-                configuredVersions.put(detectedVersion, pythonPath);
-                if (defaultPythonVersion == null) {
-                    defaultPythonVersion = detectedVersion;
-                }
-                logger.info("Single Python version mode: {} at {}", detectedVersion, pythonPath);
             }
 
             if (defaultPythonVersion == null) {
@@ -291,8 +308,48 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             logger.error("  2. Enable auto-download: -Dignition.python3.autodownload=true");
             logger.error("  3. Specify Python path: -Dignition.python3.path=/path/to/python3");
             logger.error("  4. Configure versions: -Dignition.python3.versions=3.10,3.11,3.12");
+            initFailure = e;
             readinessFuture.completeExceptionally(e);
         }
+    }
+
+    /**
+     * Whether a Python was found and a pool is running, and if not, why and what to do. Backs
+     * GET /status and the Dashboard banner; the answer used to live only in the gateway log while
+     * the module list said "Running".
+     */
+    public Map<String, Object> getPythonStatus() {
+        Map<String, Object> m = new java.util.LinkedHashMap<>();
+        java.util.List<String> fix = new java.util.ArrayList<>();
+        boolean done = readinessFuture.isDone();
+        boolean failed = done && readinessFuture.isCompletedExceptionally();
+        String state = !done ? "starting" : (failed ? "failed" : "ready");
+        m.put("state", state);
+        m.put("pythonFound", "ready".equals(state));
+        m.put("autoDownload", distributionManager != null && distributionManager.isAutoDownloadEnabled());
+        if ("ready".equals(state) && poolManager != null) {
+            m.put("pythonVersion", poolManager.getDefaultVersion());
+            m.put("pythonPath", poolManager.getPythonPath(poolManager.getDefaultVersion()));
+            m.put("source", distributionManager != null ? distributionManager.getLastSource() : null);
+            m.put("versions", poolManager.getAvailableVersions());
+        }
+        if (failed) {
+            Throwable t = initFailure;
+            String reason = t != null && t.getMessage() != null ? t.getMessage() : "The Python pool could not be started.";
+            if (distributionManager != null && distributionManager.getConfiguredPathProblem() != null) {
+                reason = distributionManager.getConfiguredPathProblem() + " " + reason;
+            }
+            m.put("reason", reason);
+            fix.add("Install Python 3.8 or newer on the gateway server and set "
+                    + "-Dignition.python3.path=/path/to/python3 (a wrapper.java.additional line in ignition.conf), then restart the module.");
+            fix.add("Or let the module download its own Python: allow outbound HTTPS from the gateway to github.com "
+                    + "and restart the module (-Dignition.python3.autodownload=true is the default).");
+            fix.add("The gateway log has the full detail (search for 'Python3').");
+            m.put("fix", fix);
+        } else if (!done) {
+            m.put("reason", "The module is still starting its Python processes.");
+        }
+        return m;
     }
 
     /**
@@ -387,6 +444,10 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         }
 
         logger.info("Python 3 Integration module shutdown complete");
+    }
+
+    public int getPoolSize() {
+        return poolSize;
     }
 
     private volatile boolean scriptManagerInitialized = false;
@@ -487,7 +548,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
     @Override
     public Optional<String> getMountedResourceFolder() {
         // Serve web UI resources from classpath at /res/python3integration/
-        // Contains Python3IDE.js (webpack UMD bundle) and standalone.html
+        // Contains Python3IDE.js (webpack UMD bundle)
         return Optional.of("mounted");
     }
 
@@ -590,11 +651,29 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             pb.redirectErrorStream(true);
             Process process = pb.start();
 
-            String versionLine;
-            try (java.io.BufferedReader reader = new java.io.BufferedReader(
-                new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
-                versionLine = reader.readLine();
+            // Take the last line that looks like a version: some interpreters print site-packages
+            // warnings first. The read is bounded: an interpreter that hangs must not block start-up.
+            final String[] last = {null};
+            Thread reader = new Thread(() -> {
+                try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(process.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String l;
+                    while ((l = r.readLine()) != null) {
+                        if (l.trim().matches("\\d+\\.\\d+")) {
+                            last[0] = l;
+                        }
+                    }
+                } catch (java.io.IOException ignored) {
+                    // the process ended or was killed
+                }
+            }, "Python3-VersionProbe");
+            reader.setDaemon(true);
+            reader.start();
+            reader.join(5000);
+            if (reader.isAlive()) {
+                process.destroyForcibly();
             }
+            String versionLine = last[0];
 
             boolean exited = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
             if (exited && process.exitValue() == 0 && versionLine != null) {

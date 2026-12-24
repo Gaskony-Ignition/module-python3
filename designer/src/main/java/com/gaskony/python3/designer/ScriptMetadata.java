@@ -56,6 +56,15 @@ public record ScriptMetadata(
     public String getLastModified() {
         return lastModified;
     }
+    /**
+     * "Folder/Name", or "/Name" at the top level: a script's identity is its folder and its name. The leading slash
+     * makes the gateway match the top level only; a bare name would also match a script of that name in some folder.
+     */
+    public String getPath() {
+        String f = getFolderPath();
+        return f == null || f.isEmpty() ? "/" + getName() : f + "/" + getName();
+    }
+
     public String getFolderPath() {
         return folderPath;
     }

@@ -4,6 +4,7 @@ import com.inductiveautomation.ignition.common.gson.JsonObject;
 import com.inductiveautomation.ignition.gateway.dataroutes.RequestContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +43,13 @@ class MonitoringHandlersTest {
 
     @BeforeEach
     void setUp() {
+        // The routes that change something now check the caller's Ignition roles; act as an administrator.
+        Python3RestEndpoints.setRoleResolverForTesting(new RoleResolver() {
+            @Override
+            java.util.Set<String> getRoles(RequestContext r) {
+                return java.util.Set.of("Administrator");
+            }
+        });
         // Reset CSRF state to skip CSRF validation (no session by default)
         when(req.getRequest()).thenReturn(httpReq);
         lenient().when(httpReq.getSession(false)).thenReturn(null);
@@ -64,6 +72,11 @@ class MonitoringHandlersTest {
     }
 
     // ===== handleGetVersion =====
+
+    @AfterEach
+    void restoreRoleResolver() {
+        Python3RestEndpoints.setRoleResolverForTesting(null);
+    }
 
     @Test
     void handleGetVersion_returnsVersionInfo() {
@@ -238,25 +251,9 @@ class MonitoringHandlersTest {
 
     // ===== handleGetHistoricalMetrics =====
 
-    @Test
-    void handleGetHistoricalMetrics_returnsEmptyHistory() {
-        JsonObject result = handlers.handleGetHistoricalMetrics(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.get("success").getAsBoolean()).isTrue();
-        assertThat(result.has("historical_metrics")).isTrue();
-    }
 
     // ===== handleGetHealthAlerts =====
 
-    @Test
-    void handleGetHealthAlerts_returnsEmptyAlerts() {
-        JsonObject result = handlers.handleGetHealthAlerts(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.get("success").getAsBoolean()).isTrue();
-        assertThat(result.has("alerts")).isTrue();
-    }
 
     // ===== handleGetVersions (with null poolManager — uses scriptModule fallback) =====
 
@@ -305,27 +302,9 @@ class MonitoringHandlersTest {
 
     // ===== handleGetCircuitBreakerStatus — null processPool path =====
 
-    @Test
-    void handleGetCircuitBreakerStatus_nullProcessPool_returnsError() {
-        when(scriptModule.getProcessPool()).thenReturn(null);
-
-        JsonObject result = handlers.handleGetCircuitBreakerStatus(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.has("error")).isTrue();
-    }
 
     // ===== handleGetAlertManagerStatus — null processPool path =====
 
-    @Test
-    void handleGetAlertManagerStatus_nullProcessPool_returnsError() {
-        when(scriptModule.getProcessPool()).thenReturn(null);
-
-        JsonObject result = handlers.handleGetAlertManagerStatus(req, res);
-
-        assertThat(result).isNotNull();
-        assertThat(result.has("error")).isTrue();
-    }
 
     // ===== handleSetPoolSize =====
 

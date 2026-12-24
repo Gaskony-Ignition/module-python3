@@ -60,8 +60,44 @@ public class PoolManager {
     }
 
     /**
+     * Start a pool for a Python that was just installed, so it can be used without a restart.
+     *
+     * @return the new pool, or the existing one when that version already has a pool
+     */
+    public synchronized Python3ProcessPool addPool(String version, String pythonPath, int size) throws java.io.IOException {
+        Python3ProcessPool existing = pools.get(version);
+        if (existing != null) {
+            return existing;
+        }
+        Python3ProcessPool pool = new Python3ProcessPool(pythonPath, size);
+        registerPool(version, pool, pythonPath);
+        return pool;
+    }
+
+    /**
+     * Stop and forget the pool of an uninstalled Python.
+     *
+     * @return true if a pool was stopped
+     * @throws IllegalStateException for the default version, whose pool every script without an explicit version uses
+     */
+    public synchronized boolean removePool(String version) {
+        if (version.equals(defaultVersion)) {
+            throw new IllegalStateException("Python " + version + " is the default version and is in use. "
+                    + "Install another version and restart the module to make it the default, then uninstall this one.");
+        }
+        Python3ProcessPool pool = pools.remove(version);
+        versionPaths.remove(version);
+        if (pool == null) {
+            return false;
+        }
+        pool.shutdown();
+        logger.info("Stopped the pool for uninstalled Python {}", version);
+        return true;
+    }
+
+    /**
      * Get pool for a specific version.
-     * Falls back to default version if requested version is not available.
+     * A version with no pool is an error, not a silent fallback to the default.
      *
      * @param version the desired Python version (null uses default)
      * @return the process pool
@@ -79,12 +115,8 @@ public class PoolManager {
             return pool;
         }
 
-        // Fall back to default
-        if (!requestedVersion.equals(defaultVersion)) {
-            logger.warn("Python {} not available, falling back to default: {}", requestedVersion, defaultVersion);
-            pool = pools.get(defaultVersion);
-        }
-
+        // No fallback: code that asked for Python 3.12 must not quietly run on 3.11. (Until 5.0.0 an
+        // unavailable version fell back to the default, so "each script picks its Python" was untrue.)
         if (pool == null) {
             throw new VersionNotAvailableException(
                 "No Python pool available for version '" + requestedVersion + "'. " +

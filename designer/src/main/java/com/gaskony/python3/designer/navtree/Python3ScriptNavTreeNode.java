@@ -84,12 +84,12 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
             @Override
             protected Void doInBackground() throws Exception {
                 Python3RestClient restClient = rootNavNode.getRestClient();
-                SavedScript script = restClient.loadScript(oldName);
+                SavedScript script = restClient.loadScript(metadata.getPath());
                 restClient.saveScript(trimmed, script.getCode(), script.getDescription(),
                     script.getAuthor() != null ? script.getAuthor() : "Unknown",
                     script.getFolderPath() != null ? script.getFolderPath() : "",
-                    script.getVersion() != null ? script.getVersion() : "1.0");
-                restClient.deleteScript(oldName);
+                    script.getVersion() != null ? script.getVersion() : "1.0",
+                    script.pythonVersion(), metadata.getPath());   // a rename names the script it moves; nothing else is removed
                 return null;
             }
 
@@ -101,14 +101,23 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     rootNavNode.refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to rename script", ex);
+                    // the gateway's reason is shown, as the Console does: a refused rename must not look like nothing happened
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to rename script: " + reason(ex), "Rename Script");
+                    rootNavNode.refreshFromGateway();
                 }
             }
         }.execute();
     }
 
+    private static String reason(Exception ex) {
+        Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+        return String.valueOf(cause.getMessage());
+    }
+
     @Override
     public void onDoubleClick() {
-        rootNavNode.openScriptInConsole(metadata.getName());
+        rootNavNode.openScriptInConsole(metadata.getPath());
     }
 
     @Override
@@ -121,7 +130,7 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                rootNavNode.getRestClient().deleteScript(metadata.getName());
+                rootNavNode.getRestClient().deleteScript(metadata.getPath());
                 return null;
             }
 
@@ -133,6 +142,8 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     rootNavNode.refreshFromGateway();
                 } catch (Exception ex) {
                     logger.error("Failed to delete script: {}", metadata.getName(), ex);
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to delete script: " + reason(ex), "Delete Script");
                 }
             }
         }.execute();
@@ -140,7 +151,7 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
 
     @Override
     public boolean confirmDelete(List<? extends AbstractNavTreeNode> selectedNodes) {
-        return DarkDialog.showConfirm(null,
+        return DarkDialog.showConfirm(rootNavNode.getDesignerContext().getFrame(),
             "Delete script '" + metadata.getName() + "'?", "Confirm Delete");
     }
 
@@ -154,7 +165,7 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                                  List<AbstractNavTreeNode> selectedNodes, int modifiers) {
 
         JMenuItem openConsole = new JMenuItem("Open in Script Console");
-        openConsole.addActionListener(e -> rootNavNode.openScriptInConsole(metadata.getName()));
+        openConsole.addActionListener(e -> rootNavNode.openScriptInConsole(metadata.getPath()));
         menu.add(openConsole);
 
         menu.addSeparator();
@@ -196,7 +207,7 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
         new SwingWorker<SavedScript, Void>() {
             @Override
             protected SavedScript doInBackground() throws Exception {
-                return rootNavNode.getRestClient().loadScript(metadata.getName());
+                return rootNavNode.getRestClient().loadScript(metadata.getPath());
             }
 
             @Override
@@ -214,6 +225,8 @@ public class Python3ScriptNavTreeNode extends AbstractNavTreeNode {
                     }
                 } catch (Exception ex) {
                     logger.error("Failed to export script", ex);
+                    DarkDialog.showMessage(rootNavNode.getDesignerContext().getFrame(),
+                        "Failed to export script: " + reason(ex), "Export Script");
                 }
             }
         }.execute();

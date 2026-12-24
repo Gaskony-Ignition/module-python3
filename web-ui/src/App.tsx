@@ -12,7 +12,8 @@ import PackagesView from './components/PackagesView'
 import DiagnosticsView from './components/DiagnosticsView'
 import LogsView from './components/LogsView'
 import Toast from './components/Toast'
-import { initSession } from './utils/api'
+import PythonStatus from './components/PythonStatus'
+import { initSession, getSessionError } from './utils/api'
 import './styles.css'
 import './App.css'
 
@@ -44,7 +45,7 @@ function App() {
 interface ToastEntry {
   id: number
   message: string
-  type: 'success' | 'error' | 'info'
+  type: 'success' | 'error' | 'info' | 'warning'
 }
 
 let toastIdCounter = 0
@@ -53,11 +54,15 @@ function AppContent() {
   const [activeView, setActiveView] = useState<string>('dashboard')
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'auth_required'>('connecting')
   const [toasts, setToasts] = useState<ToastEntry[]>([])
+  const wrapperRef = useRef<HTMLDivElement>(null)
+  const [ideDirty, setIdeDirty] = useState(false)
+  const [ideVisited, setIdeVisited] = useState(false)
+  const [sessionError, setSessionError] = useState<string | null>(null)
   const healthCheckIntervalRef = useRef<number | null>(null)
   const healthCheckAttempts = useRef<number>(0)
   const currentHealthInterval = useRef<number>(5000)
 
-  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info') => {
+  const showToast = useCallback((message: string, type: 'success' | 'error' | 'info' | 'warning') => {
     const id = ++toastIdCounter
     setToasts(prev => [...prev, { id, message, type }])
   }, [])
@@ -101,6 +106,7 @@ function AppContent() {
     // Initialize CSRF session token before any POST requests are made
     const init = async () => {
       await initSession()
+      setSessionError(getSessionError())
       checkHealth()
     }
     init()
@@ -111,12 +117,31 @@ function AppContent() {
     }
   }, [checkHealth])
 
+  useEffect(() => { if (activeView === 'ide') setIdeVisited(true) }, [activeView])
+
+  // The gateway page this module is mounted in does not give it a height, so `height: 100%` resolved to more than
+  // the window (769 px in a 640 px window), pushing the status bar and the sidebar's collapse button out of sight.
+  // Fit the module to what is left of the window below wherever it starts.
+  useEffect(() => {
+    const fit = () => {
+      const el = wrapperRef.current
+      if (!el) return
+      const top = el.getBoundingClientRect().top
+      el.style.height = `${Math.max(320, window.innerHeight - top)}px`
+      el.style.overflow = 'hidden'
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const t = window.setTimeout(fit, 500)   // the gateway shell can still be settling
+    return () => { window.removeEventListener('resize', fit); window.clearTimeout(t) }
+  }, [connectionStatus])
+
   const renderView = () => {
     switch (activeView) {
       case 'dashboard':
         return <DashboardView gatewayUrl={GATEWAY_URL} onNavigate={setActiveView} />
       case 'ide':
-        return <IDEView gatewayUrl={GATEWAY_URL} />
+        return null // rendered below, kept mounted so unsaved code survives a view switch
       case 'scripts':
         return <ScriptsView gatewayUrl={GATEWAY_URL} showToast={showToast} />
       case 'versions':
@@ -157,7 +182,7 @@ function AppContent() {
   }
 
   return (
-    <div className="app-wrapper">
+    <div className="app-wrapper" ref={wrapperRef}>
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <div className="app-container">
         <ModuleHeader />
@@ -166,12 +191,23 @@ function AppContent() {
             Unable to connect to Python 3 Integration gateway. Retrying...
           </div>
         )}
+        <PythonStatus variant="banner" />
+        {sessionError && (
+          <div className="connection-banner" role="alert" data-testid="role-banner">
+            {sessionError}
+          </div>
+        )}
         <div className="app-outer-layout">
-          <Sidebar activeView={activeView} onNavigate={setActiveView} gatewayUrl={GATEWAY_URL} />
+          <Sidebar activeView={activeView} onNavigate={setActiveView} gatewayUrl={GATEWAY_URL} unsavedViews={ideDirty ? ['ide'] : []} />
           <div className="app-content-area">
             <main id="main-content" className="main-content" tabIndex={-1}>
               <ErrorBoundary>
                 {renderView()}
+                {(ideVisited || activeView === 'ide') && (
+                  <div style={{ display: activeView === 'ide' ? 'contents' : 'none' }}>
+                    <IDEView gatewayUrl={GATEWAY_URL} onDirtyChange={setIdeDirty} />
+                  </div>
+                )}
               </ErrorBoundary>
             </main>
             <GlobalStatusBar gatewayUrl={GATEWAY_URL} />

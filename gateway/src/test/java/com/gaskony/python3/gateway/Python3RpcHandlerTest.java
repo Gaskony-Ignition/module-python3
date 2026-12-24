@@ -57,6 +57,11 @@ class Python3RpcHandlerTest {
         void requireDesignerSession() {
             // no-op: transport authentication is not under test here
         }
+
+        @Override
+        void requireAuthorRole(String action) {
+            // no-op: the role gate is tested in RpcRoleGateTest
+        }
     }
 
     @BeforeEach
@@ -123,17 +128,17 @@ class Python3RpcHandlerTest {
     @Test
     void saveScript_delegatesToRepositoryAndReturnsSuccess() throws Exception {
         JsonObject json = parse(handler.saveScript(
-            "hello", "print('hi')", "desc", "Designer", "folder", "1.0"));
+            "hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", ""));
 
         assertThat(json.get("success").getAsBoolean()).isTrue();
-        verify(repository).saveScript("hello", "print('hi')", "desc", "Designer", "folder", "1.0");
+        verify(repository).saveScript("hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", "");
     }
 
     @Test
     void saveScript_nullRepository_returnsError() throws Exception {
         when(hook.getScriptRepository()).thenReturn(null);
 
-        JsonObject json = parse(handler.saveScript("n", "c", "d", "a", "f", "v"));
+        JsonObject json = parse(handler.saveScript("n", "c", "d", "a", "f", "v", "", ""));
 
         assertThat(json.get("success").getAsBoolean()).isFalse();
     }
@@ -228,27 +233,6 @@ class Python3RpcHandlerTest {
                 System.setProperty(prop, previous);
             }
         }
-    }
-
-    @Test
-    void eval_success_returnsResult() throws Exception {
-        when(scriptModule.evalTrusted(eq("1+1"), anyMap(), isNull())).thenReturn("2");
-
-        JsonObject json = parse(handler.eval("1+1", null, null));
-
-        assertThat(json.get("success").getAsBoolean()).isTrue();
-        assertThat(json.get("result").getAsString()).isEqualTo("2");
-    }
-
-    @Test
-    void eval_failure_returnsErrorMessage() throws Exception {
-        when(scriptModule.evalTrusted(anyString(), anyMap(), anyString()))
-            .thenThrow(new RuntimeException("nope"));
-
-        JsonObject json = parse(handler.eval("bad", "{}", ""));
-
-        assertThat(json.get("success").getAsBoolean()).isFalse();
-        assertThat(json.get("error").getAsString()).isEqualTo("nope");
     }
 
     // -------------------------------------------------------------------------

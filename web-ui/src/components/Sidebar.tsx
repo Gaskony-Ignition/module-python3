@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react'
 import {
   LayoutDashboard, Code2, FileCode,
   Layers, Package, BarChart3, ChevronLeft, ChevronRight,
-  ExternalLink, ScrollText
+  ScrollText
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -10,6 +10,8 @@ interface SidebarProps {
   activeView: string
   onNavigate: (view: string) => void
   gatewayUrl?: string
+  /** Views holding unsaved work; they get a dot. */
+  unsavedViews?: string[]
 }
 
 interface NavItem {
@@ -31,12 +33,12 @@ const navItems: NavItem[] = [
 
 const STORAGE_KEY = 'python3-sidebar-collapsed'
 
-function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
+function Sidebar({ activeView, onNavigate, gatewayUrl, unsavedViews = [] }: SidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     return localStorage.getItem(STORAGE_KEY) === 'true'
   })
   // Fallback module version - ALWAYS UPDATE THIS WITH NEW RELEASES
-  const FALLBACK_MODULE_VERSION = '4.6.9'
+  const FALLBACK_MODULE_VERSION = '5.0.0'
 
   const [moduleVersion, setModuleVersion] = useState<string>(FALLBACK_MODULE_VERSION)
 
@@ -105,6 +107,7 @@ function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
                 <Icon size={18} />
               </span>
               <span className="nav-sidebar-item-label">{item.label}</span>
+              {unsavedViews.includes(item.id) && <span className="nav-sidebar-unsaved" data-testid={`unsaved-${item.id}`} title="Unsaved changes" aria-label="unsaved changes">●</span>}
               {(isCollapsed || !item.enabled) && (
                 <span className="nav-sidebar-tooltip">
                   {item.enabled ? item.label : `${item.label} - Coming Soon`}
@@ -120,16 +123,6 @@ function Sidebar({ activeView, onNavigate, gatewayUrl }: SidebarProps) {
           <span className="nav-sidebar-version-text">v{moduleVersion}</span>
         </div>
       )}
-
-      <button
-        className="nav-sidebar-dedicated-btn"
-        onClick={() => window.open('/res/python3integration/standalone.html', '_blank')}
-        title="Open dedicated full-page Python 3 IDE"
-        aria-label="Open dedicated full-page Python 3 IDE"
-      >
-        <ExternalLink size={14} />
-        <span className="nav-sidebar-dedicated-label">Dedicated Page</span>
-      </button>
 
       <button
         className="nav-sidebar-toggle"

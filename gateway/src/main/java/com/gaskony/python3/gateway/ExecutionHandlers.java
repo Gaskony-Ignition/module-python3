@@ -112,7 +112,8 @@ class ExecutionHandlers {
                 // Authenticated but lacks any role we recognise → no token at all.
                 logger.warn("/auth/session denied: authenticated user (client_id={}) lacks Designer/Administrator role; "
                         + "actual roles: {}", clientId, roles);
-                return ApiResponse.error("Forbidden: caller lacks Designer or Administrator role");
+                res.setStatus(403);
+                return ApiResponse.error(Python3RestEndpoints.roleMessage("use Python 3", false));
             }
 
             long durationSeconds = 28800;
@@ -194,14 +195,8 @@ class ExecutionHandlers {
         if (roles == null || roles.isEmpty()) {
             return null;
         }
-        for (String r : roles) {
-            if (r == null) {
-                continue;
-            }
-            if (RoleResolver.ADMIN_ROLE.equalsIgnoreCase(r)
-                || RoleResolver.DESIGNER_ROLE.equalsIgnoreCase(r)) {
-                return SecurityMode.DESIGNER_ADMIN;
-            }
+        if (RoleResolver.isAuthorRole(roles)) {
+            return SecurityMode.DESIGNER_ADMIN;
         }
         return null;
     }
@@ -343,6 +338,7 @@ class ExecutionHandlers {
      */
     JsonObject handleCallScript(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("call-script", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run saved scripts", false);
             Python3RestEndpoints.validateCSRFIfSession(req);
 
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
@@ -367,7 +363,9 @@ class ExecutionHandlers {
 
             Python3RestEndpoints.auditLog("PYTHON_CALL_SCRIPT", "scriptPath=" + scriptPath);
 
-            Object result = ctx.scriptModule.callScript(scriptPath, args, kwargs);
+            String pythonVersion = requestBody.has("version") && !requestBody.get("version").isJsonNull()
+                    ? requestBody.get("version").getAsString() : null;
+            Object result = ctx.scriptModule.callScript(scriptPath, args, kwargs, pythonVersion);
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
@@ -386,6 +384,7 @@ class ExecutionHandlers {
      */
     JsonObject handleCheckSyntax(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("check-syntax", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
             String code = requestBody.has("code") ? requestBody.get("code").getAsString() : "";
 
@@ -429,6 +428,7 @@ class ExecutionHandlers {
      */
     JsonObject handleGetCompletions(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("completions", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
             String code = requestBody.has("code") ? requestBody.get("code").getAsString() : "";
             int line = requestBody.has("line") ? requestBody.get("line").getAsInt() : 1;
@@ -476,6 +476,7 @@ class ExecutionHandlers {
      */
     JsonObject handleExample(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("example", res, () -> {
+            Python3RestEndpoints.requireRole(req, "run Python", false);
             Python3RestEndpoints.auditLog("PYTHON_EXAMPLE", "Example test execution");
 
             String result = ctx.scriptModule.example();

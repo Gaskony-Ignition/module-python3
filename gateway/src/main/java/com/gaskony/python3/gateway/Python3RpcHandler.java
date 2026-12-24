@@ -3,6 +3,9 @@ package com.gaskony.python3.gateway;
 import com.gaskony.python3.JsonFields;
 import com.gaskony.python3.Python3Rpc;
 import com.inductiveautomation.ignition.common.gson.JsonArray;
+import com.inductiveautomation.ignition.common.gson.JsonElement;
+import com.inductiveautomation.ignition.common.gson.JsonNull;
+import com.inductiveautomation.ignition.common.gson.JsonPrimitive;
 import com.inductiveautomation.ignition.common.gson.JsonObject;
 import com.inductiveautomation.ignition.common.gson.JsonParser;
 import com.inductiveautomation.ignition.gateway.clientcomm.ClientReqSession;
@@ -103,31 +106,106 @@ public class Python3RpcHandler implements Python3Rpc {
         o.addProperty("lastModified", script.getLastModified());
         o.addProperty("folderPath", script.getFolderPath());
         o.addProperty("version", script.getVersion());
+        o.addProperty("pythonVersion", script.getPythonVersion());
+        o.addProperty("hash", Python3ScriptRepository.hashOf(script));
         response.add("script", o);
         return response.toString();
     }
 
     @Override
-    public String saveScript(String name, String code, String description,
-                             String author, String folderPath, String version) throws Exception {
+    public String saveLoadedScript(String name, String code, String description, String author, String folderPath,
+                                   String version, String pythonVersion, String expectedHash) throws Exception {
         requireDesignerSession();
+        requireAuthorRole("save scripts");
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
+        Python3ScriptRepository repo = hook.getScriptRepository();
+        if (repo == null) {
+            return ApiResponse.error("Script repository not initialized").toString();
+        }
+        // blank expectedHash means "overwrite whatever is there", but the script must still be there
+        Python3ScriptRepository.SavedScript saved = repo.saveScriptIfUnchanged(
+            expectedHash == null || expectedHash.isBlank() ? null : expectedHash,
+            name, code, description == null ? "" : description, author, folderPath == null ? "" : folderPath, version, pythonVersion);
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + saved.getFolderPath());
+        JsonObject response = new JsonObject();
+        response.addProperty("success", true);
+        response.addProperty("hash", Python3ScriptRepository.hashOf(saved));
+        return response.toString();
+    }
+
+    @Override
+    public String createScript(String name, String code, String description,
+                               String author, String folderPath, String version, String pythonVersion) throws Exception {
+        requireDesignerSession();
+        requireAuthorRole("save scripts");
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
+        Python3ScriptRepository repo = hook.getScriptRepository();
+        if (repo == null) {
+            return ApiResponse.error("Script repository not initialized").toString();
+        }
+        Python3ScriptRepository.SavedScript saved = repo.createScript(name, code, description == null ? "" : description,
+            author, folderPath == null ? "" : folderPath, version, pythonVersion);
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + saved.getFolderPath() + " (create)");
+        JsonObject response = new JsonObject();
+        response.addProperty("success", true);
+        response.addProperty("hash", Python3ScriptRepository.hashOf(saved));
+        return response.toString();
+    }
+
+    @Override
+    public String saveScript(String name, String code, String description,
+                             String author, String folderPath, String version, String pythonVersion,
+                             String previousPath) throws Exception {
+        requireDesignerSession();
+        requireAuthorRole("save scripts");
+        // the same limits REST applies
+        Python3RestEndpoints.validateScriptName(name);
+        Python3RestEndpoints.validateCode(code);
+        Python3RestEndpoints.validateFolderPath(folderPath);
         Python3ScriptRepository repo = hook.getScriptRepository();
         if (repo == null) {
             return ApiResponse.error("Script repository not initialized").toString();
         }
 
-        repo.saveScript(name, code, description, author, folderPath, version);
-        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + folderPath);
+        // null means "keep what is saved"; any other value, an empty one included, is what the caller means (a move to
+        // the top level is folder "", clearing a description is ""). Note the Designer client cannot send null: Python3RestClient turns
+        // nulls into "" before the call, so null is reachable only from another RPC caller; the client sends the loaded script's own values.
+        // With no folder given (null) the script is found by name, and a folder it already has is kept.
+        Python3ScriptRepository.SavedScript existing = folderPath == null ? repo.loadScript(name)
+            : repo.loadScriptByPath(folderPath.isEmpty() ? name : folderPath + "/" + name);
+        String folder = folderPath;
+        String desc = description;
+        String ver = version;
+        if (existing != null) {
+            if (folder == null) {
+                folder = existing.getFolderPath();
+            }
+            if (desc == null) {
+                desc = existing.getDescription();
+            }
+            if (ver == null) {
+                ver = existing.getVersion();
+            }
+        }
+        Python3ScriptRepository.SavedScript saved =
+            repo.saveScript(name, code, desc, author, folder, ver, pythonVersion, previousPath);
+        String written = saved != null ? saved.getFolderPath() : folder;
+        Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + written);
 
         JsonObject response = new JsonObject();
         response.addProperty("success", true);
-        logger.info("RPC: saved script {} in folder {}", name, folderPath);
+        logger.info("RPC: saved script {} in folder {}", name, written);
         return response.toString();
     }
 
     @Override
     public String deleteScript(String name) throws Exception {
         requireDesignerSession();
+        requireAuthorRole("delete scripts");
         Python3ScriptRepository repo = hook.getScriptRepository();
         if (repo == null) {
             return ApiResponse.error("Script repository not initialized").toString();
@@ -174,26 +252,163 @@ public class Python3RpcHandler implements Python3Rpc {
         return response.toString();
     }
 
+    /**
+     * {@code system.python3.*} for the Designer Script Console and Vision clients. The gateway decides who may call
+     * ({@link #requireScriptingRole}): a Designer session may; a Vision client user needs an author role for exec, eval
+     * and callModule and, by default, only a login for callScript. The public functions it reaches also apply the
+     * {@code scriptingFunctions.allowed} opt-out and write the audit event.
+     *
+     * <p>{@code RunsOnClient}: without it the 8.3 RPC router lets only Designer sessions reach a method and refuses every
+     * Vision client call with "client is missing required permission", before this code runs. "unrestricted" lets the call
+     * through to {@link #requireScriptingRole}, which is the gate. This is the only method a Vision client may reach; every
+     * other one stays Designer-only.
+     */
     @Override
-    public String eval(String expression, String variablesJson, String pythonVersion) throws Exception {
-        requireDesignerSession();
-        Map<String, Object> variables = parseVariables(variablesJson);
-        Python3RestEndpoints.validateCode(expression);
-        Python3RestEndpoints.auditLog("PYTHON_EVAL", expression);
-
+    @RpcDelegate.RunsOnClient(clientPermissionId = "unrestricted")
+    public String scriptingCall(String function, String argsJson) throws Exception {
+        requireScriptingRole(function);
         JsonObject response = new JsonObject();
         try {
+            JsonArray a = argsJson == null || argsJson.isBlank() ? new JsonArray() : JsonParser.parseString(argsJson).getAsJsonArray();
             Python3ScriptModule sm = hook.getScriptModule();
-            // See exec() above: the trusted path skips the runtime scripting opt-out gate,
-            // which does not apply to authenticated Designer sessions.
-            Object result = sm.evalTrusted(expression, variables, pythonVersion);
+            Object result;
+            switch (function) {
+                case "exec":
+                    result = sm.exec(str(a, 0), map(a, 1));
+                    break;
+                case "eval":
+                    result = sm.eval(str(a, 0), map(a, 1));
+                    break;
+                case "callModule":
+                    result = sm.callModule(str(a, 0), str(a, 1), list(a, 2), map(a, 3));
+                    break;
+                case "callScript":
+                    result = sm.callScript(str(a, 0), list(a, 1), map(a, 2), str(a, 3));
+                    break;
+                default:
+                    throw new IllegalArgumentException("Unknown scripting function: " + function);
+            }
             response.addProperty("success", true);
-            response.addProperty("result", result != null ? result.toString() : null);
+            response.add("result", toJson(result));
         } catch (Exception e) {
             response.addProperty("success", false);
             response.addProperty("error", e.getMessage());
         }
         return response.toString();
+    }
+
+    /**
+     * Who may use system.python3.* over RPC. A Designer session may (it can already run Jython on the gateway).
+     * A Vision client user needs a role for exec, eval and callModule, which run arbitrary code, and, by default,
+     * only to be signed in for callScript, which runs a script an author saved.
+     */
+    void requireScriptingRole(String function) {
+        ClientReqSession session = currentSession();
+        if (session == null || !session.isValid()) {
+            throw new SecurityException("Authenticated Gateway session required");
+        }
+        if (session.isDesigner()) {
+            return;
+        }
+        // A non-Designer session must carry a signed-in user before any role list is read, so an empty list
+        // ("any signed-in user") can never admit a session that has none.
+        if (!hasSignedInUser(session)) {
+            throw new SecurityException("Sign in first: system.python3." + function + " from a Vision client needs a signed-in user.");
+        }
+        boolean savedScript = "callScript".equals(function);
+        Set<String> need = savedScript ? RoleResolver.clientScriptRoles() : RoleResolver.clientExecRoles();
+        if (savedScript && need.isEmpty()) {
+            return;
+        }
+        Set<String> have = sessionRoles(session);
+        for (String h : have) {
+            for (String n : need) {
+                if (n.equalsIgnoreCase(h)) {
+                    return;
+                }
+            }
+        }
+        throw new SecurityException("You are signed in, but your account has none of the Ignition roles needed to use system.python3."
+                + function + " from a Vision client (" + String.join(", ", need) + "). Ask a gateway administrator to add one, or name the roles in -Dignition.python3.roles.client."
+                + (savedScript ? "script" : "exec") + ".");
+    }
+
+    private static String str(JsonArray a, int i) {
+        return i < a.size() && !a.get(i).isJsonNull() ? a.get(i).getAsString() : null;
+    }
+
+    private static Map<String, Object> map(JsonArray a, int i) {
+        if (i >= a.size() || a.get(i).isJsonNull()) {
+            return null;
+        }
+        Object o = fromJson(a.get(i));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> m = (Map<String, Object>) o;
+        return m;
+    }
+
+    private static List<Object> list(JsonArray a, int i) {
+        if (i >= a.size() || a.get(i).isJsonNull()) {
+            return null;
+        }
+        Object o = fromJson(a.get(i));
+        @SuppressWarnings("unchecked")
+        List<Object> l = (List<Object>) o;
+        return l;
+    }
+
+    static Object fromJson(JsonElement e) {
+        if (e == null || e.isJsonNull()) {
+            return null;
+        }
+        if (e.isJsonPrimitive()) {
+            if (e.getAsJsonPrimitive().isBoolean()) {
+                return e.getAsBoolean();
+            }
+            if (e.getAsJsonPrimitive().isNumber()) {
+                return e.getAsNumber();
+            }
+            return e.getAsString();
+        }
+        if (e.isJsonArray()) {
+            List<Object> out = new java.util.ArrayList<>();
+            for (JsonElement v : e.getAsJsonArray()) {
+                out.add(fromJson(v));
+            }
+            return out;
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, JsonElement> en : e.getAsJsonObject().entrySet()) {
+            out.put(en.getKey(), fromJson(en.getValue()));
+        }
+        return out;
+    }
+
+    static JsonElement toJson(Object o) {
+        if (o == null) {
+            return JsonNull.INSTANCE;
+        }
+        if (o instanceof Number) {
+            return new JsonPrimitive((Number) o);
+        }
+        if (o instanceof Boolean) {
+            return new JsonPrimitive((Boolean) o);
+        }
+        if (o instanceof Map) {
+            JsonObject obj = new JsonObject();
+            for (Map.Entry<?, ?> en : ((Map<?, ?>) o).entrySet()) {
+                obj.add(String.valueOf(en.getKey()), toJson(en.getValue()));
+            }
+            return obj;
+        }
+        if (o instanceof java.util.Collection) {
+            JsonArray arr = new JsonArray();
+            for (Object v : (java.util.Collection<?>) o) {
+                arr.add(toJson(v));
+            }
+            return arr;
+        }
+        return new JsonPrimitive(o.toString());
     }
 
     // -------------------------------------------------------------------------
@@ -555,13 +770,44 @@ public class Python3RpcHandler implements Python3Rpc {
     // Helpers
     // -------------------------------------------------------------------------
 
+    /** The caller's session; overridable so tests need no live RPC. */
+    ClientReqSession currentSession() {
+        return RpcDelegate.session();
+    }
+
+    /** The Ignition roles of the signed-in user behind the session; empty when they cannot be read. */
+    Set<String> sessionRoles(ClientReqSession session) {
+        Object u = session.getAttribute(ClientReqSession.SESSION_USER);
+        // Ignition 8.3 stores a ClientReqSession.User here (a Designer or Vision login through the classic or the
+        // identity-provider path); an AuthenticatedUser is accepted too.
+        if (u instanceof ClientReqSession.User) {
+            return new java.util.LinkedHashSet<>(((ClientReqSession.User) u).getRoles());
+        }
+        if (u instanceof com.inductiveautomation.ignition.common.user.AuthenticatedUser) {
+            return new java.util.LinkedHashSet<>(((com.inductiveautomation.ignition.common.user.AuthenticatedUser) u).getRoles());
+        }
+        return java.util.Collections.emptySet();
+    }
+
+    /** Whether the session carries a signed-in user (what Ignition 8.3 stores at a Designer or Vision login). */
+    static boolean hasSignedInUser(ClientReqSession session) {
+        Object u = session.getAttribute(ClientReqSession.SESSION_USER);
+        return u instanceof ClientReqSession.User || u instanceof com.inductiveautomation.ignition.common.user.AuthenticatedUser;
+    }
+
+    /** The author-role check REST applies, for the RPCs that change scripts. Fails closed. */
+    void requireAuthorRole(String action) {
+        if (!RoleResolver.isAuthorRole(sessionRoles(currentSession()))) {
+            throw new SecurityException(Python3RestEndpoints.roleMessage(action, false));
+        }
+    }
+
     /**
      * The module-RPC channel is reachable by any authenticated Gateway client,
      * including Vision runtime clients (a Vision {@link ClientReqSession} is
      * just as real as a Designer one). Script authoring/exec/eval on this RPC
-     * surface is a Designer-authoring capability (charter &sect;3 — "Script
-     * authoring, testing, organisation" is Designer-owned), so a valid session
-     * alone is not enough: the session must also report
+     * surface (script CRUD and the authoring calls) is a Designer-authoring capability
+     * (charter &sect;3), so a valid session alone is not enough: the session must also report
      * {@link ClientReqSession#isDesigner()}. This keeps Vision runtime clients
      * (and any other non-Designer client session) out of script CRUD/exec,
      * independent of the {@code ignition.python3.scriptingFunctions.allowed}
@@ -572,7 +818,7 @@ public class Python3RpcHandler implements Python3Rpc {
      * @since v4.2.0; Designer-only requirement added v4.3.0 (charter &sect;2, 2026-07-02)
      */
     void requireDesignerSession() {
-        ClientReqSession session = RpcDelegate.session();
+        ClientReqSession session = currentSession();
         if (session == null || !session.isValid()) {
             throw new SecurityException("Authenticated Gateway session required");
         }

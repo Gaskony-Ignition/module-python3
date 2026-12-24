@@ -30,9 +30,9 @@ import java.util.concurrent.TimeUnit;
  */
 public class Python3AuditLogger {
     private static final Logger logger = LoggerFactory.getLogger(Python3AuditLogger.class);
-    private static final Gson GSON = new GsonBuilder()
-        .setPrettyPrinting()
-        .create();
+    // One compact object per line (JSON Lines): the file was pretty-printed across several lines,
+    // which log shippers and `grep` cannot treat as one event.
+    private static final Gson GSON = new GsonBuilder().create();
 
     private final Path auditLogPath;
     private final ExecutorService executor;

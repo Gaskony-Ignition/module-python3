@@ -1,3 +1,4 @@
+import { pathOf, scriptUrl } from '../utils/scriptPaths'
 import { useState, useEffect, useCallback } from 'react'
 import ScriptTreePanel from './ScriptTreePanel'
 import ScriptDetailPanel from './ScriptDetailPanel'
@@ -62,14 +63,17 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
     const trimmed = name.trim()
 
     try {
-      await apiPost('/api/v1/scripts/save', {
+      // The gateway refuses empty code, so a new script starts with a comment line (as the Designer's New Script does).
+      const res = await apiPost<{ success?: boolean; error?: string; message?: string }>('/api/v1/scripts/save', {
         name: trimmed,
-        code: '',
+        code: `# ${trimmed}\n# Press Ctrl+Enter to run\n`,
         description: '',
         folderPath: selectedFolder || undefined,
+        createOnly: true,   // a script already at that name is refused (409), never wiped
       })
+      if (res && res.success === false) throw new Error(res.error || res.message || 'the gateway refused the script')
       await fetchScripts()
-      setSelectedScript(trimmed)
+      setSelectedScript(pathOf({ name: trimmed, folderPath: selectedFolder || undefined }))
       showToast('Script created successfully', 'success')
     } catch (err) {
       showToast(`Failed to create script: ${err}`, 'error')
@@ -94,7 +98,7 @@ function ScriptsView({ gatewayUrl, showToast }: Props) {
 
   const handleDeleteScript = async (name: string) => {
     try {
-      await apiPost(`/api/v1/scripts/delete/${encodeURIComponent(name)}`)
+      await apiPost(scriptUrl('delete', name))
       if (selectedScript === name) {
         setSelectedScript(null)
       }

@@ -332,7 +332,9 @@ public class DarkDialog {
     // === Package-Private Helper Methods ===
 
     static JDialog createBaseDialog(Component parent, String title) {
-        Window owner = parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
+        // a null parent (no window to sit over) is allowed: getWindowAncestor(null) would throw, and the dialog never show
+        Window owner = parent == null ? null
+            : parent instanceof Window ? (Window) parent : SwingUtilities.getWindowAncestor(parent);
         JDialog dialog = new JDialog(owner, title, Dialog.ModalityType.APPLICATION_MODAL);
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
         dialog.getContentPane().setBackground(getBackground());

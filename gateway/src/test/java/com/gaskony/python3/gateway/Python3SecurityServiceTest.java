@@ -95,84 +95,9 @@ class Python3SecurityServiceTest {
     // Admin API Key Tests
     // ============================================================
 
-    @Test
-    void testDetermineSecurityMode_AdminApiKey_Valid() {
-        // Setup: Configure admin API key (32+ characters)
-        String adminKey = "TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%abcd"; // 64+ chars with entropy // 32 character key
-        System.setProperty("ignition.python3.admin.apikey", adminKey);
-        securityService = new Python3SecurityService(mockGatewayHook);
 
-        RequestContext requestContext = createMockRequest(null, "Bearer " + adminKey);
 
-        // Execute
-        SecurityMode mode = securityService.determineSecurityMode(requestContext);
 
-        // Verify: Should grant ADMIN mode
-        assertThat(mode).isEqualTo(SecurityMode.ADMIN);
-
-        // Cleanup
-        System.clearProperty("ignition.python3.admin.apikey");
-    }
-
-    @Test
-    void testDetermineSecurityMode_AdminApiKey_Invalid() {
-        // Setup: Configure admin API key
-        String correctKey = "TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%abcd"; // 64+ chars with entropy
-        String wrongKey = "b".repeat(32);
-        System.setProperty("ignition.python3.admin.apikey", correctKey);
-        securityService = new Python3SecurityService(mockGatewayHook);
-
-        RequestContext requestContext = createMockRequest(null, "Bearer " + wrongKey);
-
-        // Invalid Bearer falls through to legacy admin-key check, then
-        // throws SecurityException (the "RESTRICTED fallback" was removed).
-        assertThatThrownBy(() -> securityService.determineSecurityMode(requestContext))
-            .isInstanceOf(SecurityException.class);
-
-        // Cleanup
-        System.clearProperty("ignition.python3.admin.apikey");
-    }
-
-    @Test
-    void testDetermineSecurityMode_AdminApiKey_TooShort() {
-        // Setup: Try to configure too-short admin key (should fail)
-        String shortKey = "a".repeat(16); // Only 16 characters - intentionally short for test // Only 16 characters
-        System.setProperty("ignition.python3.admin.apikey", shortKey);
-
-        // Execute & Verify: Should throw exception
-        assertThatThrownBy(() -> new Python3SecurityService(mockGatewayHook))
-            .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("at least 64 characters");
-
-        // Cleanup
-        System.clearProperty("ignition.python3.admin.apikey");
-    }
-
-    @Test
-    void testDetermineSecurityMode_LegacyAdminKeyHeader() {
-        // Setup: Configure admin API key
-        String adminKey = "TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%TestAdmin123Key456!@#$%abcd"; // 64+ chars with entropy
-        System.setProperty("ignition.python3.admin.apikey", adminKey);
-        securityService = new Python3SecurityService(mockGatewayHook);
-
-        // Setup: Mock request with legacy X-Python3-Admin-Key header
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.getHeader("User-Agent")).thenReturn(null);
-        when(httpRequest.getHeader("Authorization")).thenReturn(null);
-        when(httpRequest.getHeader("X-Python3-Admin-Key")).thenReturn(adminKey);
-
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
-
-        // Execute
-        SecurityMode mode = securityService.determineSecurityMode(requestContext);
-
-        // Verify: Should grant ADMIN mode
-        assertThat(mode).isEqualTo(SecurityMode.ADMIN);
-
-        // Cleanup
-        System.clearProperty("ignition.python3.admin.apikey");
-    }
 
     // ============================================================
     // Unauthenticated/RESTRICTED Mode Tests
@@ -302,88 +227,10 @@ class Python3SecurityServiceTest {
     // HTTPS Enforcement Tests
     // ============================================================
 
-    @Test
-    void testEnforceHttpsRequirement_AdminMode_Https() {
-        // Setup: Mock HTTPS request
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.isSecure()).thenReturn(true);
 
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
 
-        // Execute & Verify: Should not throw exception
-        assertThatNoException().isThrownBy(() ->
-            securityService.enforceHttpsRequirement(SecurityMode.ADMIN, requestContext)
-        );
-    }
 
-    @Test
-    void testEnforceHttpsRequirement_AdminMode_Http() {
-        // Setup: Mock HTTP request (not secure)
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.isSecure()).thenReturn(false);
 
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
-
-        // Execute & Verify: Should throw exception
-        assertThatThrownBy(() ->
-            securityService.enforceHttpsRequirement(SecurityMode.ADMIN, requestContext)
-        )
-            .isInstanceOf(SecurityException.class)
-            .hasMessageContaining("HTTPS");
-    }
-
-    @Test
-    void testEnforceHttpsRequirement_AdminMode_HttpsDisabled() {
-        // Setup: Disable HTTPS requirement
-        System.setProperty("ignition.python3.admin.requirehttps", "false");
-
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.isSecure()).thenReturn(false);
-
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
-
-        // Execute & Verify: Should not throw exception (HTTPS disabled)
-        assertThatNoException().isThrownBy(() ->
-            securityService.enforceHttpsRequirement(SecurityMode.ADMIN, requestContext)
-        );
-
-        // Cleanup
-        System.clearProperty("ignition.python3.admin.requirehttps");
-    }
-
-    @Test
-    void testEnforceHttpsRequirement_DesignerAdminMode_Http() {
-        // Setup: Mock HTTP request
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.isSecure()).thenReturn(false);
-
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
-
-        // Execute & Verify: DESIGNER_ADMIN mode does not require HTTPS
-        assertThatNoException().isThrownBy(() ->
-            securityService.enforceHttpsRequirement(SecurityMode.DESIGNER_ADMIN, requestContext)
-        );
-    }
-
-    @Test
-    void testEnforceHttpsRequirement_RestrictedMode_Http() {
-        // Setup: Mock HTTP request
-        HttpServletRequest httpRequest = mock(HttpServletRequest.class);
-        when(httpRequest.isSecure()).thenReturn(false);
-
-        RequestContext requestContext = mock(RequestContext.class);
-        when(requestContext.getRequest()).thenReturn(httpRequest);
-
-        // SecurityMode.RESTRICTED was removed; DESIGNER_ADMIN is the
-        // remaining non-ADMIN mode and equally does not require HTTPS.
-        assertThatNoException().isThrownBy(() ->
-            securityService.enforceHttpsRequirement(SecurityMode.DESIGNER_ADMIN, requestContext)
-        );
-    }
 
     // ============================================================
     // Priority Order Tests

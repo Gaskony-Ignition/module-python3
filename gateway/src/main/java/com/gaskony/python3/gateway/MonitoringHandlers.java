@@ -17,9 +17,7 @@ import java.util.Properties;
  * Handles REST API endpoints for monitoring, diagnostics, metrics, logs, and distributions.
  *
  * Covers: version, pool-stats, pool-size, health, versions, diagnostics, metrics,
- * metrics/gateway-impact, metrics/script-metrics, metrics/historical, metrics/alerts,
- * monitoring/metrics, monitoring/circuit-breaker, monitoring/alerts,
- * monitoring/prometheus, logs, distributions, distributions/install, distributions/uninstall.
+ * metrics/gateway-impact, metrics/script-metrics, monitoring/metrics, status, logs, distributions, distributions/install, distributions/uninstall.
  *
  * Created in v3.6.15 as part of Phase 2 refactoring of Python3RestEndpoints.
  */
@@ -109,6 +107,7 @@ class MonitoringHandlers {
      */
     JsonObject handleSetPoolSize(RequestContext req, HttpServletResponse res) {
         return Python3RestEndpoints.withHandler("pool-size", res, () -> {
+            Python3RestEndpoints.requireRole(req, "change the pool size", true);
             Python3RestEndpoints.validateCSRFIfSession(req);
 
             JsonObject requestBody = Python3RestEndpoints.parseJsonBody(req);
@@ -153,6 +152,33 @@ class MonitoringHandlers {
             response.addProperty("available", available);
             response.addProperty("status", available ? "HEALTHY" : "DOWN");
             response.addProperty("timestamp", System.currentTimeMillis());
+            return response;
+        });
+    }
+
+    /**
+     * Handle GET /status - whether a Python was found, why not, and what to do about it.
+     *
+     * Response: {"state": "ready|starting|failed", "pythonFound": bool, "pythonVersion", "pythonPath",
+     * "source", "reason", "fix": ["..."], "autoDownload": bool, "versions": [...]}
+     */
+    JsonObject handleStatus(RequestContext req, HttpServletResponse res) {
+        return Python3RestEndpoints.withHandler("status", res, () -> {
+            JsonObject response = new JsonObject();
+            for (Map.Entry<String, Object> e : ctx.scriptModule.getPythonStatus().entrySet()) {
+                Object v = e.getValue();
+                if (v instanceof java.util.Collection) {
+                    JsonArray arr = new JsonArray();
+                    for (Object item : (java.util.Collection<?>) v) {
+                        arr.add(String.valueOf(item));
+                    }
+                    response.add(e.getKey(), arr);
+                } else if (v instanceof Boolean) {
+                    response.addProperty(e.getKey(), (Boolean) v);
+                } else if (v != null) {
+                    response.addProperty(e.getKey(), v.toString());
+                }
+            }
             return response;
         });
     }
@@ -238,6 +264,13 @@ class MonitoringHandlers {
             Map<String, Object> distributionInfo = ctx.scriptModule.getDistributionInfo();
             response.add("distributionInfo", Python3RestEndpoints.mapToJson(distributionInfo));
 
+            // saved-script problems the owner has to fix by hand (two files that differ only by case)
+            JsonArray warnings = new JsonArray();
+            if (ctx.scriptRepository != null) {
+                ctx.scriptRepository.getNameCollisions().forEach(warnings::add);
+            }
+            response.add("scriptWarnings", warnings);
+
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });
@@ -296,58 +329,6 @@ class MonitoringHandlers {
     }
 
     /**
-     * Handle GET /metrics/historical - Get historical metric snapshots (NEW v1.16.0).
-     *
-     * Response: [{"timestamp": ..., "total_executions": ..., "pool_utilization": ..., ...}, ...]
-     */
-    JsonObject handleGetHistoricalMetrics(RequestContext req, HttpServletResponse res) {
-        return Python3RestEndpoints.withHandler("metrics/historical", res, () -> {
-            List<Map<String, Object>> historicalMetrics = ctx.metricsCollector.getHistoricalMetrics();
-
-            JsonObject response = new JsonObject();
-            response.addProperty("success", true);
-
-            JsonArray historyArray = new JsonArray();
-            for (Map<String, Object> snapshot : historicalMetrics) {
-                historyArray.add(Python3RestEndpoints.mapToJson(snapshot));
-            }
-            response.add("historical_metrics", historyArray);
-            response.addProperty("count", historyArray.size());
-
-            logger.debug("REST API: /metrics/historical found {} snapshots", historyArray.size());
-            return response;
-        });
-    }
-
-    /**
-     * Handle GET /metrics/alerts - Get active health alerts (NEW v1.16.0).
-     *
-     * Response: [{"timestamp": ..., "alert_id": "...", "message": "...", "severity": "WARNING|CRITICAL"}, ...]
-     */
-    JsonObject handleGetHealthAlerts(RequestContext req, HttpServletResponse res) {
-        return Python3RestEndpoints.withHandler("metrics/alerts", res, () -> {
-            List<Map<String, Object>> healthAlerts = ctx.metricsCollector.getHealthAlerts();
-
-            JsonObject response = new JsonObject();
-            response.addProperty("success", true);
-
-            JsonArray alertsArray = new JsonArray();
-            for (Map<String, Object> alert : healthAlerts) {
-                alertsArray.add(Python3RestEndpoints.mapToJson(alert));
-            }
-            response.add("alerts", alertsArray);
-            response.addProperty("count", alertsArray.size());
-
-            logger.debug("REST API: /metrics/alerts found {} active alerts", alertsArray.size());
-            return response;
-        });
-    }
-
-    // -------------------------------------------------------------------------
-    // Enhanced monitoring (v2.14.0+)
-    // -------------------------------------------------------------------------
-
-    /**
      * Handle GET /monitoring/metrics - Get enhanced monitoring metrics.
      *
      * @since v2.14.0 Phase 2 Week 3-4
@@ -389,112 +370,6 @@ class MonitoringHandlers {
 
             return response;
         });
-    }
-
-    /**
-     * Handle GET /monitoring/circuit-breaker - Get circuit breaker status.
-     *
-     * @since v2.14.0 Phase 2 Week 3-4
-     */
-    JsonObject handleGetCircuitBreakerStatus(RequestContext req, HttpServletResponse res) {
-        return Python3RestEndpoints.withHandler("monitoring/circuit-breaker", res, () -> {
-            if (ctx.scriptModule == null || ctx.scriptModule.getProcessPool() == null) {
-                return ApiResponse.error("Process pool not available");
-            }
-
-            Python3ProcessPool pool = ctx.scriptModule.getProcessPool();
-            CircuitBreaker breaker = pool.getCircuitBreaker();
-
-            if (breaker == null) {
-                return ApiResponse.error("Circuit breaker not available");
-            }
-
-            JsonObject response = new JsonObject();
-            response.addProperty("success", true);
-            response.addProperty("state", breaker.getState().toString());
-            response.addProperty("failureCount", breaker.getFailureCount());
-            response.addProperty("totalOpens", breaker.getTotalOpens());
-            response.addProperty("totalCloses", breaker.getTotalCloses());
-            response.addProperty("totalRejections", breaker.getTotalRejections());
-            response.addProperty("timeSinceStateChangeMs", breaker.getTimeSinceStateChange());
-            return response;
-        });
-    }
-
-    /**
-     * Handle GET /monitoring/alerts - Get alert manager status.
-     *
-     * @since v2.14.0 Phase 2 Week 3-4
-     */
-    JsonObject handleGetAlertManagerStatus(RequestContext req, HttpServletResponse res) {
-        return Python3RestEndpoints.withHandler("monitoring/alerts", res, () -> {
-            if (ctx.scriptModule == null || ctx.scriptModule.getProcessPool() == null) {
-                return ApiResponse.error("Process pool not available");
-            }
-
-            Python3ProcessPool pool = ctx.scriptModule.getProcessPool();
-            AlertManager alertManager = pool.getAlertManager();
-
-            if (alertManager == null) {
-                return ApiResponse.error("Alert manager not available");
-            }
-
-            JsonObject response = new JsonObject();
-            response.addProperty("success", true);
-            response.addProperty("totalAlerts", alertManager.getTotalAlerts());
-            response.addProperty("suppressedAlerts", alertManager.getSuppressedAlerts());
-            response.addProperty("alertSummary", alertManager.getAlertSummary());
-            return response;
-        });
-    }
-
-    /**
-     * Handle GET /monitoring/prometheus - Get Prometheus metrics (NEW v2.15.0 Phase 3 Week 1-2).
-     *
-     * Special-case handler: writes plain text directly to the response and returns null.
-     * Calls applySecurityHeaders directly instead of using withHandler.
-     *
-     * Returns metrics in Prometheus text format for scraping.
-     */
-    JsonObject handleGetPrometheusMetrics(RequestContext req, HttpServletResponse res) {
-        logger.debug("REST API: /monitoring/prometheus called");
-        Python3RestEndpoints.applySecurityHeaders(res);
-
-        try {
-            if (ctx.scriptModule == null || ctx.scriptModule.getProcessPool() == null) {
-                res.setContentType("text/plain; charset=utf-8");
-                res.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
-                res.getWriter().write("# ERROR: Process pool not available\n");
-                res.getWriter().flush();
-                return null;
-            }
-
-            Python3ProcessPool pool = ctx.scriptModule.getProcessPool();
-            Python3ProcessPool.PoolStats stats = pool.getStats();
-            MetricsCollector metricsCollector = pool.getMetricsCollector();
-
-            String prometheusMetrics = PrometheusExporter.exportMetrics(stats, metricsCollector);
-
-            res.setContentType("text/plain; version=0.0.4; charset=utf-8");
-            res.setStatus(HttpServletResponse.SC_OK);
-            res.getWriter().write(prometheusMetrics);
-            res.getWriter().flush();
-
-            logger.debug("REST API: /monitoring/prometheus completed successfully");
-            return null;  // Response already written
-
-        } catch (Exception e) {
-            logger.error("REST API: /monitoring/prometheus failed", e);
-            try {
-                res.setContentType("text/plain; charset=utf-8");
-                res.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-                res.getWriter().write("# ERROR: " + e.getMessage() + "\n");
-                res.getWriter().flush();
-            } catch (Exception writeError) {
-                logger.error("Failed to write error response", writeError);
-            }
-            return null;
-        }
     }
 
     // -------------------------------------------------------------------------
@@ -619,12 +494,29 @@ class MonitoringHandlers {
 
             ctx.distributionManager.installVersion(version);
 
+            // Start the new interpreter's pool now, so it can be used without restarting the module.
+            String execPath = ctx.distributionManager.getVersionExecutablePath(version);
+            boolean poolStarted = false;
+            String poolNote = "";
+            if (ctx.poolManager != null && execPath != null) {
+                try {
+                    ctx.poolManager.addPool(version, execPath, ctx.scriptModule.getConfiguredPoolSize());
+                    poolStarted = true;
+                } catch (Exception e) {
+                    logger.error("Python {} installed but its pool did not start", version, e);
+                    poolNote = " It installed, but its processes did not start (" + e.getMessage() + "); restart the module to retry.";
+                }
+            }
+
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
             response.addProperty("version", version);
             response.addProperty("fullVersion", ctx.distributionManager.getFullVersion(version));
-            response.addProperty("pythonPath", ctx.distributionManager.getVersionExecutablePath(version));
-            response.addProperty("message", "Python " + version + " installed successfully");
+            response.addProperty("pythonPath", execPath);
+            response.addProperty("poolStarted", poolStarted);
+            response.addProperty("message", "Python " + version + " installed"
+                    + (poolStarted ? " and ready to use." : ".") + poolNote
+                    + " Packages installed earlier are not copied into it: install them again from Packages.");
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });
@@ -656,9 +548,8 @@ class MonitoringHandlers {
 
             version = version.trim();
 
-            if (ctx.poolManager != null && ctx.poolManager.isVersionAvailable(version)) {
-                logger.warn("Uninstalling Python {} which has an active pool. Pool will become invalid.", version);
-            }
+            // Stop its pool first (the default version's pool cannot be stopped: this throws and nothing is deleted).
+            boolean poolStopped = ctx.poolManager != null && ctx.poolManager.removePool(version);
 
             logger.info("Uninstalling Python version: {}", version);
             ctx.distributionManager.uninstallVersion(version);
@@ -666,7 +557,7 @@ class MonitoringHandlers {
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
             response.addProperty("version", version);
-            response.addProperty("message", "Python " + version + " uninstalled successfully. Restart module to update pools.");
+            response.addProperty("message", "Python " + version + " uninstalled" + (poolStopped ? " and its processes stopped." : "."));
             response.addProperty("timestamp", System.currentTimeMillis());
             return response;
         });
