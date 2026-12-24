@@ -1,6 +1,7 @@
 // Builds the Py3Fixture Ignition project: one Perspective page with a button whose event script
-// calls system.python3.*, a gateway timer script, and a tag-change script on [System]Gateway/CurrentDateTime. Each script writes
-// what it got back to a file under /tmp/py3-proof so the suite can read the real result from disk.
+// calls system.python3.*, a gateway timer script, a tag-change script on [System]Gateway/CurrentDateTime, and a Vision
+// client startup script. Each script writes what it got back to a file under /tmp/py3-proof (on the machine the script
+// runs on: the gateway, or the Vision client's) so the suite can read the real result from disk.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -64,6 +65,10 @@ const BUTTONS = [
   ['GetDefaultVersion', 'system.python3.getDefaultVersion()'],
 ];
 
+// The system.python3 functions a Vision client has (Python3ClientFunctions: they go to the gateway over module RPC).
+// The client startup script calls each and writes what it got back to vision-<name>.txt on the client.
+const VISION = BUTTONS.filter(([n]) => /^(CallScript|Exec|Eval|CallModule)/.test(n));
+
 function build(outDir) {
   const root = path.join(outDir, 'Py3Fixture');
   write(path.join(root, 'project.json'), { title: 'Py3 Fixture', description: 'Python 3 module test fixture', enabled: true, inheritable: false });
@@ -102,6 +107,19 @@ function build(outDir) {
     'def onTagChange(initialChange, newValue, previousValue, event, executionCount):\n' + tagBody);
   write(path.join(ev, 'tag-change', 'py3tag', 'resource.json'),
     resource(['onTagChange.py'], { paths: ['[System]Gateway/CurrentDateTime'], changeTypes: ['ValueChange'], enabled: true }));
+
+  // Vision client startup script (8.3: com.inductiveautomation.vision/startup/onStartup.py, as ScriptConfig.StartupScript
+  // reads it). It runs in the client when a user signs in; vision-done.txt is written last, so the suite knows all ran.
+  const vs = path.join(root, 'com.inductiveautomation.vision', 'startup');
+  const startup = VISION.map(([name, expr]) => proof(`vision-${name}`, expr)).join('') + proof('vision-done', "'done'");
+  write(path.join(vs, 'onStartup.py'), 'def onStartup():\n' + startup);
+  write(path.join(vs, 'resource.json'), resource(['onStartup.py'], { enabled: true }));
+  // A Vision client signs in against the project's user source ("No authentication profile found for project" without
+  // one): global-props naming the gateway's internal source "default" (made by tests/fixtures/tools/GlobalPropsGen.java).
+  const gp = path.join(root, 'ignition', 'global-props');
+  fs.mkdirSync(gp, { recursive: true });
+  fs.copyFileSync(path.join(__dirname, 'vision-global-props.data.bin'), path.join(gp, 'data.bin'));
+  write(path.join(gp, 'resource.json'), resource(['data.bin']));
   return root;
 }
 
@@ -111,4 +129,4 @@ const scripts = {
   'Fixture/kw': 'result = kwargs["x"] * 2\n',
 };
 
-module.exports = { build, scripts, OUT, BUTTONS };
+module.exports = { build, scripts, OUT, BUTTONS, VISION };

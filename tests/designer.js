@@ -263,6 +263,7 @@ async function tearDown() { await cleanup(); }
 const rest = (...a) => state.rest(...a);
 
 const EXPORTS = { probe, find, windows, texts, waitWin, waitFor, hasWin, click, key, type, centre, exact, esc, tap, sleep, run, xenv,
+  buildImage, startDisplay, buildProbe, restSession, IMAGE, PROBE_PORT,
   activate, state, DISPLAY, setUp, tearDown, save, rest, get MAIN() { return MAIN; }, get pbMenu() { return pbMenu; },
   get pbRow() { return pbRow; }, get expandPb() { return expandPb; }, get consoleOpen() { return consoleOpen; },
   get loadInConsole() { return loadInConsole; }, get press() { return press; }, get runCode() { return runCode; },

@@ -257,8 +257,14 @@ public class Python3RpcHandler implements Python3Rpc {
      * ({@link #requireScriptingRole}): a Designer session may; a Vision client user needs an author role for exec, eval
      * and callModule and, by default, only a login for callScript. The public functions it reaches also apply the
      * {@code scriptingFunctions.allowed} opt-out and write the audit event.
+     *
+     * <p>{@code RunsOnClient}: without it the 8.3 RPC router lets only Designer sessions reach a method and refuses every
+     * Vision client call with "client is missing required permission", before this code runs. "unrestricted" lets the call
+     * through to {@link #requireScriptingRole}, which is the gate. This is the only method a Vision client may reach; every
+     * other one stays Designer-only.
      */
     @Override
+    @RpcDelegate.RunsOnClient(clientPermissionId = "unrestricted")
     public String scriptingCall(String function, String argsJson) throws Exception {
         requireScriptingRole(function);
         JsonObject response = new JsonObject();

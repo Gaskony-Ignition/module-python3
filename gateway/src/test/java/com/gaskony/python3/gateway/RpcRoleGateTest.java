@@ -1,6 +1,7 @@
 package com.gaskony.python3.gateway;
 
 import com.inductiveautomation.ignition.gateway.clientcomm.ClientReqSession;
+import com.inductiveautomation.ignition.gateway.rpc.RpcDelegate;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,6 +43,24 @@ class RpcRoleGateTest {
         System.clearProperty("ignition.python3.roles.client.exec");
         System.clearProperty("ignition.python3.roles.client.script");
         System.clearProperty("ignition.python3.roles.author");
+    }
+
+    /**
+     * The 8.3 RPC router refuses a Vision client ("client is missing required permission") on any method without
+     * RunsOnClient, before the gate above runs. scriptingCall is the one a Vision client uses; no other may be reached.
+     */
+    @Test
+    void onlyScriptingCallIsOpenToVisionClientsAtTheRouter() throws Exception {
+        for (java.lang.reflect.Method m : com.gaskony.python3.Python3Rpc.class.getMethods()) {
+            RpcDelegate.RunsOnClient a = Python3RpcHandler.class.getMethod(m.getName(), m.getParameterTypes())
+                .getAnnotation(RpcDelegate.RunsOnClient.class);
+            if (m.getName().equals("scriptingCall")) {
+                assertThat(a).as("scriptingCall must carry RunsOnClient, or no Vision client call reaches the gateway").isNotNull();
+                assertThat(a.clientPermissionId()).isEqualTo("unrestricted");
+            } else {
+                assertThat(a).as(m.getName() + " must stay Designer-only").isNull();
+            }
+        }
     }
 
     @Test
