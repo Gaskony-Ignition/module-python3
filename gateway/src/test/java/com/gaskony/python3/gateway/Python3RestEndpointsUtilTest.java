@@ -219,6 +219,18 @@ class Python3RestEndpointsUtilTest {
         assertThat(result.length()).isLessThan(300);
     }
 
+    @Test
+    void sanitizeForLogging_multiLineScript_keepsItsLineBreakVisibleOnOneLine() {
+        String result = Python3RestEndpoints.sanitizeForLogging("import statistics\nstatistics.mean([1, 2, 3])\r\n");
+        assertThat(result).isEqualTo("import statistics\\nstatistics.mean([1, 2, 3])\\r\\n");
+        assertThat(result).doesNotContain("\n").doesNotContain("\r");
+    }
+
+    @Test
+    void sanitizeForLogging_backslashInCode_isEscapedSoItCannotPassForALineBreak() {
+        assertThat(Python3RestEndpoints.sanitizeForLogging("print('a\\nb')")).isEqualTo("print('a\\\\nb')");
+    }
+
     // ===== hashCode =====
 
     @Test

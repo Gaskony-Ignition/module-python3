@@ -244,6 +244,33 @@ test('Logs view: level, filter, pause, auto-scroll, Refresh, Load more', async (
   await page.locator('.logs-pause-btn').click();
 });
 
+// The README picture of the Designer's log showed a two-line script as 'import statisticsstatistics.me...': the audit record
+// held the raw line break, and a one-line log row drew it as nothing. The record now writes it as \n; every view shows that.
+test('Audit log: a two-line script keeps its line break visible as \\n in GET /logs, the Logs view and the Diagnostics log', async () => {
+  const marker = `audit${Date.now()}`;
+  const code = `import statistics\nstatistics.mean([1, 2, 3])  # ${marker}`;
+  const shown = `Details=import statistics\\nstatistics.mean([1, 2, 3])  # ${marker}`;
+  const r = await call('POST', '/check-syntax', { code });
+  assert.equal(r.status, 200, r.text);
+  const entry = await until(async () => {
+    const l = await call('GET', `/logs?lines=50&filter=${marker}`);
+    return ((l.json.data || l.json).entries || []).find((e) => /PYTHON_CHECK_SYNTAX/.test(e.message));
+  }, 'the audit record in GET /logs');
+  assert.ok(entry.message.includes(shown), `GET /logs message ${JSON.stringify(entry.message)} holds ${JSON.stringify(shown)}`);
+  assert.ok(!/[\r\n]/.test(entry.message), `one line: ${JSON.stringify(entry.message)}`);
+  // the Logs view, filtered to this record
+  await nav('Logs');
+  await page.getByPlaceholder('Filter logs...').fill(marker);
+  const row = page.locator('.logs-entry__message', { hasText: marker }).first();
+  await row.waitFor({ timeout: 30000 });
+  assert.ok((await row.innerText()).includes(shown), `Logs view shows ${JSON.stringify(await row.innerText())}`);
+  // the Diagnostics page's module log
+  await nav('Diagnostics');
+  const diag = page.locator('.diag-logs-entry__msg', { hasText: marker }).first();
+  await diag.waitFor({ timeout: 30000 });
+  assert.ok((await diag.innerText()).includes(shown), `Diagnostics log shows ${JSON.stringify(await diag.innerText())}`);
+});
+
 test('Toast: a failure toast appears and its close button removes it', async () => {
   await nav('Scripts');
   await page.locator('.script-tree-item').first().waitFor({ timeout: 30000 }).catch(() => {});

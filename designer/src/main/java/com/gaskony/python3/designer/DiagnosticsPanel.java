@@ -277,6 +277,13 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
             }
         });
 
+        // Messages are one line in the table: a line break the log text still holds shows as \\n, not as nothing.
+        logsTable.getColumnModel().getColumn(2).setCellRenderer(new DefaultTableCellRenderer() {
+            @Override
+            protected void setValue(Object value) {
+                super.setValue(value == null ? "" : oneLine(value.toString()));
+            }
+        });
         fitFixedLogColumns();
         java.beans.PropertyChangeListener refit = e -> fitFixedLogColumns();
         logsTable.addPropertyChangeListener("font", refit);
@@ -383,6 +390,11 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
 
     /** Every level the gateway log reports; the Level column fits the widest of them. */
     static final String[] LOG_LEVELS = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR"};
+
+    /** A log message on one line: CR LF, CR or LF written as the two characters \\n (as the audit record writes them). */
+    static String oneLine(String message) {
+        return message.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n");
+    }
 
     /**
      * Width a column needs to show its header and every one of {@code values} whole: the widest preferred width

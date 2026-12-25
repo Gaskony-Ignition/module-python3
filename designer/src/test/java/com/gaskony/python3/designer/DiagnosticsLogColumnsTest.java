@@ -12,7 +12,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The Diagnostics dialog's log table: the Level column shows its header and every level name whole (the README
- * picture showed "Le..." and "IN..."), in the dialog's own fonts and in the same fonts at the Designer's 2x scaling.
+ * picture showed "Le..." and "IN..."), in the dialog's own fonts and in the same fonts at the Designer's 2x scaling,
+ * and a message's line break stays visible.
  */
 class DiagnosticsLogColumnsTest {
 
@@ -55,5 +56,16 @@ class DiagnosticsLogColumnsTest {
         Font big = table.getFont();
         assertThat(table.getColumnModel().getColumn(1).getWidth())
                 .isGreaterThan(table.getFontMetrics(big).stringWidth("ERROR"));
+    }
+
+    @Test
+    void messageLineBreakShowsAsBackslashN() {
+        assertThat(DiagnosticsPanel.oneLine("import statistics\nstatistics.mean([1, 2])"))
+                .isEqualTo("import statistics\\nstatistics.mean([1, 2])");
+        assertThat(DiagnosticsPanel.oneLine("a\r\nb\rc")).isEqualTo("a\\nb\\nc");
+        JTable table = new DiagnosticsPanel().logsTable();
+        Component c = table.getCellRenderer(0, 2)
+                .getTableCellRendererComponent(table, "import statistics\nstatistics.mean([1, 2])", false, false, 0, 2);
+        assertThat(((javax.swing.JLabel) c).getText()).isEqualTo("import statistics\\nstatistics.mean([1, 2])");
     }
 }

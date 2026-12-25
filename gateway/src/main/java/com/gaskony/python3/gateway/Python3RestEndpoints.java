@@ -476,12 +476,32 @@ public final class Python3RestEndpoints {
         sanitized = sanitized.replaceAll("secret\\s*=\\s*['\"][^'\"]*['\"]", "secret='***'");
         sanitized = sanitized.replaceAll("token\\s*=\\s*['\"][^'\"]*['\"]", "token='***'");
 
+        // One audit record is one line: a script's line breaks are written as the two characters \n (\r as \r),
+        // and a backslash of its own as \\, so "import statistics" and "statistics.mean(...)" stay readable as two
+        // lines in every log view, and code cannot forge a separate log line.
+        sanitized = escapeLineBreaks(sanitized);
+
         // Truncate if too long
         if (sanitized.length() > 200) {
             sanitized = sanitized.substring(0, 200) + "... (truncated)";
         }
 
         return sanitized;
+    }
+
+    /** Backslash, CR and LF written as escapes ({@code \\}, {@code \r}, {@code \n}): one line, nothing lost. */
+    static String escapeLineBreaks(String data) {
+        StringBuilder out = new StringBuilder(data.length() + 16);
+        for (int i = 0; i < data.length(); i++) {
+            char c = data.charAt(i);
+            switch (c) {
+                case '\\': out.append("\\\\"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                default: out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     /**

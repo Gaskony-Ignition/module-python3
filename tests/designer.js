@@ -595,6 +595,9 @@ test('Script Console: Help opens the help with how to call scripts', async () =>
 });
 
 test('Diagnostics dialog: Diagnostics tab (stats, impact, live log, filters, refresh) and Environment tab (Pythons, packages), read-only', async () => {
+  // a two-line script in the editor: the Console's syntax check writes it to the audit log (checkSyntax)
+  const marker = `dz${Date.now()}`;
+  await setCode(`import statistics\nstatistics.mean([1, 2, 3])  # ${marker}`);
   await press(CONSOLE, 'Diagnostics');
   const W = '^Python 3 Diagnostics$';
   await waitWin(W);
@@ -605,6 +608,14 @@ test('Diagnostics dialog: Diagnostics tab (stats, impact, live log, filters, ref
   // getModuleLogs: the module's own log lines, filtered by level
   const logRows = async () => ((await probe('tables', W)).find((t) => t.columns.some((c) => c.name === 'Level')) || { rows: [] }).rows;
   await waitFor(async () => (await logRows()).length > 0, 20000, 'log rows');
+  // the audit row keeps the script's line break visible (the README picture read 'import statisticsstatistics.me')
+  const audit = await waitFor(async () => {
+    const r = (await logRows()).find((x) => x.cells[2].includes(marker));
+    if (!r) await press(W, 'Refresh');
+    return r;
+  }, 30000, 'the audit row of the two-line script');
+  const shown = `Details=import statistics\\nstatistics.mean([1, 2, 3])  # ${marker}`;
+  assert.ok(audit.shown[2].includes(shown), `the log row shows ${JSON.stringify(audit.shown[2])}, not ${JSON.stringify(shown)}`);
   // Time and Level show their header and every value whole (the picture had 'Le...' and 'IN...')
   const cols = ((await probe('tables', W)).find((t) => t.columns.some((c) => c.name === 'Level'))).columns;
   for (const c of cols.filter((x) => x.name !== 'Message')) assert.ok(c.w >= c.need, `the ${c.name} column is ${c.w} px and its text needs ${c.need} px`);

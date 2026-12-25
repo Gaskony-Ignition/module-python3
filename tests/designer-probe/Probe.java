@@ -324,6 +324,13 @@ public final class Probe {
                     Object v = t.getValueAt(row, col);
                     b.append(v == null ? "null" : v instanceof Boolean ? v.toString() : q(v.toString()));
                 }
+                // what each cell's renderer draws (a JLabel's text), which may differ from the model value
+                b.append("],\"shown\":[");
+                for (int col = 0; col < t.getColumnCount(); col++) {
+                    if (col > 0) b.append(',');
+                    Component rc = t.prepareRenderer(t.getCellRenderer(row, col), row, col);
+                    b.append(rc instanceof JLabel ? q(((JLabel) rc).getText()) : "null");
+                }
                 b.append("]}");
             }
             b.append("]}");
