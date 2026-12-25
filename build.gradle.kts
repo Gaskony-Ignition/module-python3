@@ -131,6 +131,10 @@ tasks.named("assembleModlStructure") {
 // ── Static analysis ──────────────────────────────────────────────────────────
 subprojects {
     plugins.withType<JavaPlugin> {
+        // Sources hold non-ASCII literals (e.g. U+25B6 in the console run header); without this a host with no UTF-8 locale compiles them as U+FFFD.
+        tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
+        tasks.withType<Javadoc>().configureEach { options.encoding = "UTF-8" }
+
         apply(plugin = "checkstyle")
         apply(plugin = "com.github.spotbugs")
 
