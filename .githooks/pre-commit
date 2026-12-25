@@ -68,36 +68,11 @@ else
     echo -e "  ${YELLOW}⚠${NC} Documentation check script not found (skipping)"
 fi
 
-# 4. Java compilation check (quick)
-echo ""
-echo "=== Compilation Checks ==="
-cd python3-integration 2>/dev/null || true
-if [ -f "./gradlew" ]; then
-    if run_check "Java compilation" "./gradlew compileJava -x test --no-daemon -q"; then
-        :
-    else
-        echo -e "  ${YELLOW}→ Fix compilation errors before committing${NC}"
-    fi
-    cd - > /dev/null
-else
-    echo -e "  ${YELLOW}⚠${NC} Gradle wrapper not found (skipping compilation check)"
-fi
+# No compilation or test step here (GAS-588): ./gradlew compileJava is heavy on the owner's workstation, and
+# every test suite builds the module anyway. (The cd into python3-integration/ that wrapped it was stale: that
+# folder no longer exists, and its `cd -` failed under set -e when OLDPWD was unset.)
 
-# 5. Test execution (optional - commented out for speed)
-# Uncomment to run tests on every commit (slower)
-# echo ""
-# echo "=== Test Checks ==="
-# cd python3-integration 2>/dev/null || true
-# if [ -f "./gradlew" ]; then
-#     if run_check "Unit tests" "./gradlew test --no-daemon -q"; then
-#         :
-#     else
-#         echo -e "  ${YELLOW}→ Fix failing tests before committing${NC}"
-#     fi
-#     cd - > /dev/null
-# fi
-
-# 6. Check for debug statements
+# 4. Check for debug statements
 echo ""
 echo "=== Code Quality Checks ==="
 DEBUG_STATEMENTS=$(git diff --cached --name-only | grep '\.java$' | xargs grep -n 'System\.out\.println\|System\.err\.println' 2>/dev/null || true)
@@ -111,7 +86,7 @@ else
     echo -e "  ${GREEN}✓${NC} No debug print statements found"
 fi
 
-# 7. Check for TODO/FIXME comments in staged files
+# 5. Check for TODO/FIXME comments in staged files
 TODO_COUNT=$(git diff --cached --name-only | grep '\.java$' | xargs grep -c 'TODO\|FIXME' 2>/dev/null | awk -F: '{sum+=$2} END {print sum}' || echo "0")
 if [ "$TODO_COUNT" -gt 0 ]; then
     echo -e "  ${YELLOW}⚠${NC} $TODO_COUNT TODO/FIXME comment(s) found in staged files"
