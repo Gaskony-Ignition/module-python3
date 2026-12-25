@@ -1,7 +1,7 @@
 // Recaptures the gateway web-page pictures in docs/images from a real gateway running the built module.
 //   ./gradlew assemble && node tests/screenshots.js          (same environment variables as tests/run.js)
 // It starts a throwaway gateway, saves demo scripts, runs some of them (one deliberately fails, so Diagnostics has an error to show),
-// then photographs the IDE, the script library, Diagnostics and the Dashboard at 1366x768 and writes the four PNGs. The Designer pictures
+// then photographs the IDE, the script library, Diagnostics and the Dashboard at 1366x640 and writes the four PNGs. The Designer pictures
 // (docs/images/designer-*.png) need a real Designer and are not made here.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -47,10 +47,31 @@ const SCRIPTS = {
         for (let i = 0; i < 2; i++) await pageFetch(page, 'POST', API + '/exec', { code: 'raise ValueError("a script that raised")' }, h);
 
         const app = `${g.url}/app/python3-ide`;
-        // clipped above the trial banner every throwaway gateway shows at the bottom
-        const shot = async (file) => { await page.waitForTimeout(800); await page.screenshot({ path: path.join(OUT, file), clip: { x: 0, y: 0, width: 1366, height: 700 } }); console.log('wrote', file); };
+        // Every throwaway gateway shows a trial strip at the bottom. The window is made 640 px taller than that strip, and each
+        // picture is the 1366x640 above it: the page as a laptop shows it, with nothing of the page cut off.
+        const stripTop = () => page.evaluate(() => {
+          const tops = [];
+          const b = document.querySelector('#trial-banner');
+          if (b && b.getBoundingClientRect().height) tops.push(b.getBoundingClientRect().top);
+          for (const el of document.querySelectorAll('div, section, footer, aside')) {
+            const t = (el.textContent || '').trim().toLowerCase();
+            const r = el.getBoundingClientRect();
+            if (t.length > 300 || !/trial mode|trial expired/.test(t) || r.height === 0 || r.height > 160) continue;
+            if (r.bottom >= window.innerHeight - 2) tops.push(r.top);
+          }
+          return tops.length ? Math.min(...tops) : window.innerHeight;
+        });
+        const shot = async (file) => {
+          await page.waitForTimeout(800);
+          const top = await stripTop();
+          if (Math.round(top) !== 640) throw new Error(`${file}: the page above the trial strip is ${top} px tall, not 640`);
+          await page.screenshot({ path: path.join(OUT, file), clip: { x: 0, y: 0, width: 1366, height: 640 } });
+          console.log('wrote', file);
+        };
 
         await page.goto(app, { waitUntil: 'load' });
+        await page.waitForTimeout(1500);
+        await page.setViewportSize({ width: 1366, height: 640 + (768 - (await stripTop())) });
         await page.getByRole('button', { name: 'Dashboard', exact: true }).click({ timeout: 30000 });
         await page.getByText('Health Status').first().waitFor({ timeout: 30000 });
         await shot('gateway-dashboard.png');
