@@ -344,6 +344,22 @@ async function layoutProblems() {
       const r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0 || scrollsInside(el)) continue;
       if (r.right > frame.right + 1 || r.bottom > frame.bottom + 1) out.push(`cut off: .${cls.split(' ')[0] || el.tagName} ends at ${Math.round(r.right)}x${Math.round(r.bottom)} beyond the frame ${Math.round(frame.right)}x${Math.round(frame.bottom)}`);
+      // and not clipped by a panel that hides its overflow (no scroll bar shows it, so the part outside is lost); the
+      // skip link sits above the frame on purpose until it is focused
+      if (!/(^|\s)skip-link(\s|$)/.test(cls) && getComputedStyle(el).position !== 'fixed') {
+        for (let a = el.parentElement; a && a !== root.parentElement; a = a.parentElement) {
+          const s = getComputedStyle(a);
+          if (/hidden|clip/.test(s.overflowX + s.overflowY)) {
+            const q = a.getBoundingClientRect();
+            if (r.left < q.left - 1 || r.right > q.right + 1 || r.top < q.top - 1 || r.bottom > q.bottom + 1) {
+              out.push(`clipped: .${cls.split(' ')[0] || el.tagName} (${Math.round(r.left)}-${Math.round(r.right)} x ${Math.round(r.top)}-${Math.round(r.bottom)}) by .${(typeof a.className === 'string' && a.className.split(' ')[0]) || a.tagName} (${Math.round(q.left)}-${Math.round(q.right)} x ${Math.round(q.top)}-${Math.round(q.bottom)})`);
+            }
+            break;
+          }
+        }
+      }
+      // and inside the window itself: a frame taller than the window would hide its foot without any scroll bar
+      if (r.right > innerWidth + 1 || r.bottom > innerHeight + 1) out.push(`cut off: .${cls.split(' ')[0] || el.tagName} ends at ${Math.round(r.right)}x${Math.round(r.bottom)} beyond the ${innerWidth}x${innerHeight} window`);
     }
     return [...new Set(out)];
   }, SCROLLERS.source);
@@ -367,6 +383,13 @@ for (const view of Object.keys(LOADED)) {
     assert.deepEqual(await layoutProblems(), []);
   });
 }
+
+test('layout at 1366x640: the fit checks cover every view in the sidebar', async () => {
+  await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).waitFor({ timeout: 30000 });
+  const views = await page.locator('.nav-sidebar-item').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+  assert.deepEqual(views, Object.keys(LOADED));
+});
 
 test('layout at 1366x640: Dashboard shows its four cards on one row, the Python banner and Quick Actions whole, with no scrolling', async () => {
   await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });

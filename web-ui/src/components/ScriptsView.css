@@ -140,11 +140,14 @@
   flex-shrink: 0;
 }
 
+/* The filter box gives way to the Refresh button in a narrow tree panel: without min-width 0 the input's own
+   default width (about 170 px) kept it wide and pushed the button past the panel's edge, where it was clipped. */
 .app-wrapper .script-tree-search {
   display: flex;
   align-items: center;
   gap: 6px;
   flex: 1;
+  min-width: 0;
   background: var(--bg-tertiary);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -154,6 +157,8 @@
 
 .app-wrapper .script-tree-search-input {
   flex: 1;
+  min-width: 0;
+  width: 100%;
   background: transparent;
   border: none;
   outline: none;
