@@ -7,6 +7,15 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [Unreleased]
+### Added
+- **A file for the Ignition 2027 beta.** The same code builds two files: `Python3-<version>.modl` is for Ignition 8.3 (required
+  version 8.3.0, unchanged) and `./gradlew assemble -Ptarget2027` builds `Python3-<version>-ignition2027.modl` for Ignition 2027
+  (required version 2027.2.0). A gateway refuses the other version's file. Ignition 2027 is a beta (pre-release) from Inductive
+  Automation: the 2027 file is tested on 2027.2.0-beta4 only, and the Designer has not been run on it. The live suite runs on
+  2027.2.0-beta4 with the 2027 file (`Live2027` and `Release2027` in `docs/TESTING.md`); `tests/refusal.js` checks each gateway
+  refuses the other file.
+
 ## [5.0.0] - 23/12/2026
 ### Removed (breaking)
 - **Execution from outside a gateway login.** The admin API key (`ignition.python3.admin.apikey`), the

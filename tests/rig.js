@@ -1,4 +1,4 @@
-// A throwaway Ignition 8.3 gateway in Docker with the unsigned Python 3 module installed.
+// A throwaway Ignition gateway in Docker (8.3, or 2027 when IGNITION_IMAGE names a 2027 image) with the unsigned Python 3 module installed.
 // The container is always removed, including when the run fails. Needs only Docker and Node.
 //
 // How 8.3 takes a third-party module (verified against inductiveautomation/ignition:8.3.10):
@@ -14,6 +14,10 @@
 // in data/var/ignition/modl/ and adds to data/modules.json an entry keyed by the module id with the SHA-1 of the DER of the
 // first certificate in the module's certificates.p7b (and the licence's CRC-32 when module.xml names one). It then waits for
 // ContextStatus=RUNNING on /system/gwinfo and for the module's route to answer, and fails if the module is quarantined.
+//
+// Two files per release: Python3-<v>.modl for 8.3 and Python3-<v>-ignition2027.modl for 2027 (./gradlew assemble -Ptarget2027).
+// A 2027 image gets the 2027 file, any other the 8.3 file; the module.xml of the file installed must require the image's major
+// version, or the run stops before a container starts. withGateway({ wrong: true }) installs the other version's file on purpose (refusal.js).
 //
 // Network: containers normally reach GitHub and PyPI directly. On a machine that only has an HTTP
 // proxy, set PY3_RIG_PROXY=http://host:port and PY3_RIG_CA=<pem bundle the proxy re-signs with>;
@@ -32,6 +36,9 @@ const REPO = path.resolve(__dirname, '..');
 const IMAGE = process.env.IGNITION_IMAGE || 'inductiveautomation/ignition:8.3.10';
 const HOME = '/usr/local/bin/ignition';
 const MODULE_ID = 'com.gaskony.python3';
+const is2027 = (image) => /:2027\./.test(image);
+// the line a gateway logs when it refuses a module built for another Ignition version
+const REFUSED = /Module "Python 3 Integration" requires Ignition .* is not compatible with Ignition/;
 
 function sh(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 10 * 60 * 1000, ...opts });
@@ -53,14 +60,34 @@ process.on('exit', () => {
   for (const d of made) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function findModl() {
+// The file for this run: PY3_MODL, or the one unsigned build in build/ for the image's version (the other version's when wrong).
+// Either way its module.xml must require that version's major, so a run never silently tests the wrong file.
+function findModl(wrong = false) {
+  const want = is2027(IMAGE) !== wrong ? '2027' : '8';
   // an empty PY3_MODL must not fall back to the unsigned build: a release run that silently tests the wrong file is worse than none
   if ('PY3_MODL' in process.env && !process.env.PY3_MODL) throw new Error('PY3_MODL is set but empty');
-  if (process.env.PY3_MODL) return path.resolve(process.env.PY3_MODL);
-  const dir = path.join(REPO, 'build');
-  const found = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f)) : [];
-  if (found.length !== 1) throw new Error(`expected one Python3-*.unsigned.modl in build/ (run ./gradlew assemble), found ${found.length}`);
-  return path.join(dir, found[0]);
+  let file;
+  if (process.env.PY3_MODL) file = path.resolve(process.env.PY3_MODL);
+  else {
+    const dir = path.join(REPO, 'build');
+    const all = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => /^Python3-.*\.unsigned\.modl$/.test(f)) : [];
+    const found = all.filter((f) => f.endsWith('-ignition2027.unsigned.modl') === (want === '2027'));
+    if (found.length !== 1) {
+      throw new Error(`expected one ${want === '2027' ? 'Python3-*-ignition2027.unsigned.modl in build/ (run ./gradlew assemble -Ptarget2027)' : 'Python3-*.unsigned.modl (not -ignition2027) in build/ (run ./gradlew assemble)'}, found ${found.length}`);
+    }
+    file = path.join(dir, found[0]);
+  }
+  if (fs.existsSync(file)) {
+    const got = requiredMajor(file);
+    if (got !== want) throw new Error(`${path.basename(file)} requires Ignition ${got}.x but this run needs the file for ${want === '2027' ? '2027' : '8.3'} on ${IMAGE}${wrong ? ' (wrong-file run)' : ''}`);
+  }
+  return file;
+}
+// The major version a .modl requires ("8" or "2027"), from its module.xml.
+function requiredMajor(file) {
+  const m = /<requiredIgnitionVersion>\s*([0-9]+)\./.exec(sh('unzip', ['-p', file, 'module.xml'], { allowFail: true }));
+  if (!m) throw new Error(`${file} has no requiredIgnitionVersion in module.xml`);
+  return m[1];
 }
 
 // ---- release run (PY3_MODL) ----
@@ -144,6 +171,26 @@ async function commission(url) {
   } finally { await b.close(); }
 }
 
+// Asks the gateway (signed in as admin, on its Modules page, /app/platform/system/modules on 8.3 and 2027) what state the
+// module is in, and stops the run unless it is Running.
+async function reportModule(url, password) {
+  const { login } = require('./lib/gateway');
+  const { chromium } = require('playwright');
+  const b = await chromium.launch();
+  try {
+    const { page } = await login(b, url, password);
+    await page.goto(`${url}/app/platform/system/modules`, { waitUntil: 'networkidle' });
+    // the list shows 20 modules a page (2027 has 37 of its own), so filter it to this one
+    await page.locator('#modules-data-grid-global-search').fill('Python 3 Integration', { timeout: 30000 });
+    await page.getByText('Python 3 Integration').first().waitFor({ timeout: 30000 }).catch(() => {});
+    const text = (await page.locator('body').innerText()).replace(/\s+/g, ' ');
+    const i = text.indexOf('Python 3 Integration');
+    const row = i < 0 ? '' : text.slice(i, i + 60);
+    console.log(`module on ${IMAGE}, Modules page: "${row}"`);
+    if (!/\bACTIVE\b|\bRunning\b/.test(row)) throw new Error(`the module is not Running on ${IMAGE}: "${row}"`);
+  } finally { await b.close(); }
+}
+
 // Brings a gateway up with the module (and optional project folders), runs fn(ctx), removes the gateway.
 // ctx = { url, password, name, restart(jvmArgs), exec(cmd) , cpFrom, cpTo }
 // A case-insensitive, case-preserving folder (ciopfs over FUSE), as a Windows or macOS gateway's disk is, mounted into the
@@ -168,10 +215,11 @@ function mountCaseFold() {
   };
 }
 
-async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, caseFold = false, fn }) {
+async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPython = false, caseFold = false, wrong = false, fn }) {
   const port = process.env.GATEWAY_PORT || '8088';
   const url = `http://localhost:${port}`;
-  if ('PY3_MODL' in process.env) findModl();   // an empty value is refused here, before any container exists
+  if (process.env.PY3_MODL && !fs.existsSync(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} does not exist`);
+  const modl = findModl(wrong);   // an empty PY3_MODL, or a file for the other version, is refused here, before any container exists
   if (process.env.PY3_MODL) {
     if (!fs.existsSync(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} does not exist`);
     if (!isSigned(process.env.PY3_MODL)) throw new Error(`PY3_MODL ${process.env.PY3_MODL} is not signed (no certificates.p7b and signatures.properties); a release run needs the signed module`);
@@ -186,7 +234,7 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
   if (reuse) {
     // the gateway keeps the password it was created with; it is stored on the container (a throwaway one)
     password = sh('docker', ['inspect', '-f', '{{index .Config.Labels "py3rig.password"}}', name]).trim();
-    docker('cp', findModl(), `${name}:${HOME}/user-lib/modules/Python3-unsigned.modl`);
+    docker('cp', modl, `${name}:${HOME}/user-lib/modules/Python3-unsigned.modl`);
     for (const p of projects) {
       sh('docker', ['exec', '-u', '0', name, 'rm', '-rf', `${HOME}/data/projects/${path.basename(p)}`]);
       docker('cp', p, `${name}:${HOME}/data/projects/${path.basename(p)}`);
@@ -228,15 +276,15 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     await until(url, (s) => s.state === 'RUNNING', 'RUNNING after first start');
     const tmp = mkTmp('py3-e2e-');
     const signed = !!process.env.PY3_MODL;
-    const inContainer = signed ? `${HOME}/data/var/ignition/modl/${path.basename(findModl())}` : `${HOME}/user-lib/modules/Python3-unsigned.modl`;
+    const inContainer = signed ? `${HOME}/data/var/ignition/modl/${path.basename(modl)}` : `${HOME}/user-lib/modules/Python3-unsigned.modl`;
     if (signed) docker('exec', '-u', '0', name, 'mkdir', '-p', path.dirname(inContainer));
-    docker('cp', findModl(), `${name}:${inContainer}`);
+    docker('cp', modl, `${name}:${inContainer}`);
     docker('cp', `${name}:${HOME}/data/modules.json`, path.join(tmp, 'modules.json'));
     const mj = JSON.parse(fs.readFileSync(path.join(tmp, 'modules.json'), 'utf8'));
     mj[MODULE_ID] = { filename: inContainer, onStartup: 'enabled' };
     if (signed) {
-      mj[MODULE_ID].certFingerprint = certFingerprint(findModl());
-      const lic = licenseHash(findModl());
+      mj[MODULE_ID].certFingerprint = certFingerprint(modl);
+      const lic = licenseHash(modl);
       if (lic !== undefined) mj[MODULE_ID].licenseAgreementHash = lic;
     }
     fs.writeFileSync(path.join(tmp, 'modules.json'), JSON.stringify(mj, null, 2));
@@ -246,6 +294,18 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     // docker made the CaseFold mount's parents as root; the module writes there as ignition
     if (cf) docker('exec', '-u', '0', name, 'chown', 'ignition:ignition', `${HOME}/data/python3-integration`, `${HOME}/data/python3-integration/scripts`, `${HOME}/data/python3-integration/scripts/CaseFold`);
     docker('restart', name);
+    if (wrong) {
+      // the other version's file: report whatever the gateway did with it (an unsigned file may still raise the Trust step first)
+      await until(url, (s) => s.state === 'RUNNING', 'RUNNING after the wrong file was installed');
+      if ((await status(url)).details === 'COMMISSIONING') { await commission(url); await until(url, (s) => s.state === 'RUNNING' && !s.details, 'RUNNING after the Trust step'); }
+      // wait until the gateway has decided: its log refuses the module, or the module's route answers (the caller reports that as a failure)
+      for (const end = Date.now() + 120000; Date.now() < end; await new Promise((r) => setTimeout(r, 1000))) {
+        if (REFUSED.test(sh('docker', ['logs', name], { allowFail: true }))) break;
+        const r = await fetch(`${url}/data/python3integration/api/v1/version`).catch(() => null);
+        if (r && r.status !== 404) break;
+      }
+      return await fn({ ...makeCtx(url, password, name), file: modl });
+    }
     if (!signed) {
       await until(url, (s) => s.details === 'COMMISSIONING', 'commissioning screen for the unsigned module');
       await commission(url);
@@ -264,6 +324,7 @@ async function withGateway({ name = 'py3-e2e', projects = [], jvmArgs = [], noPy
     }
     // a signed (release) run must never go on without the module: it would be quarantined or refused
     if (signed && !module_up) throw new Error(`the module's route never answered: it is quarantined or was refused. Gateway log:\n${sh('docker', ['logs', '--tail', '80', name], { allowFail: true })}`);
+    await reportModule(url, password);
     return await fn({ ...makeCtx(url, password, name), caseFold: !!cf });
   } finally {
     if (!process.env.KEEP_GATEWAY) {
@@ -299,4 +360,4 @@ function makeCtx(url, password, name) {
 }
 
 const tmp = () => mkTmp('py3-fx-');
-module.exports = { fingerprintOf, makeTrustStore, withGateway, tmp, REPO, until, status, HOME, MODULE_ID };
+module.exports = { fingerprintOf, makeTrustStore, withGateway, tmp, REPO, until, status, HOME, MODULE_ID, IMAGE, is2027, REFUSED, sh };

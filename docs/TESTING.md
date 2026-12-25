@@ -8,14 +8,15 @@ response body).
 
 | Suite | Command |
 | --- | --- |
-| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
+| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/run.js` |
+| Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*-ignition2027.modl) IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
 | Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
-| Designer | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/designer.js` |
-| Vision | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/vision.js` |
+| Designer | `PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/designer.js` |
+| Vision | `PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/vision.js` |
 
-Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
+Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; `Python3-*[0-9].modl` matches the signed files and not `*.unsigned.modl`, and `grep -v -- -ignition2027` leaves the 8.3 one (Live2027 names the 2027 file by its `-ignition2027.modl` ending). For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker and Node 22.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
@@ -23,6 +24,21 @@ Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate
 8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
 wmctrl and openbox.
+
+Live2027 is the same run as Live on Ignition 2027.2.0-beta4 (Java 25) with the 2027 file. Ignition 2027 is a beta
+(pre-release) from Inductive Automation; the 2027 file is tested on 2027.2.0-beta4 only. The same code builds one file per Ignition
+version: `./gradlew assemble` makes `Python3-<version>.modl` (requires 8.3.0) and `./gradlew assemble -Ptarget2027` makes
+`Python3-<version>-ignition2027.modl` (requires 2027.2.0; `-Ptarget2027=false` makes the 8.3 file). The two differ only in
+`module.xml`'s `requiredIgnitionVersion`. `IGNITION_IMAGE` names the gateway image (unset: `inductiveautomation/ignition:8.3.10`); a
+2027 image gets the 2027 file, any other the 8.3 file. Before a container starts the rig reads `requiredIgnitionVersion` from the file
+it is about to install (`PY3_MODL` too) and stops if it is not the image's major version; after the install it reads the module's row
+on the gateway's Modules page (`/app/platform/system/modules` on both) and stops unless it says `ACTIVE`. Every action below marked
+Live runs in Live2027 as well, except the Designer suite's, which has not been run on 2027.
+
+`node tests/refusal.js` installs the 2027 file on 8.3.10, and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/refusal.js`
+the 8.3 file on 2027 (`PY3_MODL` for a signed file, which must be the other version's). Each passes (exit 0) only if the module is not
+running (its route answers 404 and its Modules row is not `ACTIVE`) and the gateway's log says `Module "Python 3 Integration" requires
+Ignition ... is not compatible with Ignition ...`.
 
 `node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
 and removes its containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a

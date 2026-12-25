@@ -1,6 +1,6 @@
 # Python 3 Integration for Ignition
 
-Real Python 3 — `requests`, `pandas`, `numpy`, and the rest of PyPI — callable from any Ignition 8.3 gateway as if it were a native scripting library.
+Real Python 3 — `requests`, `pandas`, `numpy`, and the rest of PyPI — callable from any Ignition 8.3 gateway as if it were a native scripting library. A separate file serves the Ignition 2027 beta.
 
 > **Not an Inductive Automation product, and not supported by Inductive Automation.** Independent work, largely built with AI tools and tested for one purpose on a limited subset of gateway versions and platforms. Take the ideas; fork and review it before it goes near production. Feedback is welcome in Issues; improvements are made where possible, but no support is guaranteed. [NOTICE.md](NOTICE.md) says more.
 
@@ -88,7 +88,10 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 ## How to use it
 
 Download `Python3-<version>.modl` from [Releases](https://github.com/Gaskony-Ignition/module-python3/releases) and install it
-under **Platform → System → Modules**. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
+under **Platform → System → Modules**. That file is for Ignition 8.3; `Python3-<version>-ignition2027.modl` is for Ignition 2027
+(same code), when a release carries it, or build it with `./gradlew assemble -Ptarget2027`. Ignition 2027 is a beta (pre-release) from
+Inductive Automation: the 2027 file is tested on 2027.2.0-beta4 only, without the Designer, and may need rebuilding for the final 2027
+release. A gateway refuses the other version's file. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
 Script Console):
 
 ```python
@@ -111,12 +114,14 @@ scripts without touching a project. Start with [docs/INSTALL.md](docs/INSTALL.md
 
 ```bash
 ./gradlew assemble --no-daemon                       # build/Python3-<version>.unsigned.modl
+./gradlew assemble --no-daemon -Ptarget2027          # build/Python3-<version>-ignition2027.unsigned.modl
 ./gradlew test --no-daemon                           # unit tests
 (cd web-ui && npm test)                              # web page unit tests
 (cd tests && npm ci && npx playwright install chromium) && node tests/run.js   # live suites: needs Docker and Node
 ```
 
-The live suites start a throwaway Ignition 8.3 gateway in Docker, install the module, and drive it with a real
+The live suites start a throwaway Ignition 8.3 gateway in Docker (a 2027 one with
+`IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4`, which installs the 2027 file), install the module, and drive it with a real
 browser; `node tests/designer.js` drives the real Designer in a container. [docs/TESTING.md](docs/TESTING.md) says what
 they cover and what is not covered.
 
