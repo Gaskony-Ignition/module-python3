@@ -36,7 +36,7 @@ release decision.
 ![Script library tree with a Reports folder of two scripts and a Demos folder of five, production_stats selected, its description, last-modified time and source shown on the right](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
-![Diagnostics view with the process pool (size, active, available, borrowed, a Healthy health check), six execution cards (total, successful, failed, average latency, maximum latency, error rate) and the module's log stream with level filters](docs/images/diagnostics-view.png)
+![Diagnostics view with the process pool (size, active, available, total borrowed, a Healthy health check), six execution cards (total, successful, failed, average latency, maximum latency, error rate) and the module's log stream with level filters](docs/images/diagnostics-view.png)
 *Diagnostics: pool utilisation, execution counts, latency and error rate, and the module's own log stream, filterable by level. Click the pool size to change it; Raw Diagnostics opens the raw figures in a popup.*
 
 ![Gateway dashboard showing module health as Healthy, the process pool, the installed Python versions, total executions, average latency and error rate, and which Python was found](docs/images/gateway-dashboard.png)
