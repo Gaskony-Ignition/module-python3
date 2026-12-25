@@ -30,34 +30,34 @@ release decision.
 
 ## What it looks like
 
-![The Gateway Web UI IDE with Python 3.11 selected, running a statistics script over 30 days of synthetic production-line data; the Output pane shows the printed rolling means, then the returned summary dict](docs/images/ide-script-editor.png)
+![The Gateway Web UI IDE with Python 3.11 selected, running a statistics script over 30 days of synthetic production-line data; the Output pane shows the printed rolling means, then the returned summary as JSON](docs/images/ide-script-editor.png)
 *The browser-based IDE: real code, run against a real warm Python 3 process. What the script prints appears above the result it returns. No Designer required.*
 
 ![Script library tree with a Reports folder of two scripts and a Demos folder of five, production_stats selected, its description, last-modified time and source shown on the right](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
-![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs and average latency](docs/images/diagnostics-view.png)
-*Diagnostics: pool utilisation, execution counts and latency, and (below the fold) maximum latency, the error rate and the module's own log stream, filterable by level. Click the pool size to change it.*
+![Diagnostics view with the process pool (size, active, available, borrowed, a Healthy health check), six execution cards (total, successful, failed, average latency, maximum latency, error rate) and the module's log stream with level filters](docs/images/diagnostics-view.png)
+*Diagnostics: pool utilisation, execution counts, latency and error rate, and the module's own log stream, filterable by level. Click the pool size to change it; Raw Diagnostics opens the raw figures in a popup.*
 
-![Gateway dashboard showing module health as Healthy, the process pool, the installed Python versions, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
-*The landing dashboard: module health, process pool, the running Python version, execution counts, and which Python was found and why.*
+![Gateway dashboard showing module health as Healthy, the process pool, the installed Python versions, total executions, average latency and error rate, and which Python was found](docs/images/gateway-dashboard.png)
+*The landing dashboard: module health, process pool, the installed Python versions, execution totals, latency and error rate, and which Python was found and where it came from.*
 
-![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed lines followed by the returned result dict](docs/images/designer-script-editor.png)
+![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed lines followed by the returned result as JSON](docs/images/designer-script-editor.png)
 *The Designer-scope Script Console: the `ProductionStats` demo script,
 syntax-highlighted, run against the same warm process pool as the Web UI — the
-Output pane shows what the run printed, then the result dict it returned.*
+Output pane shows what the run printed, then the result it returned, as JSON.*
 
 ![Project Browser showing the module's own "Python 3 Scripts" tree node below the built-in Sequential Function Charts and Scripting nodes, with a Reports folder (weekly_rollup, daily_summary), a Fixture folder and a Demos folder (word_count, ProductionStats, fizzbuzz)](docs/images/designer-project-browser-tree.png)
 *Python 3 Scripts is a node in the Designer's Project Browser, alongside built-in nodes such as Scripting and Sequential
-Function Charts, with its own tree icon and folders, and its own right-click menu (New Script, New Folder, Refresh, Open
-Script Console).*
+Function Charts, with its own tree icon and folders. Its right-click menu (not shown) has New Script, New Folder, Refresh and Open
+Script Console.*
 
 ![The Designer's Tools menu with a "Python 3 Script Console" entry, followed by the module version, added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
 *The module adds its own entry, with its version, to the top of the Designer's Tools menu, above the built-in tools.*
 
-![The script editor with an autocomplete popup open after typing statistics.me, listing mean, median, median_grouped, median_high and median_low with their signatures, median selected and its description pane showing the function signature and docstring](docs/images/designer-autocomplete.png)
+![The script editor with an autocomplete popup open after typing statistics.me, listing mean, median, median_grouped, median_high and median_low by their whole names, median selected and its description pane showing the function signature and docstring](docs/images/designer-autocomplete.png)
 *Autocomplete comes from a Jedi engine running on the Gateway, not a static keyword list: completions for what is actually
-imported, each with its signature, and the selected function's docstring beside them (Ctrl+Space).*
+imported, and the selected one's signature and docstring beside them (Ctrl+Space).*
 
 ![The Designer's Diagnostics dialog showing Performance Diagnostics (total executions, success rate, average time, RAM/CPU, impact level and health score) and a Gateway Logs stream with All, Error, Warn, Info and Module Only filters](docs/images/designer-diagnostics.png)
 *A read-only Diagnostics view in the Designer: execution stats, resource use and health score, plus the Gateway's log
