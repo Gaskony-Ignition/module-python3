@@ -36,10 +36,10 @@ release decision.
 ![Script library tree with a Reports folder of two scripts and a Demos folder of five, production_stats selected, its description, last-modified time and source shown on the right](docs/images/script-library.png)
 *Scripts are organised into folders and are real files on disk — select one to see its source, description and last-modified time.*
 
-![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs, average and maximum latency and the error rate](docs/images/diagnostics-view.png)
-*Diagnostics: pool utilisation, execution counts and latency, and (below the fold) the module's own log stream, filterable by level. Click the pool size to change it.*
+![Diagnostics view showing process pool size, active and available processes, a Healthy health check, and execution metrics: total, successful and failed runs and average latency](docs/images/diagnostics-view.png)
+*Diagnostics: pool utilisation, execution counts and latency, and (below the fold) maximum latency, the error rate and the module's own log stream, filterable by level. Click the pool size to change it.*
 
-![Gateway dashboard showing module health as Healthy, the process pool, the running Python version, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
+![Gateway dashboard showing module health as Healthy, the process pool, the installed Python versions, execution metrics, and which Python was found and how](docs/images/gateway-dashboard.png)
 *The landing dashboard: module health, process pool, the running Python version, execution counts, and which Python was found and why.*
 
 ![Designer Script Console with the editor and Output side by side: the ProductionStats demo script on the left, and on the right run #1 with its printed lines followed by the returned result dict](docs/images/designer-script-editor.png)
@@ -52,14 +52,14 @@ Output pane shows what the run printed, then the result dict it returned.*
 Function Charts, with its own tree icon and folders, and its own right-click menu (New Script, New Folder, Refresh, Open
 Script Console).*
 
-![The Designer's Tools menu with a "Python 3 Script Console" entry added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
+![The Designer's Tools menu with a "Python 3 Script Console" entry, followed by the module version, added above the built-in Console and Script Console items](docs/images/designer-tools-menu.png)
 *The module adds its own entry, with its version, to the top of the Designer's Tools menu, above the built-in tools.*
 
 ![The script editor with an autocomplete popup open after typing statistics.me, listing mean, median, median_grouped, median_high and median_low with their signatures, median selected and its description pane showing the function signature and docstring](docs/images/designer-autocomplete.png)
 *Autocomplete comes from a Jedi engine running on the Gateway, not a static keyword list: completions for what is actually
 imported, each with its signature, and the selected function's docstring beside them (Ctrl+Space).*
 
-![The Designer's Diagnostics dialog showing Performance Diagnostics (50 executions, a 96.0% success rate, 3.0 ms average, RAM/CPU, impact LOW, health score 100) and a Gateway Logs stream with All, Error, Warn, Info and Module Only filters](docs/images/designer-diagnostics.png)
+![The Designer's Diagnostics dialog showing Performance Diagnostics (total executions, success rate, average time, RAM/CPU, impact level and health score) and a Gateway Logs stream with All, Error, Warn, Info and Module Only filters](docs/images/designer-diagnostics.png)
 *A read-only Diagnostics view in the Designer: execution stats, resource use and health score, plus the Gateway's log
 entries, filterable by level, so there is no need to leave the Designer to see what the module is doing.*
 
