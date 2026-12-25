@@ -57,10 +57,10 @@ class BridgeNumberTypesTest {
     }
 
     @Test
-    void theDesignerConsoleShowsTheResultAsJsonWithItsInts() throws Exception {
+    void theDesignerConsoleAndRestShowTheResultAsJsonWithItsInts() throws Exception {
         Python3Result r = executor.execute("result = {'days': 30, 'ratio': 0.5, 'name': 'x'}", Collections.emptyMap());
-        assertThat(Python3RpcHandler.displayText(r.getResult())).isEqualTo("{\"days\":30,\"ratio\":0.5,\"name\":\"x\"}");
-        assertThat(Python3RpcHandler.displayText("plain text")).isEqualTo("plain text");
-        assertThat(Python3RpcHandler.displayText(null)).isNull();
+        assertThat(Python3Result.displayText(r.getResult())).isEqualTo("{\"days\":30,\"ratio\":0.5,\"name\":\"x\"}");
+        assertThat(Python3Result.displayText("plain text")).isEqualTo("plain text");
+        assertThat(Python3Result.displayText(null)).isNull();
     }
 }

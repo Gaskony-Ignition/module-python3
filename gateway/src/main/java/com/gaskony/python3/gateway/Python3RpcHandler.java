@@ -242,7 +242,7 @@ public class Python3RpcHandler implements Python3Rpc {
             // must always be able to develop/test, independent of that gateway-wide opt-out.
             Python3Result result = sm.execTrusted(code, variables, pythonVersion);
             response.addProperty("success", true);
-            response.addProperty("result", displayText(result.getResult()));
+            response.addProperty("result", Python3Result.displayText(result.getResult()));
             response.addProperty(JsonFields.OUTPUT, result.printedOutput());
         } catch (Exception e) {
             response.addProperty("success", false);
@@ -250,23 +250,6 @@ public class Python3RpcHandler implements Python3Rpc {
         }
         response.addProperty(JsonFields.EXECUTION_TIME_MS, (System.nanoTime() - start) / 1_000_000L);
         return response.toString();
-    }
-
-    private static final com.inductiveautomation.ignition.common.gson.Gson DISPLAY_GSON =
-            new com.inductiveautomation.ignition.common.gson.GsonBuilder().serializeNulls().disableHtmlEscaping().create();
-
-    /**
-     * What the Designer Console prints for a result: a string as it is, anything else as JSON
-     * ({@code {"days":30,"ratio":0.5}}), not Java's {@code Map.toString()} ({@code {days=30, ratio=0.5}}).
-     */
-    static String displayText(Object result) {
-        if (result == null) {
-            return null;
-        }
-        if (result instanceof String) {
-            return (String) result;
-        }
-        return DISPLAY_GSON.toJson(result);
     }
 
     /**

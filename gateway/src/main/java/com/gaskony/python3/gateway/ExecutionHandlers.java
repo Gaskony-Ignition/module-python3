@@ -242,7 +242,7 @@ class ExecutionHandlers {
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
-            response.addProperty("result", result.getResult() != null ? result.getResult().toString() : null);
+            response.addProperty("result", Python3Result.displayText(result.getResult()));
             response.addProperty(JsonFields.OUTPUT, result.printedOutput());
             response.addProperty(JsonFields.EXECUTION_TIME_MS, elapsedMs);
             return response;
@@ -289,7 +289,7 @@ class ExecutionHandlers {
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
-            response.addProperty("result", result != null ? result.toString() : null);
+            response.addProperty("result", Python3Result.displayText(result));
             return response;
         });
     }
@@ -325,7 +325,7 @@ class ExecutionHandlers {
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
-            response.addProperty("result", result != null ? result.toString() : null);
+            response.addProperty("result", Python3Result.displayText(result));
             return response;
         });
     }
@@ -369,7 +369,7 @@ class ExecutionHandlers {
 
             JsonObject response = new JsonObject();
             response.addProperty("success", true);
-            response.addProperty("result", result != null ? result.toString() : null);
+            response.addProperty("result", Python3Result.displayText(result));
 
             logger.debug("REST API: /call-script completed successfully for script: {}", scriptPath);
             return response;

@@ -17,6 +17,6 @@ test('a run longer than the execution timeout is stopped, says so, and the next 
     assert.match(r.text, /ran longer than 8 s and was stopped/, r.text);
     assert.ok(took < 30000, `stopped near the timeout, not after the sleep: ${took} ms`);
     r = await env.waitFor(async () => { const x = await pageFetch(page, 'POST', API + '/exec', { code: 'result = 6 * 7' }, h); return x.json && x.json.success ? x : null; }, 'the pool to run code again', 60);
-    assert.equal(r.json.result, '42.0');
+    assert.equal(r.json.result, '42');   // a Python int, not 42.0
   } finally { await browser.close(); }
 });

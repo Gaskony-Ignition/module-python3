@@ -32,6 +32,23 @@ public record Python3Result(
         this(success, result, error, traceback, null);
     }
 
+    private static final com.inductiveautomation.ignition.common.gson.Gson DISPLAY_GSON =
+            new com.inductiveautomation.ignition.common.gson.GsonBuilder().serializeNulls().disableHtmlEscaping().create();
+
+    /**
+     * A result as the Designer Console and the REST "result" field show it: a string as it is, anything else as
+     * JSON ({@code {"days":30,"ratio":0.5}}), not Java's {@code Map.toString()} ({@code {days=30, ratio=0.5}}).
+     */
+    public static String displayText(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof String) {
+            return (String) value;
+        }
+        return DISPLAY_GSON.toJson(value);
+    }
+
     /** Printed output, or null when the script printed nothing or printed only its result. */
     public String printedOutput() {
         if (output == null || output.isEmpty()) {

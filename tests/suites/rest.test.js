@@ -82,9 +82,12 @@ test('GET /versions, /diagnostics, /metrics, /gateway-impact, /metrics/script-me
 
 test('POST /exec runs code, returns the result, the printed output and variables; reports errors', async () => {
   let r = await call('POST', '/exec', { code: "print('hi')\nresult = 6*7" });
-  assert.equal(r.json.success, true); assert.match(r.json.result, /^42/); assert.match(r.json.output, /hi/);
+  assert.equal(r.json.success, true); assert.equal(r.json.result, '42'); assert.match(r.json.output, /hi/);
   r = await call('POST', '/exec', { code: 'result = n + 1', variables: { n: 4 } });
-  assert.match(r.json.result, /^5/);
+  assert.equal(r.json.result, '5');
+  // ints stay ints across the bridge, floats stay floats, and a dict reads as JSON (it was "{days=30.0, ratio=0.5}")
+  r = await call('POST', '/exec', { code: "result = {'days': 30, 'ratio': 0.5, 'big': 2**40}" });
+  assert.equal(r.json.result, '{"days":30,"ratio":0.5,"big":1099511627776}', r.text);
   r = await call('POST', '/exec', { code: 'x = ' });
   assert.equal(r.json.success, false); assert.match(r.json.error, /SyntaxError/);
   r = await call('POST', '/exec', { code: '' });
