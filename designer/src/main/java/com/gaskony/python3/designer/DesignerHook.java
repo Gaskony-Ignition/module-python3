@@ -218,7 +218,7 @@ public class DesignerHook extends AbstractDesignerModuleHook {
         } catch (IOException e) {
             logger.warn("Failed to load version.properties, using fallback version", e);
         }
-        return "5.0.0"; // MODULE_VERSION_FALLBACK — kept current by the syncVersion Gradle task
+        return "5.0.1"; // MODULE_VERSION_FALLBACK — kept current by the syncVersion Gradle task
     }
 
     /**

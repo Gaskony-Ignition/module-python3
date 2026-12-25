@@ -1,6 +1,6 @@
 {
   "name": "python3-ide-ui",
-  "version": "5.0.0",
+  "version": "5.0.1",
   "private": true,
   "description": "React Web UI for Python 3 Integration Module (Ignition Gateway)",
   "scripts": {

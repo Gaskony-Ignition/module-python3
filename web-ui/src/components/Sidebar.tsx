@@ -38,7 +38,7 @@ function Sidebar({ activeView, onNavigate, gatewayUrl, unsavedViews = [] }: Side
     return localStorage.getItem(STORAGE_KEY) === 'true'
   })
   // Fallback module version - ALWAYS UPDATE THIS WITH NEW RELEASES
-  const FALLBACK_MODULE_VERSION = '5.0.0'
+  const FALLBACK_MODULE_VERSION = '5.0.1'
 
   const [moduleVersion, setModuleVersion] = useState<string>(FALLBACK_MODULE_VERSION)
 

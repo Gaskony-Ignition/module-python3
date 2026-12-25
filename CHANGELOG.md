@@ -7,14 +7,24 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
-## [Unreleased]
+## [5.0.1] - 25/12/2026
 ### Added
-- **A file for the Ignition 2027 beta.** The same code builds two files: `Python3-<version>.modl` is for Ignition 8.3 (required
-  version 8.3.0, unchanged) and `./gradlew assemble -Ptarget2027` builds `Python3-<version>-ignition2027.modl` for Ignition 2027
-  (required version 2027.2.0). A gateway refuses the other version's file. Ignition 2027 is a beta (pre-release) from Inductive
-  Automation: the 2027 file is tested on 2027.2.0-beta4 only, and the Designer has not been run on it. The live suite runs on
-  2027.2.0-beta4 with the 2027 file (`Live2027` and `Release2027` in `docs/TESTING.md`); `tests/refusal.js` checks each gateway
-  refuses the other file.
+- **A file for the Ignition 2027 beta (GAS-470).** The same code builds two files: `./gradlew build` makes
+  `Python3-<version>.modl` for Ignition 8.3 (required version 8.3.0, unchanged) and `./gradlew build -Ptarget2027` makes
+  `Python3-<version>-ignition2027.modl` for Ignition 2027 (required version 2027.2.0). A gateway refuses the other version's
+  file. Ignition 2027 is a beta (pre-release) from Inductive Automation: the 2027 file is tested on 2027.2.0-beta4 only, and the
+  Designer has not been run on it. The live suite runs on 2027.2.0-beta4 with the 2027 file (`Live2027` in `docs/TESTING.md`);
+  `tests/refusal.js` checks each gateway refuses the other file. Findings: `docs/IGNITION-2027.md`.
+
+### Fixed
+- **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
+  address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
+  count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is
+  answered `429` with a `Retry-After` header (seconds until that user's minute ends).
+- **The gateway web page asks for its session token once (GAS-583).** Views that needed a token at the same moment each sent
+  their own `POST /auth/session` (three as the page opened); they now share one request.
+- **The pre-commit hook no longer fails or compiles (GAS-588).** Its stale `cd python3-integration` / `cd -` pair failed with
+  "OLDPWD not set" under `set -e`; both are gone, with the `./gradlew compileJava` step (the test suites build the module).
 
 ## [5.0.0] - 23/12/2026
 ### Removed (breaking)
