@@ -2,8 +2,8 @@
 
 Findings for Python 3 Integration 5.0.1 on Inductive Automation's Ignition 2027 beta (GAS-470). Ignition 2027 is a pre-release;
 everything here was checked on `inductiveautomation/ignition:2027.2.0-beta4` (build b2026121423, Java 25.0.4.1), the newest 2027
-image on Docker Hub on 25/12/2026, with 8.3.10 (Java 17.0.20.1) as the control. These are unsigned runs in a cloud session; a
-signed file on 2027 (certificate quarantine and trust) has not been run here.
+beta image on Docker Hub when 5.0.1 was built, with 8.3.10 (Java 17.0.20.1) as the control. The runs used the unsigned files; a
+signed file on 2027 (certificate quarantine and trust) is not covered here.
 
 ## Two files
 
