@@ -252,11 +252,8 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
         logsTable.getTableHeader().setForeground(ModernTheme.FOREGROUND_PRIMARY);
         logsTable.getTableHeader().setFont(ModernTheme.withSize(ModernTheme.FONT_BOLD, 11));
 
-        // Column widths
-        logsTable.getColumnModel().getColumn(0).setPreferredWidth(70);  // Time
-        logsTable.getColumnModel().getColumn(0).setMaxWidth(90);
-        logsTable.getColumnModel().getColumn(1).setPreferredWidth(45);  // Level
-        logsTable.getColumnModel().getColumn(1).setMaxWidth(55);
+        // Column widths: Time and Level are as wide as their header and their widest value need in the table's
+        // own fonts (refitted whenever a font changes, e.g. the Designer's font scaling); Message takes the rest.
         logsTable.getColumnModel().getColumn(2).setPreferredWidth(400); // Message
 
         // Color-code log level column
@@ -279,6 +276,11 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
                 return c;
             }
         });
+
+        fitFixedLogColumns();
+        java.beans.PropertyChangeListener refit = e -> fitFixedLogColumns();
+        logsTable.addPropertyChangeListener("font", refit);
+        logsTable.getTableHeader().addPropertyChangeListener("font", refit);
 
         logsScrollPane = new JScrollPane(logsTable);
         logsScrollPane.setBackground(ModernTheme.BACKGROUND_DARKER);
@@ -377,6 +379,49 @@ public class DiagnosticsPanel extends JPanel implements Themeable {
         setFilterButtonActive(filterInfoBtn, "INFO".equals(filter));
 
         applyLogFilter();
+    }
+
+    /** Every level the gateway log reports; the Level column fits the widest of them. */
+    static final String[] LOG_LEVELS = {"TRACE", "DEBUG", "INFO", "WARN", "ERROR"};
+
+    /**
+     * Width a column needs to show its header and every one of {@code values} whole: the widest preferred width
+     * of the header's renderer and of the column's cell renderer, so the font, the bold header and both renderers'
+     * insets all count.
+     */
+    static int fitWidth(JTable table, int column, String... values) {
+        javax.swing.table.TableColumn col = table.getColumnModel().getColumn(column);
+        javax.swing.table.TableCellRenderer hr = col.getHeaderRenderer() != null
+                ? col.getHeaderRenderer() : table.getTableHeader().getDefaultRenderer();
+        int width = hr.getTableCellRendererComponent(table, col.getHeaderValue(), false, false, -1, column)
+                .getPreferredSize().width;
+        javax.swing.table.TableCellRenderer cr = table.getCellRenderer(0, column);
+        for (String v : values) {
+            Component c = cr.getTableCellRendererComponent(table, v, false, false, 0, column);
+            width = Math.max(width, c.getPreferredSize().width);
+        }
+        return width + 2 * table.getIntercellSpacing().width + 4;
+    }
+
+    /** Sets Time and Level to exactly the width their header and widest value need. */
+    private void fitFixedLogColumns() {
+        if (logsTable == null || logsTable.getColumnModel().getColumnCount() < 3) {
+            return;
+        }
+        fix(logsTable.getColumnModel().getColumn(0), fitWidth(logsTable, 0, "00:00:00"));
+        fix(logsTable.getColumnModel().getColumn(1), fitWidth(logsTable, 1, LOG_LEVELS));
+    }
+
+    private static void fix(javax.swing.table.TableColumn col, int width) {
+        col.setMinWidth(width);
+        col.setMaxWidth(width);
+        col.setPreferredWidth(width);
+        col.setWidth(width);
+    }
+
+    /** The log table, for tests. */
+    JTable logsTable() {
+        return logsTable;
     }
 
     /**

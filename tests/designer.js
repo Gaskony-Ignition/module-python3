@@ -605,6 +605,9 @@ test('Diagnostics dialog: Diagnostics tab (stats, impact, live log, filters, ref
   // getModuleLogs: the module's own log lines, filtered by level
   const logRows = async () => ((await probe('tables', W)).find((t) => t.columns.some((c) => c.name === 'Level')) || { rows: [] }).rows;
   await waitFor(async () => (await logRows()).length > 0, 20000, 'log rows');
+  // Time and Level show their header and every value whole (the picture had 'Le...' and 'IN...')
+  const cols = ((await probe('tables', W)).find((t) => t.columns.some((c) => c.name === 'Level'))).columns;
+  for (const c of cols.filter((x) => x.name !== 'Message')) assert.ok(c.w >= c.need, `the ${c.name} column is ${c.w} px and its text needs ${c.need} px`);
   await press(W, 'Error');
   await waitFor(async () => { const r = await logRows(); return r.every((x) => x.cells[1] === 'ERROR'); }, 10000, 'only ERROR rows');
   await press(W, 'All');

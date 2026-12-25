@@ -274,6 +274,19 @@ public final class Probe {
         return b.append(']').toString();
     }
 
+    // The widest preferred width among a column's header and its rows' renderers: a column narrower than this cuts
+    // some text to "...".
+    private static int need(JTable t, int col) {
+        javax.swing.table.TableColumn tc = t.getColumnModel().getColumn(col);
+        javax.swing.table.TableCellRenderer hr = tc.getHeaderRenderer() != null ? tc.getHeaderRenderer()
+            : t.getTableHeader() != null ? t.getTableHeader().getDefaultRenderer() : null;
+        int w = hr == null ? 0 : hr.getTableCellRendererComponent(t, tc.getHeaderValue(), false, false, -1, col).getPreferredSize().width;
+        for (int row = 0; row < t.getRowCount(); row++) {
+            w = Math.max(w, t.prepareRenderer(t.getCellRenderer(row, col), row, col).getPreferredSize().width);
+        }
+        return w;
+    }
+
     // ── tables, lists, combos, trees ───────────────────────────────────────────────────────
     private static String tables(String winRe) {
         StringBuilder b = new StringBuilder("[");
@@ -292,7 +305,7 @@ public final class Probe {
                 if (col > 0) b.append(',');
                 Rectangle r = t.getCellRect(0, col, true);
                 b.append("{\"name\":").append(q(t.getColumnName(col))).append(",\"x\":").append(o.x + r.x)
-                    .append(",\"w\":").append(r.width).append('}');
+                    .append(",\"w\":").append(r.width).append(",\"need\":").append(need(t, col)).append('}');
             }
             Component hdr = t.getTableHeader();
             if (hdr != null && hdr.isShowing()) {
