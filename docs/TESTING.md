@@ -8,20 +8,21 @@ response body).
 
 | Suite | Command |
 | --- | --- |
-| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && ./gradlew assemble && node tests/run.js` |
+| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
 | Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
-| Designer | `./gradlew assemble && node tests/designer.js` |
-| Vision | `./gradlew assemble && node tests/vision.js` |
-| Release | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/run.js` |
+| Designer | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/designer.js` |
+| Vision | `PY3_MODL=$(ls build/Python3-*[0-9].modl) node tests/vision.js` |
 
-Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker, Node 22, and Java 17+ for the build.
+Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
+
+Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker and Node 22.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
 Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading and its temporary folders, no gateway. Vision: a real
 8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
-wmctrl and openbox. Release: the signed module (see below); `Python3-*[0-9].modl` matches the signed file and not `*.unsigned.modl`.
+wmctrl and openbox.
 
 `node tests/run.js` runs three gateways one after the other (the main one; one with no Python and no network; one with no Python configured that downloads its own and restarts)
 and removes its containers when it ends, pass or fail. It takes about 15 minutes. `TEST_FILE=rest.test.js` (a
