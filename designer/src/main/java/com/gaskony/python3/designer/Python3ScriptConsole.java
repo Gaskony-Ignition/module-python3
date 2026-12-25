@@ -19,6 +19,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -94,6 +95,9 @@ public class Python3ScriptConsole extends JPanel {
     private DiagnosticsDialog diagnosticsDialog;
     private FindReplaceDialog findReplaceDialog;
     private HelpDialog helpDialog;
+    /** Height of the autocomplete list and its description pane. */
+    private static final int CHOICES_HEIGHT = 220;
+
     private int runCounter;
 
     // Theme-aware output colors (updated when theme changes)
@@ -351,6 +355,13 @@ public class Python3ScriptConsole extends JPanel {
             // reach Jedi over RPC.
             autoCompletion.setAutoActivationEnabled(false);
             autoCompletion.setShowDescWindow(true);
+            // The description HTML carries its own ModernTheme colours for this background, and wraps to this width.
+            autoCompletion.setDescriptionWindowColor(ModernTheme.LIGHT_BACKGROUND);
+            autoCompletion.setDescriptionWindowSize(Python3CompletionProvider.DESC_WIDTH, CHOICES_HEIGHT);
+            // The list is as wide as its longest entry needs (within limits), so no entry is cut on the right.
+            java.awt.FontMetrics listFm = codeEditor.getFontMetrics(new JList<String>().getFont());
+            completionProvider.setSizeListener(list -> autoCompletion.setChoicesWindowSize(
+                    Python3CompletionProvider.choicesWidth(list, listFm), CHOICES_HEIGHT));
             autoCompletion.install(codeEditor);
         } catch (Exception e) {
             logger.warn("Failed to setup autocomplete: {}", e.getMessage());

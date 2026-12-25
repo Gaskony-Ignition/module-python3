@@ -41,8 +41,49 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
      */
     private static final long COMPLETION_TIMEOUT_MS = 1500;
 
+    /** Narrowest and widest the choices list may be, in pixels at the list's font. */
+    static final int MIN_CHOICES_WIDTH = 260;
+    static final int MAX_CHOICES_WIDTH = 560;
+    /** Room for the list's icon gap, insets and vertical scroll bar beside the longest entry's text. */
+    static final int CHOICES_CHROME = 48;
+    /** Width of the description pane; its HTML has no fixed width, so it wraps to this. */
+    static final int DESC_WIDTH = 420;
+
+    /** Told the completions just fetched, before the list shows them (the console sizes the list from them). */
+    private java.util.function.Consumer<List<Completion>> sizeListener;
+
     public Python3CompletionProvider(Python3RestClient restClient) {
         this.restClient = restClient;
+    }
+
+    void setSizeListener(java.util.function.Consumer<List<Completion>> listener) {
+        this.sizeListener = listener;
+    }
+
+    /**
+     * One Jedi completion as a list entry. Jedi's {@code complete} is only the rest of the word still to type
+     * ("an" for "me" -> "mean"); the list shows and inserts the whole name, which replaces the identifier part
+     * already typed ({@link #getAlreadyEnteredText}). The short description is the kind (function, module, ...),
+     * so an entry reads "mean - function"; signature and docstring are in the description pane.
+     */
+    BasicCompletion toCompletion(CompletionResult result) {
+        String name = result.getText() != null ? result.getText() : "";
+        if (name.isEmpty() && result.getComplete() != null) {
+            name = result.getComplete();
+        }
+        return new BasicCompletion(this, name, result.getType(), buildSummary(result));
+    }
+
+    /**
+     * Width for the choices list: the longest entry's text at the list's font plus the list's own chrome,
+     * between {@link #MIN_CHOICES_WIDTH} and {@link #MAX_CHOICES_WIDTH}.
+     */
+    static int choicesWidth(List<? extends Completion> completions, java.awt.FontMetrics fm) {
+        int longest = 0;
+        for (Completion c : completions) {
+            longest = Math.max(longest, fm.stringWidth(c.toString()));
+        }
+        return Math.max(MIN_CHOICES_WIDTH, Math.min(MAX_CHOICES_WIDTH, longest + CHOICES_CHROME));
     }
 
     /**
@@ -122,12 +163,10 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
 
             // Convert CompletionResult objects to RSyntaxTextArea Completion objects
             for (CompletionResult result : results) {
-                String replacementText = result.getComplete() != null ? result.getComplete() : result.getText();
-                String shortDesc = result.getDescription();
-                String summary = buildSummary(result);
-
-                BasicCompletion completion = new BasicCompletion(this, replacementText, shortDesc, summary);
-                completions.add(completion);
+                completions.add(toCompletion(result));
+            }
+            if (sizeListener != null) {
+                sizeListener.accept(completions);
             }
 
             logger.debug("Providing {} completions", completions.size());
@@ -167,32 +206,35 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
      * @param result the completion result
      * @return HTML-formatted summary
      */
-    private String buildSummary(CompletionResult result) {
+    String buildSummary(CompletionResult result) {
+        // No fixed width: the HTML wraps to the description pane. Every colour is explicit and from ModernTheme,
+        // matching the pane's own background (set by the console), so nothing depends on the Designer's look and feel.
         StringBuilder html = new StringBuilder();
-        html.append("<html><body style='width: 300px; padding: 5px;'>");
+        html.append("<html><body style='padding: 4px; color: ").append(hex(ModernTheme.LIGHT_FOREGROUND)).append(";'>");
 
         // Type badge
         if (result.getType() != null) {
-            String typeColor = getTypeColor(result.getType());
-            html.append("<span style='background-color: ").append(typeColor)
-                .append("; color: white; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: bold;'>")
-                .append(result.getType().toUpperCase())
-                .append("</span> ");
+            html.append("<span style='background-color: ").append(getTypeColor(result.getType()))
+                .append("; color: ").append(hex(ModernTheme.LIGHT_BACKGROUND))
+                .append("; font-weight: bold;'>&nbsp;")
+                .append(escapeHtml(result.getType().toUpperCase()))
+                .append("&nbsp;</span>&nbsp; ");
         }
 
-        // Completion text
-        html.append("<b>").append(escapeHtml(result.getText())).append("</b>");
+        // Completion text: the heading
+        html.append("<b style='color: ").append(hex(ModernTheme.LIGHT_FOREGROUND)).append(";'>")
+            .append(escapeHtml(result.getText())).append("</b>");
 
         // Signature
         if (result.getSignature() != null && !result.getSignature().isEmpty()) {
-            html.append("<br><code style='color: #666;'>")
+            html.append("<br><code style='color: ").append(hex(ModernTheme.LIGHT_FOREGROUND_MUTED)).append(";'>")
                 .append(escapeHtml(result.getSignature()))
                 .append("</code>");
         }
 
         // Description
         if (result.getDescription() != null && !result.getDescription().isEmpty()) {
-            html.append("<br><p style='margin-top: 5px; color: #333;'>")
+            html.append("<p style='margin-top: 5px; color: ").append(hex(ModernTheme.LIGHT_FOREGROUND_SECONDARY)).append(";'>")
                 .append(escapeHtml(result.getDescription()))
                 .append("</p>");
         }
@@ -203,7 +245,8 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
             if (docstring.length() > 200) {
                 docstring = docstring.substring(0, 200) + "...";
             }
-            html.append("<br><p style='margin-top: 5px; color: #555; font-size: 11px; font-style: italic;'>")
+            html.append("<p style='margin-top: 5px; color: ").append(hex(ModernTheme.LIGHT_FOREGROUND_SECONDARY))
+                .append("; font-style: italic;'>")
                 .append(escapeHtml(docstring))
                 .append("</p>");
         }
@@ -212,8 +255,12 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
         return html.toString();
     }
 
+    private static String hex(java.awt.Color c) {
+        return String.format("#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue());
+    }
+
     /**
-     * Gets a color for the completion type badge.
+     * Gets a color for the completion type badge (white text on it).
      *
      * @param type the completion type (function, class, module, etc.)
      * @return hex color code
@@ -222,18 +269,16 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
         switch (type.toLowerCase()) {
             case "function":
             case "method":
-                return "#3776AB";  // Python blue
+                return hex(ModernTheme.LIGHT_PRIMARY);
             case "class":
-                return "#FFD43B";  // Python yellow
-            case "module":
-                return "#646464";  // Gray
+                return hex(ModernTheme.WARNING_TEXT);
             case "keyword":
-                return "#FF6B6B";  // Red
+                return hex(ModernTheme.ERROR);
             case "variable":
             case "instance":
-                return "#4ECDC4";  // Teal
+                return hex(ModernTheme.LIGHT_SUCCESS);
             default:
-                return "#95A5A6";  // Default gray
+                return hex(ModernTheme.LIGHT_FOREGROUND_MUTED);
         }
     }
 
@@ -262,10 +307,12 @@ public class Python3CompletionProvider extends DefaultCompletionProvider {
             int caretPos = comp.getCaretPosition();
             int start = caretPos;
 
-            // Find the start of the current word (letter, digit, or underscore)
+            // Find the start of the identifier being typed (letter, digit, or underscore). Not across a dot:
+            // Jedi completes the member after the dot ("statistics.me" -> "mean"), and the chosen name replaces
+            // exactly this much text.
             while (start > 0) {
                 char ch = comp.getText(start - 1, 1).charAt(0);
-                if (!Character.isLetterOrDigit(ch) && ch != '_' && ch != '.') {
+                if (!Character.isLetterOrDigit(ch) && ch != '_') {
                     break;
                 }
                 start--;

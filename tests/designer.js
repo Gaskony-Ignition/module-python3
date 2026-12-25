@@ -550,7 +550,8 @@ test('Script Console: Autocomplete (Ctrl+Space) offers the gateway Python\'s com
     activate(state.consoleTitle); key('ctrl+End', 'ctrl+space');
     items = await waitFor(async () => (await probe('lists', '')).flatMap((l) => l.items).map((x) => x.text), 4000, 'the completion list').catch(() => []);
   }
-  assert.ok(items.some((t) => /\bpath\b/.test(t)), `no 'path' among the completions: ${JSON.stringify(items)}`);
+  // the entry starts with the whole name ('path - module'), not Jedi's remainder ('th - ...')
+  assert.ok(items.some((t) => /^path\b/.test(t.replace(/<[^>]*>/g, '').trim())), `no entry starting with 'path' among the completions: ${JSON.stringify(items)}`);
   key('Escape');
 });
 
