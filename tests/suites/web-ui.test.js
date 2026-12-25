@@ -321,10 +321,9 @@ test('Packages view: searching PyPI shows real results', needNet, async () => {
 // are not meant to scroll, and must not push anything past the edge of the frame it is in.
 // Panes meant to scroll when their content is taller than the window (the content area of a view, lists, the code and
 // output panes). Anything else showing a scroll bar is a layout fault.
-// Exact class names, not substrings. The code editor and the two log lists scroll by design. The Dashboard content pane
-// (and the package list, which grows with every install) hold more than fits in 640 px, so they scroll inside the frame
-// rather than cutting content off. The Diagnostics body is not one of them: it fits 1366x640 whole, and its raw data is a popup.
-const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|packages-view__body)$/;
+// Exact class names, not substrings. The code editor, the two log lists and the package list (it grows with every
+// install) scroll by design. No view's own body is one of them: the Dashboard and Diagnostics fit 1366x640 whole.
+const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|packages-view__body)$/;
 async function layoutProblems() {
   return page.evaluate((allow) => {
     const ok = { test: (cls) => cls.split(/\s+/).some((t) => new RegExp(allow).test(t)) };
@@ -368,6 +367,36 @@ for (const view of Object.keys(LOADED)) {
     assert.deepEqual(await layoutProblems(), []);
   });
 }
+
+test('layout at 1366x640: Dashboard shows its four cards on one row, the Python banner and Quick Actions whole, with no scrolling', async () => {
+  await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click({ timeout: 30000 });
+  await page.getByText('Total Executions', { exact: true }).waitFor({ timeout: 60000 });
+  const banner = page.getByTestId('python-status');
+  await banner.waitFor({ timeout: 30000 });
+  const vp = page.viewportSize();
+  assert.deepEqual(vp, { width: 1366, height: 640 });
+  const inside = async (what, loc) => {
+    const b = await loc.boundingBox();
+    assert.ok(b && b.y >= 0 && b.x >= 0 && b.y + b.height <= vp.height && b.x + b.width <= vp.width,
+      `${what} (${b && `${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)}`}) lies inside the 1366x640 viewport`);
+    return b;
+  };
+  const tops = [];
+  for (const title of ['Health Status', 'Process Pool', 'Python Versions', 'Execution Metrics']) {
+    tops.push(Math.round((await inside(`the ${title} card`, page.locator('.stat-card', { hasText: title }))).y));
+  }
+  assert.equal(new Set(tops).size, 1, `the four cards share one row (tops ${tops.join(', ')})`);
+  await inside('the Python banner', banner);
+  for (const name of ['New Script', 'Manage Packages']) await inside(`the ${name} button`, page.getByRole('button', { name, exact: true }));
+  const scroll = await page.evaluate(() => {
+    const se = document.scrollingElement; const v = document.querySelector('.dashboard-view');
+    return { page: se.scrollHeight - se.clientHeight, view: v.scrollHeight - v.clientHeight };
+  });
+  assert.ok(scroll.page <= 1, `the page does not scroll (${scroll.page} px over)`);
+  assert.ok(scroll.view <= 1, `the Dashboard does not scroll (${scroll.view} px over)`);
+  assert.deepEqual(await layoutProblems(), []);
+});
 
 test('layout at 1366x640: Diagnostics shows every metric card, Max Latency and Error Rate included, with no scrolling', async () => {
   await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });

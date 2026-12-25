@@ -13,7 +13,7 @@ interface Status {
 }
 
 interface Props {
-  /** "banner" shows only when something is wrong; "card" always shows the answer. */
+  /** "banner" shows only when something is wrong; "card" (the Dashboard) only which Python was found. */
   variant: 'banner' | 'card'
 }
 
@@ -44,6 +44,9 @@ function PythonStatus({ variant }: Props) {
 
   if (!status) return null
   if (variant === 'banner' && status.state === 'ready') return null
+  // While Python is starting or has failed, the app-wide banner above every view says so (with the fix list); the
+  // Dashboard does not show it a second time, which would also push its Quick Actions off a 1366x640 screen.
+  if (variant === 'card' && status.state !== 'ready') return null
 
   if (status.state === 'ready') {
     return (

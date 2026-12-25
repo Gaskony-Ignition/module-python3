@@ -267,8 +267,10 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
         </StatCard>
       </div>
 
-      {/* Quick Actions */}
+      {/* Which Python the module found */}
       <PythonStatus variant="card" />
+
+      {/* Quick Actions */}
 
       <div>
         <div className="dashboard-section-label">Quick Actions</div>
@@ -291,9 +293,6 @@ function DashboardView({ gatewayUrl, onNavigate }: Props) {
           Unable to load gateway data. Check your connection and try refreshing.
         </div>
       )}
-
-      {/* Invisible element to prevent layout collapse on tiny screen */}
-      <div style={{ flexShrink: 0, height: 1 }} />
     </div>
   )
 }
