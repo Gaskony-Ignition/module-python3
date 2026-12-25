@@ -76,7 +76,7 @@ class Python3IntegrationTest {
 
             assertThat(result.isSuccess()).isTrue();
             // Python 3 returns numbers as doubles in JSON
-            assertThat(result.getResult()).isEqualTo(4.0);
+            assertThat(result.getResult()).isEqualTo(4);   // a Python int is a Java Integer
             assertThat(result.getError()).isNull();
         } finally {
             pool.returnExecutor(executor);
@@ -94,7 +94,7 @@ class Python3IntegrationTest {
             Python3Result result = executor.evaluate(expression, new HashMap<>(), "UNRESTRICTED");
 
             assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getResult()).isEqualTo(4.0);
+            assertThat(result.getResult()).isEqualTo(4);   // a Python int is a Java Integer
         } finally {
             pool.returnExecutor(executor);
         }
@@ -115,7 +115,7 @@ class Python3IntegrationTest {
             Python3Result result = executor.evaluate(expression, variables, "UNRESTRICTED");
 
             assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getResult()).isEqualTo(30.0);
+            assertThat(result.getResult()).isEqualTo(30);   // a Python int is a Java Integer
         } finally {
             pool.returnExecutor(executor);
         }
@@ -218,12 +218,12 @@ class Python3IntegrationTest {
             // First execution
             Python3Result result1 = executor.evaluate("10 + 5", new HashMap<>(), "UNRESTRICTED");
             assertThat(result1.isSuccess()).isTrue();
-            assertThat(result1.getResult()).isEqualTo(15.0);
+            assertThat(result1.getResult()).isEqualTo(15);   // a Python int is a Java Integer
 
             // Second execution (same executor)
             Python3Result result2 = executor.evaluate("20 * 2", new HashMap<>(), "UNRESTRICTED");
             assertThat(result2.isSuccess()).isTrue();
-            assertThat(result2.getResult()).isEqualTo(40.0);
+            assertThat(result2.getResult()).isEqualTo(40);   // a Python int is a Java Integer
 
             // Third execution
             Python3Result result3 = executor.evaluate("'test'", new HashMap<>(), "UNRESTRICTED");
@@ -251,9 +251,9 @@ class Python3IntegrationTest {
             Python3Result result2 = executor2.evaluate("200", new HashMap<>(), "UNRESTRICTED");
 
             assertThat(result1.isSuccess()).isTrue();
-            assertThat(result1.getResult()).isEqualTo(100.0);
+            assertThat(result1.getResult()).isEqualTo(100);   // a Python int is a Java Integer
             assertThat(result2.isSuccess()).isTrue();
-            assertThat(result2.getResult()).isEqualTo(200.0);
+            assertThat(result2.getResult()).isEqualTo(200);   // a Python int is a Java Integer
         } finally {
             pool.returnExecutor(executor1);
             pool.returnExecutor(executor2);
@@ -299,7 +299,7 @@ class Python3IntegrationTest {
             Python3Result result = executor.execute(code, new HashMap<>(), "UNRESTRICTED");
 
             assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getResult()).isEqualTo(4.0);
+            assertThat(result.getResult()).isEqualTo(4.0);   // math.sqrt returns a float: a Java Double
         } finally {
             pool.returnExecutor(executor);
         }
@@ -321,7 +321,7 @@ class Python3IntegrationTest {
             Python3Result result = executor.execute(code, new HashMap<>(), "UNRESTRICTED");
 
             assertThat(result.isSuccess()).isTrue();
-            assertThat(result.getResult()).isEqualTo(60.0);
+            assertThat(result.getResult()).isEqualTo(60);   // a Python int is a Java Integer
         } finally {
             pool.returnExecutor(executor);
         }

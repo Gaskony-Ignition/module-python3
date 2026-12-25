@@ -419,9 +419,9 @@ test('Tools menu: Python 3 Script Console opens and its status bar shows the gat
 
 test('Script Console: Run (button) and Ctrl+Enter run the code on the gateway (exec)', async () => {
   await setCode('result = 6 * 7');
-  assert.match(await runCode('button'), /\n42(\.0)?\n/);
+  assert.match(await runCode('button'), /\n42\n/);   // an int stays an int: 42, not 42.0
   await setCode('import os\nresult = os.getpid() > 0 and 43');
-  assert.match(await runCode('keys'), /\n43(\.0)?\n/, 'Ctrl+Enter with the cursor in the code runs it');
+  assert.match(await runCode('keys'), /\n43\n/, 'Ctrl+Enter with the cursor in the code runs it');
 });
 
 test('Script Console: the Python version selector lists the gateway\'s Pythons and runs on the one chosen (getVersions)', async () => {

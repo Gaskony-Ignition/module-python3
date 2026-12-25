@@ -3,6 +3,7 @@ package com.gaskony.python3.gateway;
 import com.inductiveautomation.ignition.common.gson.Gson;
 import com.inductiveautomation.ignition.common.gson.GsonBuilder;
 import com.inductiveautomation.ignition.common.gson.JsonObject;
+import com.inductiveautomation.ignition.common.gson.ToNumberStrategy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,8 +41,28 @@ import java.util.concurrent.TimeoutException;
 public class Python3Executor {
 
     private static final Logger logger = LoggerFactory.getLogger(Python3Executor.class);
+    /**
+     * Python numbers as Java numbers of the same kind. Gson's default reads every JSON number as a Double, so a
+     * script's {@code {'days': 30}} reached Java (and Jython callers) as {@code days=30.0}. A number written without
+     * a point or exponent is an int: Integer when it fits, else Long, else BigInteger; anything else is a Double
+     * (Python's json writes floats with a point, and NaN/Infinity as words).
+     */
+    static final ToNumberStrategy PYTHON_NUMBERS = in -> toJavaNumber(in.nextString());
+
+    static Number toJavaNumber(String s) {
+        if (s.matches("-?\\d+")) {
+            java.math.BigInteger big = new java.math.BigInteger(s);
+            if (big.bitLength() < 32) {
+                return big.intValue();
+            }
+            return big.bitLength() < 64 ? (Number) big.longValue() : big;
+        }
+        return Double.parseDouble(s);
+    }
+
     private static final Gson GSON = new GsonBuilder()
             .serializeNulls()  // Serialize null values as "null" in JSON
+            .setObjectToNumberStrategy(PYTHON_NUMBERS)
             .create();
     /** How long one execution may run before it is stopped: -Dignition.python3.exec.timeout.seconds, default 30. */
     static long defaultTimeoutMs() {
