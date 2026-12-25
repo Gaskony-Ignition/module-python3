@@ -8,15 +8,15 @@ response body).
 
 | Suite | Command |
 | --- | --- |
-| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/run.js` |
-| Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && PY3_MODL=$(ls build/Python3-*-ignition2027.modl) IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js` |
+| Live | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/run.js` |
+| Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
 | Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
-| Designer | `PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/designer.js` |
-| Vision | `PY3_MODL=$(ls build/Python3-*[0-9].modl | grep -v -- -ignition2027) node tests/vision.js` |
+| Designer | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/designer.js` |
+| Vision | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/vision.js` |
 
-Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; `Python3-*[0-9].modl` matches the signed files and not `*.unsigned.modl`, and `grep -v -- -ignition2027` leaves the 8.3 one (Live2027 names the 2027 file by its `-ignition2027.modl` ending). For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
+Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; each command names the one signed file for the version in `build.gradle.kts` (`Python3-<version>.modl`; Live2027 `Python3-<version>-ignition2027.modl`), so an older version's file, the 2027 file and the `.unsigned.modl` twin left in `build/` are never picked, and `test -f` makes the command exit non-zero before anything runs when that file is not there. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker and Node 22.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.

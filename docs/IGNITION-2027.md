@@ -14,8 +14,9 @@ The same code and jars build one file per Ignition version. They differ only in 
 | `Python3-<version>.modl` | `./gradlew clean build` | 8.3.0 | Ignition 8.3 |
 | `Python3-<version>-ignition2027.modl` | `./gradlew build -Ptarget2027` (after the 8.3 build, without `clean`) | 2027.2.0 | Ignition 2027 |
 
-Suite commands pick their file by name: `Python3-*[0-9].modl` also matches `...-ignition2027.modl` (it ends in a digit), so the
-8.3 rows add `grep -v -- -ignition2027` and the Live2027 row names `Python3-*-ignition2027.modl`.
+Suite commands pick their file by its exact name, built from `version = "..."` in `build.gradle.kts`: the 8.3 rows
+`build/Python3-<version>.modl`, the Live2027 row `build/Python3-<version>-ignition2027.modl`. Older versions' files and the
+`.unsigned.modl` twins in `build/` are never picked, and the command exits non-zero (`test -f`) when its file is missing.
 
 ## What was checked
 
