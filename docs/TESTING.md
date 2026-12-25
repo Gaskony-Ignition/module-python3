@@ -19,7 +19,9 @@ response body).
 Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; each command names the one signed file for the version in `build.gradle.kts` (`Python3-<version>.modl`; Live2027 `Python3-<version>-ignition2027.modl`), so an older version's file, the 2027 file and the `.unsigned.modl` twin left in `build/` are never picked, and `test -f` makes the command exit non-zero before anything runs when that file is not there. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker and Node 22.
-Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests.
+Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests. `SourceEncodingTest` reads the compiled
+Designer and common classes and fails if a non-ASCII literal (the console's U+25B6 run header) was compiled as U+FFFD, as it is when the build loses its
+UTF-8 source encoding on a host with no UTF-8 locale.
 Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading and its temporary folders, no gateway. Vision: a real
 8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
@@ -46,7 +48,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 92 tests (main gateway 87, offline 3, download 2). Unit 626 (see CODE_COVERAGE.md). Web 52. Rig 8. Designer 21. Vision 3.
+Counts: Live 93 tests (main gateway 88, offline 3, download 2). Unit 635 (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -118,14 +120,14 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-172 actions, one row each, all 172 covered by a live test. A covered row names the test file.
+173 actions, one row each, all 173 covered by a live test. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
 | POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403); `tests/suites/web-scripts.test.js` (a page opened after the run limit is reached still gets its token and renames a script) | Live |
 | Run limit: the 101st run in a user's minute is 429 with Retry-After; another user at the same address still runs | Gateway REST | `tests/suites/run-limit.test.js` (two users from one address); `RunLimitTest.java` (Retry-After value, per-address fallback) | Live |
 | Web page: one session-token request when the page opens, shared by every view that needs a token | Web page | `tests/suites/run-limit.test.js` (counts POST /auth/session while the page opens); `web-ui/src/utils/api.test.ts` | Live |
-| POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` | Live |
+| POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` (exact result text: an int is `42`, not `42.0`; a dict reads as JSON); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a real bridge: ints come back as Integer / Long / BigInteger, floats as Double) | Live |
 | POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/call-script | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live |
@@ -259,7 +261,8 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Packages: PyPI result expand, pick version | Web page | `tests/suites/web-pages.test.js` | Live |
 | Packages: PyPI Install | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: raw data expand / collapse | Web page | `tests/suites/web-pages.test.js` | Live |
+| Diagnostics: Raw Diagnostics popup (opens from the header; closes on its X and on Escape) | Web page | `tests/suites/web-pages.test.js`; `web-ui/src/components/DiagnosticsView.test.tsx` | Live |
+| Diagnostics: the page fits 1366x640 (all six metric cards, Max Latency and Error Rate included, inside the viewport; neither the page nor the Diagnostics body scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Diagnostics shows every metric card" and "layout at 1366x640: Diagnostics has no page scroll" | Live |
 | Diagnostics: log level filter | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: pause log | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: auto-scroll log | Web page | `tests/suites/web-pages.test.js` | Live |
@@ -269,7 +272,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live |
 | Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live |
 | Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer |
-| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" | Designer |
+| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" (an int prints as `42`, not `42.0`); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a dict prints as JSON) | Designer |
 | Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer |
 | Script Console: Load (Ctrl+O) | Designer | `tests/designer.js` "Script Console: Load" | Designer |
 | Script Console: Save (Ctrl+S) | Designer | `tests/designer.js` "Script Console: Save (Ctrl+S)" and "Script Console: Save over a script someone else changed" | Designer |
@@ -280,7 +283,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Script Console: Help | Designer | `tests/designer.js` "Script Console: Help" | Designer |
 | Script Console: Theme toggle | Designer | `tests/designer.js` "Script Console: Theme" | Designer |
 | Script Console: Find / Replace (Ctrl+F) | Designer | `tests/designer.js` "Script Console: Find / Replace" | Designer |
-| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" | Designer |
+| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" (an entry starts with the whole name); `designer/src/test/java/com/gaskony/python3/designer/CompletionPopupTest.java` (list text through the library's renderer, the inserted name, list width, description pane HTML) | Designer |
 | Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer |
 | Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
 | Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer |

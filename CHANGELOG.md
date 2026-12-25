@@ -25,6 +25,21 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   their own `POST /auth/session` (three as the page opened); they now share one request.
 - **The pre-commit hook no longer fails or compiles (GAS-588).** Its stale `cd python3-integration` / `cd -` pair failed with
   "OLDPWD not set" under `set -e`; both are gone, with the `./gradlew compileJava` step (the test suites build the module).
+- **The build reads the sources as UTF-8 on any host.** No build file set the Java source encoding, so on a host with no
+  UTF-8 locale the Script Console's run header compiled as three U+FFFD characters instead of U+25B6. `options.encoding =
+  "UTF-8"` is now set for compiling and Javadoc in every subproject; `SourceEncodingTest` fails if a compiled class loses it.
+- **The Diagnostics page fits 1366x640.** Avg Latency, Max Latency and Error Rate sat below the fold. Process Pool and
+  Execution Metrics now sit side by side, the metrics as six cards, and Raw Diagnostics opens in a popup from the page
+  header; only the module log scrolls. A live browser test fails if any metric card is outside the window or the page scrolls.
+- **Designer autocomplete lists whole names.** Entries read from the middle of the word ("an - mean", "dian - median")
+  because the list showed Jedi's remainder of the word; choosing one would have replaced `statistics.me` with `an`. Entries
+  now read `mean - function` and insert the whole name in place of the part typed after the dot. The list is as wide as its
+  longest entry, and the description pane wraps to its width with explicit ModernTheme colours, so the name at its top is
+  no longer pale on pale.
+- **Python ints come back as ints.** The gateway read every number from the Python bridge as a Double, so `{'days': 30}`
+  reached Jython callers, the REST API and the Designer as `days=30.0`. Ints are now Integer (Long or BigInteger when
+  larger) and floats stay Double. The Designer Console and the REST `result` field show a non-string result as JSON
+  (`{"days":30}`) rather than Java's `{days=30}`.
 
 ## [5.0.0] - 23/12/2026
 ### Removed (breaking)

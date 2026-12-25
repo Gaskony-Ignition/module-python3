@@ -17,7 +17,8 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 626, all passing: 601 gateway (46 test classes), 25 designer (6 classes), 0 common, 0 client (25/12/2026).
+**Tests run:** 635, all passing: 604 gateway (47 test classes), 31 designer (8 classes), 0 common, 0 client (25/12/2026).
+The coverage table above was not regenerated for the nine tests added in 5.0.1.
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
 ## What the gateway tests cover
@@ -29,9 +30,11 @@ Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TES
 - Security: `CsrfProtectionTest`, `Python3SecurityServiceTest`, `Python3SecurityUtilsTest`, `Python3AuditIdentityTest`,
   `RoleResolverTest`, `Python3ScriptModuleRoleGateTest`, `RunLimitTest` (the per-user run limit, 429 and Retry-After).
 - Process pool and executor, against a real `python3`: `Python3ProcessPoolTest`,
-  `Python3ExecutorTest`, `Python3IntegrationTest`.
+  `Python3ExecutorTest`, `Python3IntegrationTest`, `BridgeNumberTypesTest` (ints come back as Integer / Long / BigInteger).
 - Pure logic: `MetricsCollectorTest`, `Python3MetricsCollectorTest`, `Python3RestEndpointsUtilTest`,
   `ClientFunctionsJsonTest`.
+- Designer: `CompletionPopupTest` (the autocomplete list text, insertion, list width and description HTML) and
+  `SourceEncodingTest` (the compiled classes keep the sources' non-ASCII literals).
 - Not unit-tested: route mounting in `Python3RestEndpoints`, `GatewayHook` lifecycle beyond
   `GatewayHookAsyncStartupTest`, and the whole Designer UI.
 
