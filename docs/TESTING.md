@@ -48,7 +48,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 93 tests (main gateway 88, offline 3, download 2). Unit 635 (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 640 (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -120,7 +120,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-173 actions, one row each, all 173 covered by a live test. A covered row names the test file.
+177 actions, one row each, all 177 covered by a live test. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
@@ -262,6 +262,9 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Packages: PyPI Install | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: Raw Diagnostics popup (opens from the header; closes on its X and on Escape) | Web page | `tests/suites/web-pages.test.js`; `web-ui/src/components/DiagnosticsView.test.tsx` | Live |
+| Dashboard: the page fits 1366x640 (the four cards on one row, the Python banner and both Quick Actions inside the viewport; neither the page nor the Dashboard scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Dashboard shows its four cards on one row" and "layout at 1366x640: Dashboard has no page scroll" | Live |
+| Every Web UI page fits 1366x640 (Dashboard, IDE, Scripts, Python Versions, Packages, Diagnostics, Logs: no page scroll, no stray scroll bar, nothing beyond the window or the frame, nothing clipped by a panel that hides its overflow; the pages checked are exactly the sidebar's) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: &lt;page&gt; has no page scroll" (one per page) and "the fit checks cover every view in the sidebar" | Live |
+| Audit log: a multi-line script's record keeps its line break visible as `\n`, one line (GET /logs, Logs view, Diagnostics page log) | Gateway REST + Web page | `tests/suites/web-pages.test.js` "Audit log"; `Python3RestEndpointsUtilTest` (the escape) | Live |
 | Diagnostics: the page fits 1366x640 (all six metric cards, Max Latency and Error Rate included, inside the viewport; neither the page nor the Diagnostics body scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Diagnostics shows every metric card" and "layout at 1366x640: Diagnostics has no page scroll" | Live |
 | Diagnostics: log level filter | Web page | `tests/suites/web-pages.test.js` | Live |
 | Diagnostics: pause log | Web page | `tests/suites/web-pages.test.js` | Live |
@@ -286,6 +289,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" (an entry starts with the whole name); `designer/src/test/java/com/gaskony/python3/designer/CompletionPopupTest.java` (list text through the library's renderer, the inserted name, list width, description pane HTML) | Designer |
 | Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer |
 | Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
+| Diagnostics dialog: the log's Time and Level columns show their header and every value whole; a two-line script's audit row shows its line break as `\n` | Designer | `tests/designer.js` "Diagnostics dialog" (the probe's per-column needed width; the row's drawn text after a Console syntax check); `DiagnosticsLogColumnsTest` | Designer |
 | Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer |
 | Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer |
 | Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer |

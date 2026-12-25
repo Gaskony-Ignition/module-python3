@@ -17,7 +17,7 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 635, all passing: 604 gateway (47 test classes), 31 designer (8 classes), 0 common, 0 client (25/12/2026).
+**Tests run:** 640, all passing: 606 gateway (47 test classes), 34 designer (9 classes), 0 common, 0 client (25/12/2026).
 The coverage table above was not regenerated for the nine tests added in 5.0.1.
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
@@ -33,8 +33,9 @@ Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TES
   `Python3ExecutorTest`, `Python3IntegrationTest`, `BridgeNumberTypesTest` (ints come back as Integer / Long / BigInteger).
 - Pure logic: `MetricsCollectorTest`, `Python3MetricsCollectorTest`, `Python3RestEndpointsUtilTest`,
   `ClientFunctionsJsonTest`.
-- Designer: `CompletionPopupTest` (the autocomplete list text, insertion, list width and description HTML) and
-  `SourceEncodingTest` (the compiled classes keep the sources' non-ASCII literals).
+- Designer: `CompletionPopupTest` (the autocomplete list text, insertion, list width and description HTML),
+  `DiagnosticsLogColumnsTest` (the Diagnostics log's Time and Level widths in the dialog's fonts and at 2x, a message's
+  line break drawn as `\n`) and `SourceEncodingTest` (the compiled classes keep the sources' non-ASCII literals).
 - Not unit-tested: route mounting in `Python3RestEndpoints`, `GatewayHook` lifecycle beyond
   `GatewayHookAsyncStartupTest`, and the whole Designer UI.
 

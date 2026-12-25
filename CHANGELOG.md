@@ -40,6 +40,23 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   reached Jython callers, the REST API and the Designer as `days=30.0`. Ints are now Integer (Long or BigInteger when
   larger) and floats stay Double. The Designer Console and the REST `result` field show a non-string result as JSON
   (`{"days":30}`) rather than Java's `{days=30}`.
+- **The Dashboard fits 1366x640.** Its cards wrapped three to a row, so Execution Metrics sat alone on a second row, the
+  "Python found" banner was cut at the bottom and Quick Actions were below the fold. The four cards now share one row (wider
+  screens leave the room beside them rather than stretch them), the banner wraps a long path whole, and while Python is
+  starting or has failed the Dashboard no longer repeats the app-wide banner. A live browser test fails if any card, the
+  banner or a Quick Action lies outside the window, the cards do not share a row, or the page or Dashboard scrolls.
+- **The Scripts page's Refresh button is whole.** The filter box kept its input's default width, pushing the Refresh scripts
+  button past the tree panel's edge, where it was clipped. Every Web UI page (Dashboard, IDE, Scripts, Python Versions,
+  Packages, Diagnostics, Logs) is now checked at 1366x640 for page scroll, stray scroll bars, and components cut by the
+  window or clipped by a panel, and the check fails if a sidebar page is left out.
+- **The Designer Diagnostics log shows the Level column whole.** It was pinned at 45 px and read "Le..." and "IN...". Time
+  and Level are now exactly as wide as their header and widest value need in the table's own fonts, refitted when a font
+  changes.
+- **An audit record keeps a script's line breaks visible.** A two-line script showed as
+  `Details=import statisticsstatistics.me` in the Designer's log: the raw line break went into the log and a one-line row
+  drew it as nothing (and could forge a separate log line). Audit details now write a line break as `\n` (a backslash of
+  the script's own as `\\`), so `GET /logs`, the Logs and Diagnostics pages and the Designer show
+  `import statistics\nstatistics.mean(...)`; the Designer's log also draws any older record's line break as `\n`.
 
 ## [5.0.0] - 23/12/2026
 ### Removed (breaking)
