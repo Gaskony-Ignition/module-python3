@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { RefreshCw, ChevronDown, ChevronRight, Loader, Activity, Pause, Play, ArrowDownToLine } from 'lucide-react'
+import { RefreshCw, Braces, Loader, Activity, Pause, Play, ArrowDownToLine } from 'lucide-react'
 import { apiPost } from '../utils/api'
 import PageHeader from './PageHeader'
 import PoolStatsPanel from './PoolStatsPanel'
 import MetricsPanel from './MetricsPanel'
+import Modal from './Modal'
 import './DiagnosticsView.css'
 
 const AUTO_REFRESH_MS = 10_000
@@ -31,7 +32,7 @@ function DiagnosticsView({ gatewayUrl }: Props) {
   const [loading, setLoading] = useState(true)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [secondsAgo, setSecondsAgo] = useState(0)
-  const [rawExpanded, setRawExpanded] = useState(false)
+  const [rawOpen, setRawOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
   // Logs state
@@ -203,13 +204,18 @@ function DiagnosticsView({ gatewayUrl }: Props) {
     <div className="diagnostics-view">
       {/* Header */}
       <PageHeader icon={Activity} title="Diagnostics" subtitle={lastUpdated ? `Last updated: ${secondsAgo}s ago` : 'Loading...'}>
+        {/* The raw payload is long: it opens in a popup, so the page itself always fits the window. */}
+        <button className="diag-refresh-btn" onClick={() => setRawOpen(true)} title="Show the raw diagnostics data">
+          <Braces size={13} />
+          Raw Diagnostics
+        </button>
         <button className={`diag-refresh-btn ${refreshing ? 'spinning' : ''}`} onClick={handleRefresh} disabled={refreshing || loading} title="Refresh diagnostics">
           {loading || refreshing ? <Loader size={13} className="diag-refresh-btn__spinner" /> : <RefreshCw size={13} />}
           Refresh
         </button>
       </PageHeader>
 
-      {/* Scrollable body */}
+      {/* Body: fits the window at 1366x640 with no scroll; only the log list scrolls */}
       <div className="diag-body">
         {/* 0. Saved scripts the owner has to fix by hand (two files in one folder that differ only by case) */}
         {Array.isArray(diagnostics?.scriptWarnings) && (diagnostics.scriptWarnings as string[]).length > 0 && (
@@ -221,31 +227,13 @@ function DiagnosticsView({ gatewayUrl }: Props) {
           </div>
         )}
 
-        {/* 1. Pool Stats */}
-        <PoolStatsPanel stats={normalizedPool} onResizePool={handleResizePool} />
-
-        {/* 3. Execution Metrics */}
-        <MetricsPanel metrics={normalizedMetrics} />
-
-        {/* 4. Raw Diagnostics (collapsible) */}
-        <div className="diag-panel">
-          <button
-            className="diag-raw-toggle"
-            onClick={() => setRawExpanded((v) => !v)}
-          >
-            {rawExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            Raw Diagnostics
-          </button>
-          {rawExpanded && (
-            <pre className="diag-raw-json">
-              {diagnostics
-                ? JSON.stringify(diagnostics, null, 2)
-                : '(no diagnostics data)'}
-            </pre>
-          )}
+        {/* 1. Pool stats and 2. execution metrics side by side: both fit above the log at 1366x640. */}
+        <div className="diag-top">
+          <PoolStatsPanel stats={normalizedPool} onResizePool={handleResizePool} />
+          <MetricsPanel metrics={normalizedMetrics} />
         </div>
 
-        {/* 5. Module Logs */}
+        {/* 3. Module Logs: takes the rest of the height; the log list scrolls inside it. */}
         <div className="diag-panel diag-logs-panel">
           <div className="diag-logs-header">
             <span className="diag-logs-header__title">Module Logs</span>
@@ -298,6 +286,12 @@ function DiagnosticsView({ gatewayUrl }: Props) {
           </div>
         </div>
       </div>
+
+      <Modal isOpen={rawOpen} onClose={() => setRawOpen(false)} title="Raw Diagnostics" className="modal-dialog diag-raw-dialog">
+        <pre className="diag-raw-json">
+          {diagnostics ? JSON.stringify(diagnostics, null, 2) : '(no diagnostics data)'}
+        </pre>
+      </Modal>
     </div>
   )
 }

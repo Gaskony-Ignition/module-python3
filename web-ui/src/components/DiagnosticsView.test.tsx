@@ -31,7 +31,21 @@ describe('DiagnosticsView', () => {
     expect(screen.getByText('No metrics data available.')).toBeInTheDocument()
     expect(screen.getByText('No log entries found')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /Raw Diagnostics/ }))
-    expect(screen.getByText('(no diagnostics data)')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Raw Diagnostics' })).toHaveTextContent('(no diagnostics data)')
+  })
+
+  it('shows all six execution metrics as cards and opens the raw data in a popup that closes', async () => {
+    mockGateway(defaultRoutes())
+    render(<DiagnosticsView gatewayUrl={GATEWAY_URL} />)
+    for (const name of ['Total Executions', 'Successful', 'Failed', 'Avg Latency', 'Max Latency', 'Error Rate']) {
+      expect(await screen.findByRole('group', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /Raw Diagnostics/ }))
+    const dialog = screen.getByRole('dialog', { name: 'Raw Diagnostics' })
+    await waitFor(() => expect(dialog).toHaveTextContent('poolStats'))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('names both files when two saved scripts differ only by case, and shows nothing when none do', async () => {

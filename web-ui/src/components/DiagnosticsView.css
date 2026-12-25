@@ -78,8 +78,9 @@
 /* ---- Scrollable body ---- */
 .app-wrapper .diag-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg);
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
@@ -125,6 +126,13 @@
   gap: var(--spacing-md);
 }
 
+.app-wrapper .diag-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+}
+
 .app-wrapper .diag-panel__title {
   font-size: 13px;
   font-weight: 600;
@@ -147,8 +155,13 @@
 
 .app-wrapper .pool-util__labels {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-md);
   font-size: 12px;
+}
+
+.app-wrapper .pool-util__labels .pool-util__pct {
+  margin-left: auto;
 }
 
 .app-wrapper .pool-util__label {
@@ -287,28 +300,29 @@
   color: var(--text-primary);
 }
 
-/* ---- Metrics table ---- */
-.app-wrapper .diag-metrics-table {
-  width: 100%;
-  border-collapse: collapse;
+/* ---- Pool and metrics, side by side above the log ---- */
+.app-wrapper .diag-top {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--spacing-md);
+  flex-shrink: 0;
 }
 
-.app-wrapper .diag-metrics-row td {
-  padding: 5px 0;
+.app-wrapper .diag-top > .diag-panel {
+  padding: var(--spacing-md);
+  gap: var(--spacing-sm);
 }
 
-.app-wrapper .diag-metrics-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-  width: 60%;
+/* the four pool figures on one row */
+.app-wrapper .diag-stats-grid--pool {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.app-wrapper .diag-metrics-value {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-  text-align: right;
+/* ---- Metrics cards (three to a row) ---- */
+.app-wrapper .diag-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-sm);
 }
 
 .app-wrapper .diag-metric-value--good {
@@ -321,12 +335,6 @@
 
 .app-wrapper .diag-metric-value--danger {
   color: var(--error);
-}
-
-.app-wrapper .diag-metrics-divider td {
-  height: 1px;
-  background: var(--border-default);
-  padding: 0;
 }
 
 /* ---- Pool size inline editor ---- */
@@ -371,26 +379,14 @@
   margin-top: 2px;
 }
 
-/* ---- Raw diagnostics ---- */
-.app-wrapper .diag-raw-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  background: none;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  font-family: var(--font-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  cursor: pointer;
-  padding: 0;
-  transition: color var(--transition-fast);
+/* ---- Raw diagnostics (popup) ---- */
+.app-wrapper .diag-raw-dialog {
+  max-width: 760px;
+  max-height: calc(100% - 32px);
 }
 
-.app-wrapper .diag-raw-toggle:hover {
-  color: var(--text-primary);
+.app-wrapper .diag-raw-dialog .modal-body {
+  min-height: 0;
 }
 
 .app-wrapper .diag-raw-json {
@@ -402,9 +398,9 @@
   color: var(--text-secondary);
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 300px;
+  max-height: 60vh;
   overflow-y: auto;
-  margin-top: var(--spacing-xs);
+  margin: 0;
 }
 
 /* ---- Embedded Logs Panel ---- */
@@ -415,8 +411,12 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* its header, list and status bar pad themselves; the generic panel padding would only take rows from the log */
+  padding: 0;
+  gap: 0;
   flex: 1;
-  min-height: 0;
+  /* a usable log even in a short window: below this the body scrolls, which the layout test refuses at 1366x640 */
+  min-height: 160px;
 }
 
 .app-wrapper .diag-logs-header {

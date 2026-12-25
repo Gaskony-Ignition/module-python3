@@ -321,9 +321,10 @@ test('Packages view: searching PyPI shows real results', needNet, async () => {
 // are not meant to scroll, and must not push anything past the edge of the frame it is in.
 // Panes meant to scroll when their content is taller than the window (the content area of a view, lists, the code and
 // output panes). Anything else showing a scroll bar is a layout fault.
-// Exact class names, not substrings. The code editor and the two log lists scroll by design. The Dashboard and Diagnostics
-// content panes (and the package list, which grows with every install) hold more than fits in 640 px, so they scroll inside the frame rather than cutting content off.
-const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|diag-body|packages-view__body)$/;
+// Exact class names, not substrings. The code editor and the two log lists scroll by design. The Dashboard content pane
+// (and the package list, which grows with every install) hold more than fits in 640 px, so they scroll inside the frame
+// rather than cutting content off. The Diagnostics body is not one of them: it fits 1366x640 whole, and its raw data is a popup.
+const SCROLLERS = /^(cm-scroller|diag-logs-body|logs-body|dashboard-view|packages-view__body)$/;
 async function layoutProblems() {
   return page.evaluate((allow) => {
     const ok = { test: (cls) => cls.split(/\s+/).some((t) => new RegExp(allow).test(t)) };
@@ -367,6 +368,30 @@ for (const view of Object.keys(LOADED)) {
     assert.deepEqual(await layoutProblems(), []);
   });
 }
+
+test('layout at 1366x640: Diagnostics shows every metric card, Max Latency and Error Rate included, with no scrolling', async () => {
+  await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });
+  await page.getByRole('button', { name: 'Diagnostics', exact: true }).click({ timeout: 30000 });
+  await page.getByRole('log', { name: 'Module log' }).waitFor({ timeout: 60000 });
+  const vp = page.viewportSize();
+  assert.deepEqual(vp, { width: 1366, height: 640 });
+  for (const name of ['Total Executions', 'Successful', 'Failed', 'Avg Latency', 'Max Latency', 'Error Rate']) {
+    // found by its label, so a layout that has the metric but below the fold fails on position, not on a missing role
+    const card = page.locator('.diag-body').getByText(name, { exact: true });
+    await card.waitFor({ timeout: 30000 });
+    const b = await card.boundingBox();
+    assert.ok(b && b.y >= 0 && b.x >= 0 && b.y + b.height <= vp.height && b.x + b.width <= vp.width,
+      `the ${name} metric (${b && `${Math.round(b.x)},${Math.round(b.y)} ${Math.round(b.width)}x${Math.round(b.height)}`}) lies inside the 1366x640 viewport`);
+  }
+  // nothing scrolls to reach them: not the page, not the Diagnostics body (only the log list may scroll)
+  const scroll = await page.evaluate(() => {
+    const se = document.scrollingElement; const body = document.querySelector('.diag-body');
+    return { page: se.scrollHeight - se.clientHeight, body: body.scrollHeight - body.clientHeight };
+  });
+  assert.ok(scroll.page <= 1, `the page does not scroll (${scroll.page} px over)`);
+  assert.ok(scroll.body <= 1, `the Diagnostics body does not scroll (${scroll.body} px over)`);
+  assert.deepEqual(await layoutProblems(), []);
+});
 
 test('layout at 1366x640: the sidebar fits and its collapse control is reachable', async () => {
   await page.goto(`${env.url}/app/python3-ide`, { waitUntil: 'load' });

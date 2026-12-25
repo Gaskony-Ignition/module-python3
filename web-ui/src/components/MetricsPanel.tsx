@@ -40,54 +40,28 @@ function MetricsPanel({ metrics }: MetricsPanelProps) {
   const avgLatClass = latencyClass(averageLatencyMs)
   const maxLatClass = latencyClass(maxLatencyMs)
 
+  // Six small cards, three to a row, so the panel is as short as the pool panel beside it.
+  const cards: { label: string; value: string; cls: string }[] = [
+    { label: 'Total Executions', value: totalExecutions.toLocaleString(), cls: '' },
+    { label: 'Successful', value: successfulExecutions.toLocaleString(), cls: 'diag-metric-value--good' },
+    { label: 'Failed', value: failedExecutions.toLocaleString(), cls: failedExecutions > 0 ? 'diag-metric-value--danger' : '' },
+    { label: 'Avg Latency', value: `${averageLatencyMs.toFixed(1)} ms`, cls: avgLatClass },
+    { label: 'Max Latency', value: `${maxLatencyMs.toFixed(1)} ms`, cls: maxLatClass },
+    { label: 'Error Rate', value: `${errorRate.toFixed(2)}%`, cls: errorRateClass },
+  ]
+
   return (
     <div className="diag-panel">
       <h3 className="diag-panel__title">Execution Metrics</h3>
 
-      <table className="diag-metrics-table">
-        <tbody>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Total Executions</td>
-            <td className="diag-metrics-value">{totalExecutions.toLocaleString()}</td>
-          </tr>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Successful</td>
-            <td className="diag-metrics-value diag-metric-value--good">
-              {successfulExecutions.toLocaleString()}
-            </td>
-          </tr>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Failed</td>
-            <td className={`diag-metrics-value ${failedExecutions > 0 ? 'diag-metric-value--danger' : ''}`}>
-              {failedExecutions.toLocaleString()}
-            </td>
-          </tr>
-          <tr className="diag-metrics-divider">
-            <td colSpan={2} />
-          </tr>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Avg Latency</td>
-            <td className={`diag-metrics-value ${avgLatClass}`}>
-              {averageLatencyMs.toFixed(1)} ms
-            </td>
-          </tr>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Max Latency</td>
-            <td className={`diag-metrics-value ${maxLatClass}`}>
-              {maxLatencyMs.toFixed(1)} ms
-            </td>
-          </tr>
-          <tr className="diag-metrics-divider">
-            <td colSpan={2} />
-          </tr>
-          <tr className="diag-metrics-row">
-            <td className="diag-metrics-label">Error Rate</td>
-            <td className={`diag-metrics-value ${errorRateClass}`}>
-              {errorRate.toFixed(2)}%
-            </td>
-          </tr>
-        </tbody>
-      </table>
+      <div className="diag-metrics-grid">
+        {cards.map((c) => (
+          <div key={c.label} className="diag-stat" role="group" aria-label={c.label}>
+            <span className="diag-stat__label">{c.label}</span>
+            <span className={`diag-stat__value ${c.cls}`}>{c.value}</span>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

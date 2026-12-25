@@ -170,14 +170,19 @@ test('Packages: a PyPI search result expands, lets a version be picked, and Inst
   await call('POST', '/packages/uninstall/six', {});
 });
 
-test('Diagnostics: Refresh, raw data expand and collapse, the level pills, pause, auto-scroll', async () => {
+test('Diagnostics: Refresh, the raw data popup opens and closes, the level pills, pause, auto-scroll', async () => {
   await nav('Diagnostics');
   await page.getByRole('log', { name: 'Module log' }).waitFor({ timeout: 30000 });
   await Promise.all([answered(/\/api\/v1\/diagnostics/), page.locator('button[title="Refresh diagnostics"]').click()]);
   await page.getByRole('button', { name: /Raw Diagnostics/ }).click();
-  assert.match(await page.locator('.diag-raw-json').innerText(), /poolStats/);
+  const raw = page.getByRole('dialog', { name: 'Raw Diagnostics' });
+  assert.match(await raw.locator('.diag-raw-json').innerText(), /poolStats/);
+  await raw.getByRole('button', { name: 'Close' }).click();
+  assert.equal(await page.getByRole('dialog').count(), 0);
   await page.getByRole('button', { name: /Raw Diagnostics/ }).click();
-  assert.equal(await page.locator('.diag-raw-json').count(), 0);
+  await page.getByRole('dialog', { name: 'Raw Diagnostics' }).waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.getByRole('dialog').count(), 0);
   const [r] = await Promise.all([page.waitForResponse((x) => /\/api\/v1\/logs/.test(x.url()) && /level=ERROR/.test(x.url())), page.getByRole('button', { name: 'ERROR', exact: true }).click()]);
   assert.ok(r.ok());
   await page.getByRole('button', { name: 'ALL', exact: true }).click();

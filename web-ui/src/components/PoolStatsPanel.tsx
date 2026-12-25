@@ -91,12 +91,28 @@ function PoolStatsPanel({ stats, onResizePool }: PoolStatsPanelProps) {
 
   return (
     <div className="diag-panel">
-      <h3 className="diag-panel__title">Process Pool</h3>
+      {/* Title and health check share a row, so the panel is as short as the metrics beside it */}
+      <div className="diag-panel__head">
+        <h3 className="diag-panel__title">Process Pool</h3>
+        {/* Health check status */}
+        <div className="pool-health-row">
+          <span
+            className={`pool-health-dot ${isHealthy ? 'pool-health-dot--healthy' : 'pool-health-dot--down'}`}
+          />
+          <span className="pool-health-label">
+            Health check: <strong>{healthCheckStatus || 'Unknown'}</strong>
+          </span>
+        </div>
+      </div>
 
       {/* Utilisation bar */}
       <div className="pool-util">
         <div className="pool-util__labels">
           <span className="pool-util__label">Utilisation</span>
+          <span className="pool-util__legend">
+            <span className="pool-legend pool-legend--active">Active</span>
+            <span className="pool-legend pool-legend--avail">Available</span>
+          </span>
           <span className="pool-util__pct">{activePct}%</span>
         </div>
         <div className="pool-util__bar">
@@ -109,14 +125,10 @@ function PoolStatsPanel({ stats, onResizePool }: PoolStatsPanelProps) {
             style={{ width: `${availPct}%`, marginLeft: `${activePct}%` }}
           />
         </div>
-        <div className="pool-util__legend">
-          <span className="pool-legend pool-legend--active">Active</span>
-          <span className="pool-legend pool-legend--avail">Available</span>
-        </div>
       </div>
 
       {/* Stats rows */}
-      <div className="diag-stats-grid">
+      <div className="diag-stats-grid diag-stats-grid--pool">
         <div className="diag-stat">
           <span className="diag-stat__label">Pool Size</span>
           {editing ? (
@@ -164,15 +176,6 @@ function PoolStatsPanel({ stats, onResizePool }: PoolStatsPanelProps) {
         </div>
       </div>
 
-      {/* Health check status */}
-      <div className="pool-health-row">
-        <span
-          className={`pool-health-dot ${isHealthy ? 'pool-health-dot--healthy' : 'pool-health-dot--down'}`}
-        />
-        <span className="pool-health-label">
-          Health check: <strong>{healthCheckStatus || 'Unknown'}</strong>
-        </span>
-      </div>
     </div>
   )
 }
