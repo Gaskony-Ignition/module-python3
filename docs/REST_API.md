@@ -11,7 +11,7 @@ From a script or another tool, sign in to the gateway the way a browser does, th
 
 A save, load or delete that would collide with or is ambiguous between scripts answers `409` with a plain message.
 
-A request the gateway refuses as invalid (a bad name, empty code, a script to move that is not there) is `400`; a name clash or an ambiguous name is `409`; a missing role is `403`; each with `{"success": false, "error": "..."}`. Other failures are `200` with the same body.
+A request the gateway refuses as invalid (a bad name, empty code, a script to move that is not there) is `400`; a name clash or an ambiguous name is `409`; a missing role is `403`; each with `{"success": false, "error": "..."}`. The run routes (`exec`, `eval`, `call-module`, `call-script`, `check-syntax`, `example`) allow 100 runs a minute per signed-in user (per remote address for a caller with no gateway session); the 101st is `429` with a `Retry-After` header giving the seconds until that user's minute ends. Other failures are `200` with the same body.
 
 ## Run code (author)
 

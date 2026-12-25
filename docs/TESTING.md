@@ -118,11 +118,13 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-170 actions, one row each, all 170 covered by a live test. A covered row names the test file.
+172 actions, one row each, all 172 covered by a live test. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
 | POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403); `tests/suites/web-scripts.test.js` (a page opened after the run limit is reached still gets its token and renames a script) | Live |
+| Run limit: the 101st run in a user's minute is 429 with Retry-After; another user at the same address still runs | Gateway REST | `tests/suites/run-limit.test.js` (two users from one address); `RunLimitTest.java` (Retry-After value, per-address fallback) | Live |
+| Web page: one session-token request when the page opens, shared by every view that needs a token | Web page | `tests/suites/run-limit.test.js` (counts POST /auth/session while the page opens); `web-ui/src/utils/api.test.ts` | Live |
 | POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live |
 | POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live |

@@ -66,4 +66,28 @@ describe('api client', () => {
     const api = await loadApi()
     await expect(api.apiGet('/api/v1/health')).rejects.toMatchObject({ name: 'AuthRequiredError' })
   })
+
+  it('concurrent calls before a token share one session request (GAS-583)', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>(r => { release = r })
+    const fetchMock = mockGateway({
+      '/auth/session': async () => { await gate; return new Response(JSON.stringify(sessionPayload), { status: 200, headers: { 'Content-Type': 'application/json' } }) },
+      '/api/v1/health': { healthy: true },
+      '/api/v1/pool-stats': { poolSize: 3 },
+      '/api/v1/exec': { success: true },
+    })
+    const api = await loadApi()
+    const calls = Promise.all([
+      api.initSession(),
+      api.apiGet('/api/v1/health'),
+      api.apiGet('/api/v1/pool-stats'),
+      api.apiPost('/api/v1/exec', { code: 'x=1' }),
+    ])
+    release()
+    await calls
+    expect(callsTo(fetchMock, '/auth/session')).toHaveLength(1)
+    for (const p of ['/api/v1/health', '/api/v1/pool-stats', '/api/v1/exec']) {
+      expect(headersOf(callsTo(fetchMock, p)[0][1])).toMatchObject({ 'X-CSRF-Token': 'csrf-token-123' })
+    }
+  })
 })

@@ -28,11 +28,23 @@ function errorText(text: string, status: number): string {
   return text || `HTTP ${status}`
 }
 
+// The one session-token request in flight, if any (GAS-583). Every caller that needs a token while it is
+// pending waits for the same request instead of sending its own, so a page that opens several views at once
+// asks the gateway once.
+let sessionInFlight: Promise<void> | null = null
+
 /**
  * Obtain a session/CSRF token and API Bearer token from the gateway.
- * Called once on app init and automatically refreshed before expiry.
+ * Called once on app init and automatically refreshed before expiry. Concurrent calls share one request.
  */
-export async function initSession(): Promise<void> {
+export function initSession(): Promise<void> {
+  if (!sessionInFlight) {
+    sessionInFlight = requestSession().finally(() => { sessionInFlight = null })
+  }
+  return sessionInFlight
+}
+
+async function requestSession(): Promise<void> {
   try {
     const res = await fetch(`${GATEWAY_URL}/auth/session`, {
       method: 'POST',

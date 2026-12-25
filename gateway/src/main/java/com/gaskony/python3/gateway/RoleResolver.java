@@ -123,6 +123,46 @@ class RoleResolver {
     }
 
     /**
+     * Who is signed in behind {@code req}, for the per-user run limit: {@code "<identity provider>/<user name>"}
+     * from the gateway's web session (the same session {@link #getRoles} reads), or empty when the request has
+     * no signed-in user (a caller holding only a session token, or no gateway session at all).
+     */
+    Optional<String> getUserKey(RequestContext req) {
+        if (req == null) {
+            return Optional.empty();
+        }
+        try {
+            Class<?> webUiSessionCls = Class.forName(
+                "com.inductiveautomation.ignition.gateway.web.session.WebUiSession");
+            Object sessionOpt = webUiSessionCls.getMethod("find", RequestContext.class).invoke(null, req);
+            if (!(sessionOpt instanceof Optional<?> session) || session.isEmpty()) {
+                return Optional.empty();
+            }
+            Object sessionObj = session.get();
+            Object userCtx = sessionObj.getClass().getMethod("getUserContext").invoke(sessionObj);
+            if (userCtx == null) {
+                return Optional.empty();
+            }
+            Object userOpt = userCtx.getClass().getMethod("getWebAuthUser").invoke(userCtx);
+            if (!(userOpt instanceof Optional<?> user) || user.isEmpty()) {
+                return Optional.empty();
+            }
+            Object name = user.get().getClass().getMethod("getUserName").invoke(user.get());
+            if (name == null || name.toString().isBlank()) {
+                return Optional.empty();
+            }
+            Object idpOpt = userCtx.getClass().getMethod("getIdp").invoke(userCtx);
+            String idp = (idpOpt instanceof Optional<?> o && o.isPresent()) ? String.valueOf(o.get()) : "";
+            return Optional.of(idp + "/" + name);
+        } catch (ClassNotFoundException missing) {
+            return Optional.empty();
+        } catch (Exception e) {
+            logger.debug("Failed to resolve the signed-in user via WebUiSession: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
+    /**
      * Role names that count as a gateway administrator for this module (pool size, and everything an
      * author may do). Default {@value #ADMIN_ROLE}; a gateway whose identity provider names its roles
      * differently sets {@code -Dignition.python3.roles.admin=Role1,Role2} (or

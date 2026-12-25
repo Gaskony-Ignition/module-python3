@@ -17,6 +17,15 @@ async function createRole(page, url, role) {
   await page.locator('.ia-data-grid-row').filter({ hasText: role }).first().waitFor();
 }
 
+// The role, created unless the gateway already has it (suites that run alone or after another suite made it).
+async function ensureRole(page, url, role) {
+  await openManage(page, url);
+  await page.getByText('Roles', { exact: true }).click();
+  await page.locator('.ia-data-grid-row').first().waitFor();
+  const have = await page.locator('.ia-data-grid-row').filter({ has: page.getByText(role, { exact: true }) }).count();
+  if (!have) await createRole(page, url, role);
+}
+
 async function createUser(page, url, username, password, roles = []) {
   await openManage(page, url);
   await page.getByRole('button', { name: 'Create User', exact: true }).click();
@@ -30,10 +39,11 @@ async function createUser(page, url, username, password, roles = []) {
     const row = page.locator('.ia-data-grid-row').filter({ hasText: username }).first();
     await row.getByLabel('show-more-button').click();
     await page.locator("li[data-label='Assign Roles']").click();
-    for (const r of roles) await page.getByText(r, { exact: true }).click();
+    // the roles to tick are in the dialog's #groups-input-group; the users grid behind it may show the same role name
+    for (const r of roles) await page.locator('#groups-input-group').getByText(r, { exact: true }).click();
     await page.getByRole('button', { name: 'Save Changes' }).click();
     await page.getByText('Edit ' + username).waitFor({ state: 'detached' });
   }
 }
 
-module.exports = { createRole, createUser };
+module.exports = { createRole, ensureRole, createUser };

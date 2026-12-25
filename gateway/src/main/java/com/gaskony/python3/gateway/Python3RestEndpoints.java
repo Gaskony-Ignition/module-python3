@@ -19,7 +19,6 @@ import java.security.MessageDigest;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * REST API endpoints for Python 3 Integration module.
@@ -52,7 +51,7 @@ public final class Python3RestEndpoints {
      */
     static volatile EndpointContext activeContext;
 
-    // Security: Rate limiting (100 requests per minute per user)
+    // Security: run limit (100 runs a minute per signed-in user; per address for a caller with no user)
     private static final int RATE_LIMIT_PER_MINUTE = 100;
     private static final int MAX_RATE_LIMITERS = 10_000;  // v2.15.9: Prevent memory leak
     private static final Map<String, RateLimiter> USER_RATE_LIMITERS = new ConcurrentHashMap<>();
@@ -70,28 +69,30 @@ public final class Python3RestEndpoints {
     }
 
     /**
-     * Simple rate limiter to prevent abuse
+     * One caller's run count for the current minute (fixed window).
      */
-    private static class RateLimiter {
-        private final AtomicInteger requestCount = new AtomicInteger(0);
-        private long windowStart = System.currentTimeMillis();
-        private static final long WINDOW_MS = 60000; // 1 minute
+    static class RateLimiter {
+        private int requestCount;
+        private long windowStart;
+        static final long WINDOW_MS = 60000; // 1 minute
 
-        public synchronized boolean allowRequest() {
-            long now = System.currentTimeMillis();
-
-            // Reset window if expired
-            if (now - windowStart > WINDOW_MS) {
-                requestCount.set(0);
-                windowStart = now;
-            }
-
-            int count = requestCount.incrementAndGet();
-            return count <= RATE_LIMIT_PER_MINUTE;
+        RateLimiter(long now) {
+            this.windowStart = now;
         }
 
-        public synchronized int getRemainingRequests() {
-            return Math.max(0, RATE_LIMIT_PER_MINUTE - requestCount.get());
+        synchronized boolean allowRequest(long now) {
+            if (now - windowStart >= WINDOW_MS) {
+                requestCount = 0;
+                windowStart = now;
+            }
+            requestCount++;
+            return requestCount <= RATE_LIMIT_PER_MINUTE;
+        }
+
+        /** Whole seconds until this caller's window ends (at least 1), for {@code Retry-After}. */
+        synchronized long retryAfterSeconds(long now) {
+            long ms = WINDOW_MS - (now - windowStart);
+            return Math.max(1, (ms + 999) / 1000);
         }
     }
 
@@ -146,43 +147,63 @@ public final class Python3RestEndpoints {
      * @return GRANTED (security enforced via security modes, not access control)
      */
     static RouteAccess checkExecutePermission(RequestContext req) {
-        // v3.5.2: Require Gateway authentication
-        if (!isGatewayAuthenticated(req)) {
-            return RouteAccess.UNAUTHORIZED;
-        }
-
-        // Rate limiting still applies
-        String clientId = getClientId(req);
-        RateLimiter limiter = USER_RATE_LIMITERS.computeIfAbsent(clientId, k -> {
-            // v2.15.9: Prevent unbounded growth - clear oldest entries if limit reached
-            if (USER_RATE_LIMITERS.size() >= MAX_RATE_LIMITERS) {
-                logger.warn("Rate limiter map size limit reached ({}), clearing half", MAX_RATE_LIMITERS);
-                // Remove first half of entries (oldest in iteration order)
-                int toRemove = MAX_RATE_LIMITERS / 2;
-                USER_RATE_LIMITERS.keySet().stream().limit(toRemove).forEach(USER_RATE_LIMITERS::remove);
-            }
-            return new RateLimiter();
-        });
-
-        if (!limiter.allowRequest()) {
-            logger.warn("Rate limit exceeded for client: {}", clientId);
-            // Note: RouteAccess doesn't have DENIED - throw exception to prevent access
-            throw new SecurityException("Rate limit exceeded. Maximum " + RATE_LIMIT_PER_MINUTE + " requests per minute.");
-        }
-
-        return RouteAccess.GRANTED;
+        // v3.5.2: Require Gateway authentication. The run limit is applied by runLimited() around the handler,
+        // where the response is at hand: an access check can only grant or refuse, and a refusal thrown from
+        // here reached the caller as an HTTP 500.
+        return isGatewayAuthenticated(req) ? RouteAccess.GRANTED : RouteAccess.UNAUTHORIZED;
     }
 
     /**
-     * Get a client identifier for rate limiting.
-     * Uses IP address as identifier.
-     *
-     * @param req The request context
-     * @return Client identifier
+     * Who a run is counted against (GAS-583): the signed-in user when the request carries a gateway session
+     * ({@code user:<identity provider>/<name>}), so users behind one reverse proxy each have their own 100 runs
+     * a minute; otherwise the remote address ({@code addr:<address>}), for a caller holding only a session token.
      */
     static String getClientId(RequestContext req) {
+        java.util.Optional<String> user = roleResolver.getUserKey(req);
+        if (user.isPresent()) {
+            return "user:" + user.get();
+        }
         String remoteAddr = req.getRequest().getRemoteAddr();
-        return remoteAddr != null ? remoteAddr : "unknown";
+        return "addr:" + (remoteAddr != null ? remoteAddr : "unknown");
+    }
+
+    /** Clock for the run limit; a test hook replaces it. */
+    static volatile java.util.function.LongSupplier rateClock = System::currentTimeMillis;
+
+    /** Test hook: forget every caller's count. */
+    static void resetRateLimitsForTesting() {
+        USER_RATE_LIMITERS.clear();
+    }
+
+    /**
+     * The run limit, checked before the handler runs: over 100 runs in a caller's minute answers HTTP 429 with a
+     * {@code Retry-After} header (seconds until the caller's minute ends) and an error body naming the limit.
+     */
+    static com.inductiveautomation.ignition.gateway.dataroutes.RouteHandler runLimited(
+            com.inductiveautomation.ignition.gateway.dataroutes.RouteHandler handler) {
+        return (req, res) -> {
+            String clientId = getClientId(req);
+            long now = rateClock.getAsLong();
+            RateLimiter limiter = USER_RATE_LIMITERS.computeIfAbsent(clientId, k -> {
+                // v2.15.9: Prevent unbounded growth - clear oldest entries if limit reached
+                if (USER_RATE_LIMITERS.size() >= MAX_RATE_LIMITERS) {
+                    logger.warn("Rate limiter map size limit reached ({}), clearing half", MAX_RATE_LIMITERS);
+                    int toRemove = MAX_RATE_LIMITERS / 2;
+                    USER_RATE_LIMITERS.keySet().stream().limit(toRemove).forEach(USER_RATE_LIMITERS::remove);
+                }
+                return new RateLimiter(now);
+            });
+            if (!limiter.allowRequest(now)) {
+                long retry = limiter.retryAfterSeconds(now);
+                logger.warn("Rate limit exceeded for {} (retry in {} s)", clientId, retry);
+                applySecurityHeaders(res);
+                res.setStatus(429);
+                res.setHeader("Retry-After", Long.toString(retry));
+                return ApiResponse.error("Rate limit exceeded: at most " + RATE_LIMIT_PER_MINUTE
+                        + " runs a minute per user. Try again in " + retry + " s.");
+            }
+            return handler.handle(req, res);
+        };
     }
 
     /**
@@ -349,6 +370,11 @@ public final class Python3RestEndpoints {
     /** Test hook, as {@link ExecutionHandlers#setRoleResolverForTesting}. Pass null to restore. */
     static void setRoleResolverForTesting(RoleResolver resolver) {
         roleResolver = (resolver != null) ? resolver : RoleResolver.getDefault();
+    }
+
+    /** Test hook: the role resolver in use. */
+    static RoleResolver roleResolverForTesting() {
+        return roleResolver;
     }
 
     /** The sentence shown to a user who lacks the role, naming the roles that would work. */
@@ -719,7 +745,7 @@ public final class Python3RestEndpoints {
 
         // POST /data/python3integration/api/v1/exec - Execute Python code
         routes.newRoute(ApiEndpoints.ROUTE_EXEC)
-            .handler(exec::handleExec)
+            .handler(runLimited(exec::handleExec))
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
@@ -727,7 +753,7 @@ public final class Python3RestEndpoints {
 
         // POST /data/python3integration/api/v1/eval - Evaluate Python expression
         routes.newRoute(ApiEndpoints.ROUTE_EVAL)
-            .handler(exec::handleEval)
+            .handler(runLimited(exec::handleEval))
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
@@ -735,7 +761,7 @@ public final class Python3RestEndpoints {
 
         // POST /data/python3integration/api/v1/call-module - Call Python module function
         routes.newRoute(ApiEndpoints.ROUTE_CALL_MODULE)
-            .handler(exec::handleCallModule)
+            .handler(runLimited(exec::handleCallModule))
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
@@ -743,7 +769,7 @@ public final class Python3RestEndpoints {
 
         // POST /data/python3integration/api/v1/call-script - Call saved Python script
         routes.newRoute(ApiEndpoints.ROUTE_CALL_SCRIPT)
-            .handler(exec::handleCallScript)
+            .handler(runLimited(exec::handleCallScript))
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
@@ -807,7 +833,7 @@ public final class Python3RestEndpoints {
 
         // GET /data/python3integration/api/v1/example - Run example test
         routes.newRoute(ApiEndpoints.ROUTE_EXAMPLE)
-            .handler(exec::handleExample)
+            .handler(runLimited(exec::handleExample))
             .method(HttpMethod.GET)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
@@ -815,7 +841,7 @@ public final class Python3RestEndpoints {
 
         // POST /data/python3integration/api/v1/check-syntax - Check Python syntax
         routes.newRoute(ApiEndpoints.ROUTE_CHECK_SYNTAX)
-            .handler(exec::handleCheckSyntax)
+            .handler(runLimited(exec::handleCheckSyntax))
             .method(HttpMethod.POST)
             .type(RouteGroup.TYPE_JSON)
             .accessControl(Python3RestEndpoints::checkExecutePermission)  // AUTH + RATE LIMIT
