@@ -254,13 +254,15 @@ test('IDE: Overwrite after a refusal does not bring back a script deleted while 
   };
   page.on('dialog', onDialog);
   // The click is not awaited first: it does not finish while the confirm is open, and its own timeout would hide the handler's error.
-  const clicked = page.getByRole('button', { name: 'Save script' }).click().then(() => null, (e) => e);
+  // A click that fails (no button, a disabled one) ends the wait too, and its error is the one reported.
+  let clickError = null;
+  const clicked = page.getByRole('button', { name: 'Save script' }).click().catch((e) => { clickError = e; });
   try {
-    await env.waitFor(() => handlerError || asked.length >= 2, 'the confirm, then the refusal');
+    await env.waitFor(() => clickError || handlerError || asked.length >= 2, 'the confirm, then the refusal');
   } finally { page.off('dialog', onDialog); }
-  if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
-  const clickError = await clicked;
   if (clickError) throw clickError;
+  if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
+  await clicked;
   assert.match(asked[0], /changed by someone else/);
   assert.match(asked[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));
