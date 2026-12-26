@@ -9,6 +9,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileVisitor;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -26,6 +28,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -80,6 +83,17 @@ public class Python3ScriptRepository {
         this.eventHook = hook;
     }
 
+    /**
+     * Test seam: a path the walk treats as unreadable, as if the gateway user could not read it (root reads every folder, so a
+     * chmod alone cannot show this in a root test run). A folder it matches fails like a {@code 000} folder, a file like one in
+     * a folder that cannot be searched. Used by both the scan and the watcher's registration.
+     */
+    private volatile Predicate<Path> unreadableForTesting;
+
+    void setUnreadableForTesting(Predicate<Path> unreadable) {
+        this.unreadableForTesting = unreadable;
+    }
+
     private WatchService watchService;
     /** The scripts folder's parent, watched only for the scripts folder itself being removed or made again. */
     private WatchKey rootParentKey;
@@ -93,6 +107,12 @@ public class Python3ScriptRepository {
      * @throws IOException if the directory cannot be created
      */
     public Python3ScriptRepository(Path baseDirectory) throws IOException {
+        this(baseDirectory, null);
+    }
+
+    /** As above, with the {@link #setUnreadableForTesting} seam already set for the startup scan and watcher. */
+    Python3ScriptRepository(Path baseDirectory, Predicate<Path> unreadableForTesting) throws IOException {
+        this.unreadableForTesting = unreadableForTesting;
         this.scriptsDirectory = baseDirectory.resolve("scripts");
         this.legacyIndexFile = scriptsDirectory.resolve("index.json");
 
@@ -650,9 +670,9 @@ public class Python3ScriptRepository {
      * A folder or file below the root that cannot be read is warned about and skipped, like an unreadable script, and the rest
      * of the tree is still scanned; only a root that cannot be read fails the scan.
      */
-    private static List<Path> pyFilesUnder(Path root) throws IOException {
+    private List<Path> pyFilesUnder(Path root) throws IOException {
         List<Path> found = new ArrayList<>();
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        walk(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                 if (file.toString().endsWith(PY_EXT)) {
@@ -685,6 +705,46 @@ public class Python3ScriptRepository {
             }
         });
         return found;
+    }
+
+    /**
+     * {@link Files#walkFileTree}, but a path the {@link #unreadableForTesting} seam matches fails the way the JDK walker reports
+     * one it cannot read: {@code visitFileFailed} with an {@link AccessDeniedException}, and a folder's subtree is not entered.
+     */
+    private void walk(Path root, FileVisitor<Path> visitor) throws IOException {
+        Predicate<Path> unreadable = unreadableForTesting;
+        if (unreadable == null) {
+            Files.walkFileTree(root, visitor);
+            return;
+        }
+        Files.walkFileTree(root, new FileVisitor<>() {
+            @Override
+            public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
+                if (unreadable.test(dir)) {
+                    FileVisitResult r = visitor.visitFileFailed(dir, new AccessDeniedException(dir.toString()));
+                    return r == FileVisitResult.CONTINUE ? FileVisitResult.SKIP_SUBTREE : r;
+                }
+                return visitor.preVisitDirectory(dir, attrs);
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
+                if (unreadable.test(file)) {
+                    return visitor.visitFileFailed(file, new AccessDeniedException(file.toString()));
+                }
+                return visitor.visitFile(file, attrs);
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                return visitor.visitFileFailed(file, e);
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
+                return visitor.postVisitDirectory(dir, e);
+            }
+        });
     }
 
     /** Files hidden because another file in the same folder differs from them only by case; shown on Diagnostics. */
@@ -819,7 +879,7 @@ public class Python3ScriptRepository {
     }
 
     private void registerAll(Path root) throws IOException {
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+        walk(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
                 try {

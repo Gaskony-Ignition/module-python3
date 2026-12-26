@@ -9,15 +9,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 /**
  * A folder the gateway user cannot read (a copy made by another user, a wrong chmod) used to stop the whole scan, and the
- * empty result replaced the index: every saved script vanished from the list and from callScript. Root reads every folder,
- * so these run only as an ordinary user, the way the gateway runs.
+ * empty result replaced the index: every saved script vanished from the list and from callScript. As an ordinary user, the
+ * way the gateway runs, each test takes the permission away for real. Root reads every folder whatever its mode, so as root
+ * the same path is made unreadable through the repository's test seam instead: every test runs, and none is skipped.
  */
 class ScriptScanUnreadableTest {
 
@@ -25,11 +28,21 @@ class ScriptScanUnreadableTest {
     Python3ScriptRepository repo;
     Path scripts;
     Path locked;
+    final Set<Path> unreadable = ConcurrentHashMap.newKeySet();
 
     @BeforeEach
     void open() throws Exception {
         repo = new Python3ScriptRepository(dir);
         scripts = dir.resolve("scripts");
+        repo.setUnreadableForTesting(unreadable::contains);
+    }
+
+    /** Sets {@code mode} on {@code target}; if that did not take {@code readable} away (root), the seam fails {@code failing}. */
+    private void takeAway(Path target, String mode, Predicate<Path> readable, Path failing) throws Exception {
+        Files.setPosixFilePermissions(target, PosixFilePermissions.fromString(mode));
+        if (readable.test(target)) {
+            unreadable.add(failing);
+        }
     }
 
     @AfterEach
@@ -48,8 +61,7 @@ class ScriptScanUnreadableTest {
         locked = scripts.resolve("Locked");
         Files.createDirectories(locked);
         Files.writeString(locked.resolve("hidden.py"), "result=2");
-        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("---------"));
-        assumeFalse(Files.isReadable(locked), "running as root, which reads every folder");
+        takeAway(locked, "---------", Files::isReadable, locked);
 
         repo.saveScript("added", "result=3", "", "me", "Open", "1.0", "");   // rescans the tree
 
@@ -63,8 +75,7 @@ class ScriptScanUnreadableTest {
         Files.createDirectories(locked);
         Files.writeString(locked.resolve("hidden.py"), "result=2");
         // listable but not searchable: the walk finds the names but cannot read their attributes
-        Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("r--r--r--"));
-        assumeFalse(Files.isExecutable(locked), "running as root, which reads every folder");
+        takeAway(locked, "r--r--r--", Files::isExecutable, locked.resolve("hidden.py"));
 
         repo.saveScript("added", "result=3", "", "me", "Open", "1.0", "");
 
@@ -75,8 +86,7 @@ class ScriptScanUnreadableTest {
     void aScanThatCannotReadTheRootKeepsTheScriptsAlreadyLoaded() throws Exception {
         repo.saveScript("kept", "result=1", "", "me", "Open", "1.0", "");
         // the root can be passed through but not listed, so the save can still write into Open
-        Files.setPosixFilePermissions(scripts, PosixFilePermissions.fromString("-wx------"));
-        assumeFalse(Files.isReadable(scripts), "running as root, which reads every folder");
+        takeAway(scripts, "-wx------", Files::isReadable, scripts);
 
         repo.saveScript("added", "result=3", "", "me", "Open", "1.0", "");
 
