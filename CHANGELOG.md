@@ -66,6 +66,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   path was fine). The scan, the watcher and the tree checks now work from the folder's real path, found again at every rescan,
   so a scripts folder removed and made again as a link, or replaced by a link while the gateway runs, is followed too.
   `ScriptsFolderLinkTest` (at start, a script added later, a save, replaced by a link while running, made again as a link).
+- **A module shutdown that lands during a watcher pass logs no warning.** If the repository closed while a pass was cancelling a
+  watch key or registering a folder, the closed watch service's `ClosedWatchServiceException` was logged as "Script watcher pass
+  failed" with a stack trace at every such shutdown. It is now treated as the shutdown it is: the thread ends with no warning.
+  `ScriptWatcherPassTest` closes the repository inside a pass and checks nothing is logged at warn level or above.
 - **A folder moved out of the tree and left as a link at its old name is no longer watched.** The check that cancels a watch
   outside the tree reads the folder without following links; `ScriptWatcherMoveTest` now fails if it follows one.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
