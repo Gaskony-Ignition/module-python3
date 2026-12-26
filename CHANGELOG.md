@@ -47,6 +47,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **A delete no longer races a save into the same folder.** A delete that empties a folder removes it, and it did so outside
   the lock a save holds: a save into that folder at the same moment could fail (`NoSuchFileException`), or the delete reported a
   `DirectoryNotEmptyException` after its files were already gone. A delete now takes the same lock. `ScriptWatcherChurnTest`.
+- **A scripts folder removed and made again is watched again.** Nothing inside the tree reports the scripts folder itself
+  being made, so after `scripts/` was removed and made again the watcher saw nothing until the module restarted. Its parent is now
+  watched for that one name, and the new folder is registered and rescanned. `ScriptWatcherMoveTest`.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is

@@ -81,6 +81,8 @@ public class Python3ScriptRepository {
     }
 
     private WatchService watchService;
+    /** The scripts folder's parent, watched only for the scripts folder itself being removed or made again. */
+    private WatchKey rootParentKey;
     private Thread watcherThread;
     private volatile boolean watching;
 
@@ -802,6 +804,9 @@ public class Python3ScriptRepository {
     private void startWatcher() {
         try {
             watchService = scriptsDirectory.getFileSystem().newWatchService();
+            // a scripts folder removed and made again is a new folder: nothing inside the tree reports its creation
+            rootParentKey = scriptsDirectory.getParent().register(watchService,
+                    StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE);
             registerAll(scriptsDirectory);
             watching = true;
             watcherThread = new Thread(this::watchLoop, "python3-scripts-watcher");
@@ -881,6 +886,9 @@ public class Python3ScriptRepository {
                 }
                 if (!(event.context() instanceof Path)) {
                     continue;
+                }
+                if (key == rootParentKey && !scriptsDirectory.getFileName().equals(event.context())) {
+                    continue;   // something else beside the scripts folder
                 }
                 // not only a script or its meta: a folder moved out of the tree reports one ENTRY_DELETE, for the folder,
                 // and nothing for the scripts in it

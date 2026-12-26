@@ -8,8 +8,10 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -65,6 +67,26 @@ class ScriptWatcherMoveTest {
         }
         Files.writeString(sub.resolve("deep.py"), "result=2");
         waitFor(() -> repo.loadScriptByPath("RenB/Sub/deep") != null, "a script in the renamed folder's new subfolder is loaded");
+    }
+
+    @Test
+    void theScriptsFolderRemovedAndMadeAgainIsWatched() throws Exception {
+        Path first = scripts.resolve("Top").resolve("first.py");
+        Files.createDirectories(first.getParent());
+        Files.writeString(first, "result=1");
+        waitFor(() -> repo.loadScriptByPath("Top/first") != null, "the script is loaded");
+
+        try (Stream<Path> s = Files.walk(scripts)) {
+            for (Path p : (Iterable<Path>) s.sorted(Comparator.reverseOrder())::iterator) {
+                Files.delete(p);
+            }
+        }
+        waitFor(() -> repo.loadScriptByPath("Top/first") == null, "the removed folder's script is dropped");
+
+        Path back = scripts.resolve("Back").resolve("back.py");
+        Files.createDirectories(back.getParent());
+        Files.writeString(back, "result=2");
+        waitFor(() -> repo.loadScriptByPath("Back/back") != null, "a script in the scripts folder made again is loaded");
     }
 
     private static boolean watcherIsIn(String method) {
