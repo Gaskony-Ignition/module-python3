@@ -47,7 +47,7 @@ release decision.
 syntax-highlighted, run against the same warm process pool as the Web UI — the
 Output pane shows what the run printed, then the result it returned, as JSON.*
 
-![Project Browser showing the module's own "Python 3 Scripts" tree node below the built-in Sequential Function Charts and Scripting nodes, with a Reports folder (weekly_rollup, daily_summary), a Fixture folder and a Demos folder (word_count, ProductionStats, fizzbuzz)](docs/images/designer-project-browser-tree.png)
+![Project Browser showing the module's own "Python 3 Scripts" tree node, with a Reports folder (weekly_rollup, daily_summary), a Fixture folder and a Demos folder (word_count, ProductionStats, fizzbuzz, hello_pool)](docs/images/designer-project-browser-tree.png)
 *Python 3 Scripts is a node in the Designer's Project Browser, alongside built-in nodes such as Scripting and Sequential
 Function Charts, with its own tree icon and folders. Its right-click menu (not shown) has New Script, New Folder, Refresh and Open
 Script Console.*
