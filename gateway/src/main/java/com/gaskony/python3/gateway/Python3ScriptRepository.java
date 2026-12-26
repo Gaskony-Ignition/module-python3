@@ -60,11 +60,20 @@ public class Python3ScriptRepository {
     private static final String PY_EXT = ".py";
     private static final String META_EXT = ".meta.json";
 
-    private final Path scriptsDirectory;
+    /** The scripts folder as configured: {@code <base>/scripts}, which may itself be a symbolic link to a folder. */
+    private final Path scriptsPath;
+
+    /**
+     * The scripts folder's real path, which every walk, watch and tree check works from. The walk does not follow links, so
+     * from a {@code scripts} that is a link it visited the root as a file: no script was listed and none was watched. Set at
+     * start and again at each rescan (see {@link #refreshScriptsDirectory}), so a scripts folder made again later, or
+     * replaced by a link while the gateway runs, is followed too. Changed only under this object's lock.
+     */
+    private volatile Path scriptsDirectory;
 
     /** The module's data folder (data/python3-integration); scripts live in its scripts/ subfolder. */
     public Path getBaseDirectory() {
-        return scriptsDirectory.getParent();
+        return scriptsPath.getParent();
     }
 
     private final Path legacyIndexFile;
@@ -119,10 +128,11 @@ public class Python3ScriptRepository {
     /** As above, with the {@link #setUnreadableForTesting} seam already set for the startup scan and watcher. */
     Python3ScriptRepository(Path baseDirectory, Predicate<Path> unreadableForTesting) throws IOException {
         this.unreadableForTesting = unreadableForTesting;
-        this.scriptsDirectory = baseDirectory.resolve("scripts");
-        this.legacyIndexFile = scriptsDirectory.resolve("index.json");
+        this.scriptsPath = baseDirectory.toAbsolutePath().resolve("scripts");
+        this.legacyIndexFile = scriptsPath.resolve("index.json");
 
-        Files.createDirectories(scriptsDirectory);
+        Files.createDirectories(scriptsPath);
+        refreshScriptsDirectory();
 
         migrateLegacyIndexIfPresent();
         reloadFromDisk();
@@ -628,6 +638,26 @@ public class Python3ScriptRepository {
     // Disk <-> memory
     // ========================================================================
 
+    /**
+     * Points {@link #scriptsDirectory} at the scripts folder's real path, or at the configured path while it does not exist
+     * (a scan of a missing root finds nothing). Keys registered under an earlier real path then fail the tree check and are
+     * cancelled, and the re-register that follows watches the folder the path names now.
+     */
+    private synchronized void refreshScriptsDirectory() {
+        Path real;
+        try {
+            real = scriptsPath.toRealPath();
+        } catch (IOException e) {
+            real = scriptsPath;
+        }
+        if (!real.equals(scriptsDirectory)) {
+            if (scriptsDirectory != null) {
+                logger.info("Scripts folder {} is now {}", scriptsPath, real);
+            }
+            scriptsDirectory = real;
+        }
+    }
+
     /** Rebuilds the in-memory index by scanning every {@code .py} file under the tree. */
     private synchronized void reloadFromDisk() {
         Map<String, SavedScript> rebuilt = new HashMap<>();
@@ -869,9 +899,10 @@ public class Python3ScriptRepository {
 
     private void startWatcher() {
         try {
-            watchService = scriptsDirectory.getFileSystem().newWatchService();
-            // a scripts folder removed and made again is a new folder: nothing inside the tree reports its creation
-            rootParentKey = scriptsDirectory.getParent().register(watchService,
+            watchService = scriptsPath.getFileSystem().newWatchService();
+            // a scripts folder removed and made again is a new folder: nothing inside the tree reports its creation. The
+            // configured path's parent, not the real path's: a link replaced or made there is reported here
+            rootParentKey = scriptsPath.getParent().register(watchService,
                     StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE);
             registerAll(scriptsDirectory);
             watching = true;
@@ -1008,7 +1039,7 @@ public class Python3ScriptRepository {
                 if (!(event.context() instanceof Path)) {
                     continue;
                 }
-                if (key == rootParentKey && !scriptsDirectory.getFileName().equals(event.context())) {
+                if (key == rootParentKey && !scriptsPath.getFileName().equals(event.context())) {
                     continue;   // something else beside the scripts folder
                 }
                 // not only a script or its meta: a folder moved out of the tree reports one ENTRY_DELETE, for the folder,
@@ -1042,6 +1073,7 @@ public class Python3ScriptRepository {
             // for a folder: a folder renamed in the tree keeps its old WatchKey, whose watchable() still names the old path,
             // so an event in it cannot be resolved to a real path, and the drain can swallow a folder's create event.
             // Registering a folder already watched is harmless.
+            refreshScriptsDirectory();
             cancelKeysOutsideTheTree();
             try {
                 registerAll(scriptsDirectory);
