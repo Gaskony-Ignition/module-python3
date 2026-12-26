@@ -50,14 +50,7 @@ public class Python3Executor {
     static final ToNumberStrategy PYTHON_NUMBERS = in -> toJavaNumber(in.nextString());
 
     static Number toJavaNumber(String s) {
-        if (s.matches("-?\\d+")) {
-            java.math.BigInteger big = new java.math.BigInteger(s);
-            if (big.bitLength() < 32) {
-                return big.intValue();
-            }
-            return big.bitLength() < 64 ? (Number) big.longValue() : big;
-        }
-        return Double.parseDouble(s);
+        return com.gaskony.python3.PythonNumbers.toJavaNumber(s);
     }
 
     private static final Gson GSON = new GsonBuilder()

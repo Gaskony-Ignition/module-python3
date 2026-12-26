@@ -38,8 +38,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   no longer pale on pale.
 - **Python ints come back as ints.** The gateway read every number from the Python bridge as a Double, so `{'days': 30}`
   reached Jython callers, the REST API and the Designer as `days=30.0`. Ints are now Integer (Long or BigInteger when
-  larger) and floats stay Double. The Designer Console and the REST `result` field show a non-string result as JSON
-  (`{"days":30}`) rather than Java's `{days=30}`.
+  larger) and floats stay Double, in gateway scope and in the Designer and Vision `system.python3.*` alike. A Jython
+  script that divides such a result now divides whole (`30 / 7` is `4`); write `30 / 7.0` for a fraction. The Designer
+  Console and the REST `result` field show a non-string result as JSON (`{"days":30}`) rather than Java's `{days=30}`.
 - **The Dashboard fits 1366x640.** Its cards wrapped three to a row, so Execution Metrics sat alone on a second row, the
   "Python found" banner was cut at the bottom and Quick Actions were below the fold. The four cards now share one row (wider
   screens leave the room beside them rather than stretch them), the banner wraps a long path whole, and while Python is

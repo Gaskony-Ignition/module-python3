@@ -120,7 +120,7 @@ public class Python3ClientFunctions {
         return new JsonPrimitive(o.toString());
     }
 
-    /** Numbers come back as Double, as they do from a gateway-scope call. */
+    /** Numbers come back as they do from a gateway-scope call: an int as Integer (Long, BigInteger), a float as Double. */
     static Object fromJson(JsonElement e) {
         if (e == null || e.isJsonNull()) {
             return null;
@@ -131,7 +131,7 @@ public class Python3ClientFunctions {
                 return p.getAsBoolean();
             }
             if (p.isNumber()) {
-                return p.getAsDouble();
+                return PythonNumbers.toJavaNumber(p.getAsString());
             }
             return p.getAsString();
         }

@@ -27,7 +27,25 @@ class ClientFunctionsJsonTest {
         ArgumentCaptor<String> sent = ArgumentCaptor.forClass(String.class);
         verify(rpc).scriptingCall(eq("callScript"), sent.capture());
         assertThat(sent.getValue()).isEqualTo("[\"F/s\",[1,\"two\"],{\"k\":3},\"3.12\"]");
-        assertThat(r).isEqualTo(Map.of("a", java.util.Arrays.asList(1.0, 2.5, "x", null, true)));
+        assertThat(r).isEqualTo(Map.of("a", java.util.Arrays.asList(1, 2.5, "x", null, true)));
+    }
+
+    @Test
+    void numbersComeBackOfTheSameKindAsInAGatewayScopeCall() throws Exception {
+        Python3Rpc rpc = mock(Python3Rpc.class);
+        when(rpc.scriptingCall(eq("exec"), anyString())).thenReturn(
+            "{\"success\":true,\"result\":{\"days\":30,\"neg\":-7,\"big\":1099511627776,"
+                + "\"huge\":1180591620717411303424,\"whole\":30.0,\"ratio\":0.5,\"flag\":false,\"none\":null}}");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> m = (Map<String, Object>) new Python3ClientFunctions(() -> rpc).exec("x");
+        assertThat(m.get("days")).isInstanceOf(Integer.class).isEqualTo(30);
+        assertThat(m.get("neg")).isInstanceOf(Integer.class).isEqualTo(-7);
+        assertThat(m.get("big")).isInstanceOf(Long.class).isEqualTo(1L << 40);
+        assertThat(m.get("huge")).isEqualTo(java.math.BigInteger.TWO.pow(70));
+        assertThat(m.get("whole")).isInstanceOf(Double.class).isEqualTo(30.0);
+        assertThat(m.get("ratio")).isEqualTo(0.5);
+        assertThat(m.get("flag")).isEqualTo(Boolean.FALSE);
+        assertThat(m).containsEntry("none", null);
     }
 
     @Test

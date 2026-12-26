@@ -5,7 +5,9 @@ event scripts, and the gateway scope of a project script library), in the Design
 Vision client scripts (those two scopes have not yet been run against a real Designer or Vision client). In the Designer and Vision client, `exec`, `eval`, `callModule` and `callScript` run on the
 gateway over the module's authenticated channel and return the same values.
 
-Numbers come back as floats (`42.0`), lists as lists, dicts as dicts, anything else as text.
+Numbers come back as Python wrote them, in every scope: an int as an int (`42`; a long when it is larger), a float as a
+float (`0.5`, `30.0`). Lists come back as lists, dicts as dicts, `True`/`False` as booleans, `None` as `None`, anything else
+as text. In Jython 2.7 `/` on two ints divides whole (`30 / 7` is `4`): write `30 / 7.0` or `float(x) / 7` for a fraction.
 
 | Function | What it does |
 | --- | --- |
