@@ -59,17 +59,40 @@ function crop(file, x, y, w, h) {
         await dz.tap(tools);
         const item = await dz.waitFor(async () => (await dz.find('', 'JMenuItem', '^Python 3 Script Console v')).find((x) => x.showing), 10000, 'the menu item');
         await dz.sleep(800);
-        crop('designer-tools-menu.png', tools.x - 4, 0, 560, item.y + 8 * item.h);
+        // the whole menu: down to the bottom of its last item and the popup's border, never through a row
+        const menuItems = (await dz.find('', 'JMenuItem')).filter((x) => x.showing && x.w > 0 && Math.abs(x.x - item.x) <= 4);
+        const menuBottom = Math.max(...menuItems.map((x) => x.y + x.h));
+        crop('designer-tools-menu.png', tools.x - 4, 0, 560, menuBottom + 6);
         dz.key('Escape');
 
         // Project Browser: the Python 3 Scripts node with Demos and Reports open, its own icons, beside the built-in nodes
         await dz.pbMenu('', 'Refresh');
         await dz.expandPb('Demos'); await dz.expandPb('Reports');
         await dz.sleep(800);
-        const rows = (await dz.probe('trees', dz.MAIN())).find((t) => /NavTree/.test(t.renderer)).rows;
-        const root = await dz.pbRow('');
-        const last = rows.filter((r) => r.depth >= root.depth + 1 && r.y > root.y).reduce((a, r) => (r.y > a.y ? r : a), root);
-        crop('designer-project-browser-tree.png', 0, root.y - 60, 340, last.y - root.y + 85);
+        // Whole rows only: the Project Browser panel is shorter than the tree, so scroll it (wheel) until the last row under
+        // Python 3 Scripts lies wholly inside the panel, then crop from the top of a whole row two above the root to the bottom
+        // of that last row. A row the panel cuts would read as a fault.
+        const navTree = async () => {
+          const t = (await dz.probe('trees', dz.MAIN())).find((x) => /NavTree/.test(x.renderer));
+          const c = (await dz.find(dz.MAIN(), 'JTree')).find((x) => x.showing && x.x === t.x && x.y === t.y);
+          const rows = t.rows;
+          const ri = rows.findIndex((r) => r.text === 'Python 3 Scripts');
+          let li = ri;
+          while (li + 1 < rows.length && rows[li + 1].depth > rows[ri].depth) li++;
+          return { rows, ri, li, top: c.visY, bottom: c.visY + c.visH, c };
+        };
+        let nt = await navTree();
+        for (let i = 0; i < 20 && nt.rows[nt.li].ry + nt.rows[nt.li].rh > nt.bottom; i++) {
+          dz.click(...dz.centre(nt.c), 5);
+          await dz.sleep(300);
+          nt = await navTree();
+        }
+        const lastRow = nt.rows[nt.li];
+        if (lastRow.ry + lastRow.rh > nt.bottom) throw new Error(`the Project Browser cannot show ${lastRow.text} whole`);
+        let fi = Math.max(0, nt.ri - 2);
+        while (nt.rows[fi].ry < nt.top) fi++;
+        const cropTop = nt.rows[fi].ry - 2;
+        crop('designer-project-browser-tree.png', 0, cropTop, 340, lastRow.ry + lastRow.rh + 2 - cropTop);
 
         // the Console: ProductionStats, side by side, run
         await dz.consoleOpen();
