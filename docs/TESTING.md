@@ -48,7 +48,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 663, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 669, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -297,6 +297,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
 | Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called); `ScriptWatcherMoveTest`, `ScriptWatcherChurnTest`, `ScriptWatcherPassTest`, `ScriptScanUnreadableTest` | Live, Unit |
 | Scripts folder that is a symbolic link (listed at start, scripts added later seen, saves land in the target, followed when the folder is made again or replaced by a link while running) | Background job | `ScriptsFolderLinkTest` | Unit |
+| Scripts link whose target changes (target removed and made again is listed, watched and saved into; a save just after a re-point lands in the new target; a dangling or looping link at start or while running keeps the repository, refuses a save clearly, and is picked up once it leads to a folder) and a save into a folder of the tree that is a link (refused, nothing written) | Background job, Script save | `ScriptsFolderLinkTargetTest` | Unit |
 | Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live |
 | Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live |
 | Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live |

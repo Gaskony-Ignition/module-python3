@@ -63,9 +63,28 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **A scripts folder that is a symbolic link is listed and watched.** When `data/python3-integration/scripts` was itself a
   link to a folder (scripts kept on another disk), the walk, which does not follow links, visited it as a file: no script was
   listed at start, none added later was seen, and a save into it went unlisted (5.0.0 behaved the same; a link higher up the
-  path was fine). The scan, the watcher and the tree checks now work from the folder's real path, found again at every rescan,
-  so a scripts folder removed and made again as a link, or replaced by a link while the gateway runs, is followed too.
-  `ScriptsFolderLinkTest` (at start, a script added later, a save, replaced by a link while running, made again as a link).
+  path was fine). The scan, the watcher and the tree checks now work from the folder's real path, found again at every rescan
+  and at the start of every save, delete and reload, so a scripts folder removed and made again as a link, or replaced by a link
+  while the gateway runs, is followed too. `ScriptsFolderLinkTest` (at start, a script added later, a save, replaced by a link
+  while running, made again as a link).
+- **A linked scripts folder whose target is removed and made again is listed and watched again.** With `scripts -> T`, removing
+  `T` dropped its scripts (correct), but when `T` was made again nothing reported it: only the link's own parent was watched. Its
+  scripts were not listed or watched until a restart, and a save wrote into `T` and reported success but stayed unlisted. The
+  parent of each link along the way, of the target and of the real path is now watched for those names (at the nearest folder
+  that exists, if the parent does not yet). `ScriptsFolderLinkTargetTest`.
+- **A save just after the scripts link is re-pointed lands in the new target.** The root changed only in the watcher's pass,
+  250 ms or more after the change: a save in between wrote into the old target, reported success, and vanished from the list
+  after the pass. Every save, delete and reload now finds the root again under the lock first. `ScriptsFolderLinkTargetTest`.
+- **A save into a folder of the tree that is itself a link is refused.** `scripts/Inner -> /elsewhere` and a save to folder
+  `Inner` wrote `/elsewhere/x.py`, reported success, and the script was never listed (the walk does not follow links). Such a
+  save is now refused with a message naming the linked folder, before anything is written; the folder's real path must also be
+  inside the real scripts folder after it is made. (Planting the link needs filesystem write, the trust boundary.)
+  `ScriptsFolderLinkTargetTest`.
+- **A dangling or looping scripts link no longer disables saved scripts for the whole run.** At start `Files.createDirectories`
+  threw `FileAlreadyExistsException` and the repository was never made, so every script route failed until a restart (5.0.0
+  the same). The repository now starts with one warning and lists nothing; a save is refused with what is wrong ("a symbolic
+  link that cannot be followed"), not a raw exception, at start or once a link starts to loop while running; and once the link
+  leads to a folder (its target made, or the loop mended) its scripts are loaded without a restart. `ScriptsFolderLinkTargetTest`.
 - **A module shutdown that lands during a watcher pass logs no warning.** If the repository closed while a pass was cancelling a
   watch key or registering a folder, the closed watch service's `ClosedWatchServiceException` was logged as "Script watcher pass
   failed" with a stack trace at every such shutdown. It is now treated as the shutdown it is: the thread ends with no warning.
