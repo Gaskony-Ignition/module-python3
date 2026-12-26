@@ -88,7 +88,9 @@ class ScriptWatcherPassTest {
                 throw new IllegalStateException("pass broken by the test");
             });
             Files.writeString(folder.resolve("thrown.py"), "result=2");
-            waitFor(() -> captured.toString(StandardCharsets.UTF_8).contains("pass broken by the test"), "the failed pass is logged");
+            // the warning's first line is written before its stack: wait for the stack too, or the log is read part-way
+            java.util.regex.Pattern withStack = java.util.regex.Pattern.compile("pass broken by the test\\R\\s+at ");
+            waitFor(() -> withStack.matcher(captured.toString(StandardCharsets.UTF_8)).find(), "the failed pass is logged");
         } finally {
             System.setErr(err);
         }
