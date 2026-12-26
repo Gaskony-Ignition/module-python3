@@ -79,13 +79,24 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   an empty target removed and made again at once, often with the same inode. The scripts path's own parent is still watched, so
   a change there is seen at once. A save never makes the root folder itself again, except a plain (not linked) scripts folder:
   a save landing between a swap's two renames used to make a new, empty `T` and write into it, so the deploy's second rename
-  failed or nested; it is now refused ("Nothing was saved: … was moved or removed while saving") and writes nothing. "Scripts
-  folder … was replaced by another folder" is logged only when it was, not for a folder only removed or made.
-  `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`.
+  failed or nested; it is now refused ("Nothing was saved: … was moved or removed while saving"). The root going later in the
+  save is refused the same way: both files are written through one open handle on the folder (on Linux), so they land together
+  wherever it is, and if afterwards it is not the folder at that path under the root, or the script is not listed, both are put
+  back as they were (removed, or their old content) before the refusal. No split, half-written or unlisted save is reported as
+  saved, and no script file is left written; a folder the save had just made may stay, empty, in the folder moved away. A save
+  never answers its caller with no script: a save that is written but cannot be listed (the scripts folder cannot be read) says
+  so ("Saved to …, but the scripts folder could not be read to list it"), so the REST and Designer save handlers no longer meet
+  a null (a `NullPointerException`, or `success: true` on one Designer path). "Scripts folder … was replaced by another
+  folder" is logged only when it was, not for a folder only removed or made. The legacy `index.json` migration makes folders
+  the same way and refuses a script in a linked folder (it wrote outside the tree), leaving `index.json` in place.
+  `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`, `ScriptsFolderSaveRaceTest`,
+  `LegacyIndexMigrationLinkTest`.
 - **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel
   does not report to inotify (NFS or SMB/CIFS edited from another host, FUSE, a Docker Desktop bind mount edited on the host side)
   is seen only after a save or delete through the module, a change of the scripts folder itself, or a restart; folders beyond
-  `fs.inotify.max_user_watches` are not watched. There is no tree polling. `docs/KNOWN_ISSUES.md`, README.
+  `fs.inotify.max_user_watches` are not watched. There is no tree polling. These were measured on Linux; on a macOS gateway the
+  JDK's watch service polls (about 10 s), and on Windows a folder has no file key, so a target swapped by two renames is not
+  seen there (a changed real path, the root removed, or a save still is). `docs/KNOWN_ISSUES.md`, README.
 - **A save just after the scripts link is re-pointed lands in the new target.** The root changed only in the watcher's pass,
   250 ms or more after the change: a save in between wrote into the old target, reported success, and vanished from the list
   after the pass. Every save, delete and reload now finds the root again under the lock first. `ScriptsFolderLinkTargetTest`.
