@@ -40,6 +40,40 @@ class ScriptWatcherPassTest {
     }
 
     @Test
+    void aCloseThatLandsDuringAPassLogsNoWarning() throws Exception {
+        Files.createDirectories(scripts.resolve("Open").resolve("Deeper"));
+        Files.writeString(scripts.resolve("Open").resolve("first.py"), "result=1");
+        waitFor(() -> repo.loadScriptByPath("Open/first") != null, "the script is loaded");
+
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            // the module shuts down while the pass registers the tree's folders: the register that follows meets a closed
+            // watch service, as a key's cancel does when close() lands between its check and the cancel
+            Thread[] watcher = new Thread[1];
+            AtomicBoolean closed = new AtomicBoolean();
+            repo.setUnreadableForTesting(p -> {
+                if (Thread.currentThread().getName().equals("python3-scripts-watcher") && closed.compareAndSet(false, true)) {
+                    watcher[0] = Thread.currentThread();
+                    repo.close();
+                }
+                return false;
+            });
+            Files.writeString(scripts.resolve("Open").resolve("trigger.py"), "result=2");
+            waitFor(closed::get, "a pass started and the repository was closed inside it");
+            watcher[0].join(8000);
+            assertThat(watcher[0].isAlive()).as("the watcher thread ended").isFalse();
+        } finally {
+            System.setErr(err);
+        }
+        String log = captured.toString(StandardCharsets.UTF_8);
+        assertThat(log.lines().filter(l -> l.contains(" WARN ") || l.contains(" ERROR ")))
+                .as("warnings and errors logged at shutdown, in:%n%s", log).isEmpty();
+        assertThat(log).as("the close itself is logged").contains("Python3ScriptRepository watcher stopped");
+    }
+
+    @Test
     void aPassThatThrowsIsLoggedWithItsStackAndItsFolderIsStillWatched() throws Exception {
         Path folder = scripts.resolve("Thrown");
         Files.createDirectories(folder);

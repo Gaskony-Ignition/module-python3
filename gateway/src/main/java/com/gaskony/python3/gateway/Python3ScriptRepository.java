@@ -13,6 +13,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitor;
 import java.nio.file.LinkOption;
 import java.nio.file.FileVisitResult;
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -1008,13 +1009,18 @@ public class Python3ScriptRepository {
             WatchKey key;
             try {
                 key = watchService.take();
-            } catch (InterruptedException | java.nio.file.ClosedWatchServiceException e) {
+            } catch (InterruptedException | ClosedWatchServiceException e) {
                 return;
             }
             try {
                 if (!handle(key)) {
                     return;
                 }
+            } catch (ClosedWatchServiceException e) {
+                // close() landed during the pass: a key's cancel, a folder's register or the drain met the closed service.
+                // That is the module shutting down, not a failed pass: no warning, and the thread ends.
+                logger.debug("Script watch service closed during a pass, watcher stopping");
+                return;
             } catch (RuntimeException e) {
                 // One bad pass must not end the thread: nothing outside the module would be noticed again until a restart.
                 logger.warn("Script watcher pass failed, still watching", e);
