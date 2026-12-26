@@ -5,7 +5,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -19,7 +23,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Changes to the scripts folder that keep its real path, or that only the watcher's tick sees: a linked target swapped in by
  * two renames, an empty target removed and made again, the tick under steady events beside the scripts folder, a plain
- * scripts folder replaced by a file, and the test hook seeing a tick's pass. Review r9 findings 1, 2, 3 and 5.
+ * scripts folder replaced by a file, and the test hook seeing a tick's pass (review r9 findings 1, 2, 3 and 5); a save
+ * during a two-rename swap, and the "replaced" log line (review r10 findings 1 and 2).
  */
 class ScriptsFolderSwapTest {
 
@@ -154,6 +159,71 @@ class ScriptsFolderSwapTest {
 
         waitFor(() -> repo.loadScriptByPath("inB") != null, "the tick's pass ran");
         assertThat(passes.get()).as("passes the hook saw").isEqualTo(1);
+    }
+
+    /** r10 finding 1: {@code mv T T.old} lands after a save found the root: the save is refused and makes no stray {@code T}. */
+    @Test
+    void aSaveDuringATwoRenameSwapMakesNoStrayTarget() throws Exception {
+        Path disk = Files.createDirectories(dir.resolve("disk"));
+        Path target = Files.createDirectories(disk.resolve("T"));
+        Files.writeString(target.resolve("a.py"), "result=1");
+        Path next = Files.createDirectories(disk.resolve("T.new"));
+        Files.writeString(next.resolve("b.py"), "result=2");
+        Path old = disk.resolve("T.old");
+        Files.createSymbolicLink(scripts, target);
+        repo = new Python3ScriptRepository(base);
+
+        repo.setAfterRootSyncHookForTesting(() -> {
+            try {
+                Files.move(target, old);   // the deploy's first rename, between the save's root check and its write
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("s0", "result=3", "", "me", "Sub", "1.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Nothing was saved").hasMessageContaining("was moved or removed while saving");
+        assertThat(target).as("no stray target folder made").doesNotExist();
+        assertThat(old.resolve("Sub")).as("nothing written into the folder renamed away").doesNotExist();
+
+        Files.move(next, target);   // the deploy's second rename
+        assertThat(target.resolve("b.py")).as("the second rename put the new folder in place, not inside a stray one").exists();
+        waitFor(() -> repo.loadScriptByPath("b") != null, "the swapped-in folder is followed");
+    }
+
+    /** r10 finding 1: a plain (not linked) scripts folder that is missing is still made by a save. */
+    @Test
+    void aSaveMakesAMissingPlainScriptsFolder() throws Exception {
+        repo = new Python3ScriptRepository(base);
+        Files.delete(scripts);
+
+        repo.saveScript("made", "result=1", "", "me", "Sub", "1.0", "");
+        assertThat(scripts.resolve("Sub").resolve("made.py")).exists();
+        assertThat(repo.loadScriptByPath("Sub/made")).isNotNull();
+    }
+
+    /** r10 finding 2: "was replaced by another folder" only when it was: not for a folder removed, nor for one made by a save. */
+    @Test
+    void theReplacedLineIsLoggedOnlyForAnotherFolder() throws Exception {
+        repo = new Python3ScriptRepository(base);
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            Files.delete(scripts);
+            waitFor(() -> captured.toString(StandardCharsets.UTF_8).contains("Reloaded scripts from disk"),
+                    "the pass for the removed folder has run");
+            repo.saveScript("made", "result=1", "", "me", "", "1.0", "");   // makes the folder again
+            assertThat(captured.toString(StandardCharsets.UTF_8))
+                    .as("logged for a folder removed, then made").doesNotContain("was replaced by another folder");
+
+            Files.move(scripts, base.resolve("scripts.old"));
+            Files.createDirectory(scripts);
+            waitFor(() -> captured.toString(StandardCharsets.UTF_8).contains("was replaced by another folder"),
+                    "logged for a folder swapped for another");
+        } finally {
+            System.setErr(err);
+        }
     }
 
     private static void waitFor(BooleanSupplier c, String what) throws Exception {

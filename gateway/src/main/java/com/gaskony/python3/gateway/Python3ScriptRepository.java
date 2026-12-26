@@ -120,6 +120,13 @@ public class Python3ScriptRepository {
         this.eventHook = hook;
     }
 
+    /** Test seam: runs once, on the saving thread, after a save has found the root and before it makes any folder. */
+    private volatile Runnable afterRootSyncHook;
+
+    void setAfterRootSyncHookForTesting(Runnable hook) {
+        this.afterRootSyncHook = hook;
+    }
+
     /**
      * Test seam: a path the walk treats as unreadable, as if the gateway user could not read it (root reads every folder, so a
      * chmod alone cannot show this in a root test run). A folder it matches fails like a {@code 000} folder, a file like one in
@@ -217,6 +224,11 @@ public class Python3ScriptRepository {
         }
         syncRootAndIndex();   // a save just after the link was re-pointed writes to, and checks against, the new target
         requireUsableRoot();
+        Runnable afterSync = afterRootSyncHook;
+        if (afterSync != null) {
+            afterRootSyncHook = null;
+            afterSync.run();
+        }
         String cleanName = name.trim();
         String cleanFolder = normalizeFolder(folderPath);
         String now = Instant.now().toString();
@@ -270,7 +282,7 @@ public class Python3ScriptRepository {
             // case-insensitive file system. Done before the new spelling is created, so a refused rename leaves no folder.
             renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
         }
-        Files.createDirectories(dir);
+        createBelowRoot(dir);
         requireInsideTree(dir);
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
@@ -704,7 +716,10 @@ public class Python3ScriptRepository {
             scriptsDirectory = real;
             moved = true;
         } else if (!java.util.Objects.equals(fileKey, rootFileKey)) {
-            logger.info("Scripts folder {} ({}) was replaced by another folder", scriptsPath, real);
+            if (fileKey != null && rootFileKey != null) {
+                // not when the folder is only removed (no key now) or made (no key before): it is not another folder then
+                logger.info("Scripts folder {} ({}) was replaced by another folder", scriptsPath, real);
+            }
             moved = true;
         }
         rootFileKey = fileKey;
@@ -825,6 +840,43 @@ public class Python3ScriptRepository {
                 return;   // the rest is made by the save, as folders
             }
         }
+    }
+
+    /**
+     * Makes {@code dir}'s folders below the root, never the root itself, except for a plain (not linked) scripts folder that is
+     * missing. A linked target removed or renamed away after the save found it (the first half of {@code mv T T.old;
+     * mv T.new T}) was made again, empty, by {@code Files.createDirectories}: the script went into a stray folder and the
+     * deploy's second rename failed or nested. Such a save is now refused, and writes nothing.
+     */
+    private void createBelowRoot(Path dir) throws IOException {
+        Path root = scriptsDirectory;
+        if (!Files.isDirectory(root)) {
+            if (Files.isSymbolicLink(scriptsPath) || !root.equals(scriptsPath)) {
+                throw rootGoneWhileSaving(root);
+            }
+            Files.createDirectories(scriptsPath);   // a plain scripts folder: the module's own, made as at start
+        }
+        Path p = root;
+        for (Path seg : root.relativize(dir)) {
+            if (seg.toString().isEmpty()) {
+                continue;
+            }
+            p = p.resolve(seg);
+            try {
+                Files.createDirectory(p);
+            } catch (FileAlreadyExistsException e) {
+                if (!Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)) {
+                    throw e;
+                }
+            } catch (NoSuchFileException e) {
+                throw rootGoneWhileSaving(root);   // the root went between the check and this folder
+            }
+        }
+    }
+
+    private IOException rootGoneWhileSaving(Path root) {
+        return new IOException("Nothing was saved: the scripts folder " + scriptsPath + " (" + root + ") was moved or removed"
+            + " while saving, and a save does not make it again. Save again once it is back.");
     }
 
     /** After the folder is made: its real path must be inside the real root (a link put in its place meanwhile is refused). */
