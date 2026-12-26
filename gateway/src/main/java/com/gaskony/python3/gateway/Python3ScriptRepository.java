@@ -865,7 +865,7 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** One batch of events: rescans when a script file, a folder, or an overflow is in it. False when interrupted. */
+    /** One batch of events: any change in the tree, or an overflow, rescans it. False when interrupted. */
     private boolean handle(WatchKey key) {
         boolean relevant = false;
         boolean newDir = false;
@@ -885,10 +885,9 @@ public class Python3ScriptRepository {
                     continue;
                 }
                 Path changed = ((Path) key.watchable()).resolve((Path) ctx);
-                String n = changed.getFileName().toString();
-                if (n.endsWith(PY_EXT) || n.endsWith(META_EXT)) {
-                    relevant = true;
-                }
+                // not only a script or its meta: a folder moved out of the tree reports one ENTRY_DELETE, for the folder,
+                // and nothing for the scripts in it
+                relevant = true;
                 if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
                     newDir = true;
                 }
