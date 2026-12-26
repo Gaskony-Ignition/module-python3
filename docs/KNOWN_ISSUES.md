@@ -82,6 +82,16 @@ module restart. The watcher checks only the scripts folder itself every 2 s, not
 is no tree polling. A folder beyond the user's `fs.inotify.max_user_watches` is not watched
 either: the gateway log says "Not watching folder …", and raising that sysctl fixes it.
 
+**A save during a swap of the scripts folder (Linux).** A save that runs while the scripts
+folder, or the target of a `scripts` link, is renamed or swapped (`mv T T.old; mv T.new T`) is
+refused with "Nothing was saved: … was moved or removed while saving", and whatever it wrote is
+put back in the folder it wrote to. One window is left: if the swap lands in the instant after the
+save's last check, the save is reported as saved, but its files are in the folder moved away
+(`T.old`), and the script is not listed in the new folder. Deploy a scripts folder while no one is
+saving, or save again after the deploy. If a refused save's undo itself fails (a full disk, a
+permission change), the gateway log says "Could not undo the refused save's … in …": that file is
+then left as written, in the folder moved away.
+
 Other operating systems were not run:
 
 - **macOS:** JDK 17's `WatchService` there polls each watched folder (about every 10 s; the module
@@ -90,4 +100,10 @@ Other operating systems were not run:
   another at the same path does nothing there: a link target swapped by two renames
   (`mv T T.old; mv T.new T`) is not seen. What still is: a change of the scripts folder's real
   path, the root folder removed (its watch becomes invalid), and any save or delete through the
-  module, which finds the root again first.
+  module, which finds the root again first. A save during such a swap lands in whichever folder
+  was at the path when each file was written, and a refused save is not undone (the folder cannot
+  be told from another): the log says "A refused save left … as written".
+- **Saves on Windows and macOS:** the JDK has no `SecureDirectoryStream` there, so a save writes
+  by path. On macOS (which has file keys) a folder swapped in during a save is seen before each
+  write and the save refused; a refused save is undone only while the folder at the path is still
+  the one written, and otherwise its files are left where they were written (logged, as above).

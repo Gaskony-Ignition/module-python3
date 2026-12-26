@@ -80,15 +80,24 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   a change there is seen at once. A save never makes the root folder itself again, except a plain (not linked) scripts folder:
   a save landing between a swap's two renames used to make a new, empty `T` and write into it, so the deploy's second rename
   failed or nested; it is now refused ("Nothing was saved: … was moved or removed while saving"). The root going later in the
-  save is refused the same way: both files are written through one open handle on the folder (on Linux), so they land together
-  wherever it is, and if afterwards it is not the folder at that path under the root, or the script is not listed, both are put
-  back as they were (removed, or their old content) before the refusal. No split, half-written or unlisted save is reported as
-  saved, and no script file is left written; a folder the save had just made may stay, empty, in the folder moved away. A save
-  never answers its caller with no script: a save that is written but cannot be listed (the scripts folder cannot be read) says
-  so ("Saved to …, but the scripts folder could not be read to list it"), so the REST and Designer save handlers no longer meet
-  a null (a `NullPointerException`, or `success: true` on one Designer path). "Scripts folder … was replaced by another
+  save is refused the same way. On Linux both files are written through one open handle on the folder, so they land together
+  wherever it is, and if afterwards it is not the folder at that path under the root (its file key), or the script is not
+  listed, both are put back as they were (removed, or their old content) before the refusal: no split, half-written or unlisted
+  save is reported as saved, and no script file is left written, apart from one instant after the save's last check (see
+  `docs/KNOWN_ISSUES.md`); a folder the save had just made may stay, empty, in the folder moved away. A move removes its old
+  copy through a handle on that folder too, only while the folder written is still in place, and a refusal after the move says
+  so ("The script was moved from …, but the scripts folder … changed while saving"). Where the JDK has no such handle (Windows,
+  macOS) the files are written by path: a folder swapped in is not written into after the check before each write, and a
+  refused save is not undone by path in a folder that is no longer the one written (or, on Windows, cannot be told from
+  another); its files are left where they were written and the log says so. On Windows a swap by two renames is not seen at
+  all: the save lands in whichever folder was at the path when each file was written. A save never answers its caller with no
+  script, nor with the script as it was: a save that is written while the scripts folder cannot be read says so ("Saved to …,
+  but the scripts folder could not be read to list it"), so the REST and Designer save handlers no longer meet a null (a
+  `NullPointerException`, or `success: true` on one Designer path) or an old copy. "Scripts folder … was replaced by another
   folder" is logged only when it was, not for a folder only removed or made. The legacy `index.json` migration makes folders
-  the same way and refuses a script in a linked folder (it wrote outside the tree), leaving `index.json` in place.
+  the same way and refuses a script in a linked folder (it wrote outside the tree); the refused entries are kept in
+  `index.json.refused-<time>` (logged) and `index.json` is archived as before, so a later start does not migrate again and
+  bring back a script deleted since.
   `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`, `ScriptsFolderSaveRaceTest`,
   `LegacyIndexMigrationLinkTest`.
 - **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel
