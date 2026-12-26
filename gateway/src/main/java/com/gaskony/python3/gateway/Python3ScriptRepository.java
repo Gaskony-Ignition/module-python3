@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileVisitor;
+import java.nio.file.LinkOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -25,8 +26,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -97,6 +100,9 @@ public class Python3ScriptRepository {
     private WatchService watchService;
     /** The scripts folder's parent, watched only for the scripts folder itself being removed or made again. */
     private WatchKey rootParentKey;
+    /** Each folder's key, with the folder's file key when it was registered, to tell when the key no longer watches the tree. */
+    private final Map<WatchKey, Object> folderKeys = new ConcurrentHashMap<>();
+    private static final Object NO_FILE_KEY = new Object();
     private Thread watcherThread;
     private volatile boolean watching;
 
@@ -889,10 +895,12 @@ public class Python3ScriptRepository {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
                 try {
-                    dir.register(watchService,
+                    WatchKey k = dir.register(watchService,
                             StandardWatchEventKinds.ENTRY_CREATE,
                             StandardWatchEventKinds.ENTRY_MODIFY,
                             StandardWatchEventKinds.ENTRY_DELETE);
+                    Object fileKey = attrs.fileKey();
+                    folderKeys.put(k, fileKey == null ? NO_FILE_KEY : fileKey);
                 } catch (NoSuchFileException e) {
                     return FileVisitResult.SKIP_SUBTREE;   // removed since it was listed; the folders after it still get watched
                 } catch (IOException e) {
@@ -927,6 +935,41 @@ public class Python3ScriptRepository {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /**
+     * Cancels every key that no longer watches a folder of the tree. The JDK key follows the folder, not its path: a folder
+     * moved out of the tree, or the scripts folder moved away, kept its watch, its changes rescanned the real tree for nothing,
+     * and its watches counted against the user's inotify limit until it was deleted. Its {@code watchable()} still names the
+     * old path, so a key is kept only while that path is under the scripts folder and is still the folder it was registered
+     * for. A folder renamed inside the tree loses its stale key here too, and the re-register that follows gives it one that
+     * names its real path.
+     */
+    private void cancelKeysOutsideTheTree() {
+        for (Iterator<Map.Entry<WatchKey, Object>> it = folderKeys.entrySet().iterator(); it.hasNext(); ) {
+            Map.Entry<WatchKey, Object> e = it.next();
+            WatchKey k = e.getKey();
+            if (!k.isValid()) {
+                it.remove();   // its folder was deleted
+            } else if (!stillWatches((Path) k.watchable(), e.getValue())) {
+                k.cancel();
+                it.remove();
+            }
+        }
+    }
+
+    private boolean stillWatches(Path folder, Object fileKey) {
+        if (!folder.startsWith(scriptsDirectory)) {
+            return false;
+        }
+        try {
+            BasicFileAttributes now = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return now.isDirectory() && (fileKey == NO_FILE_KEY || fileKey.equals(now.fileKey()));
+        } catch (NoSuchFileException e) {
+            return false;
+        } catch (IOException e) {
+            return true;   // cannot tell: keep it
+        }
     }
 
     private void watchLoop() {
@@ -999,6 +1042,7 @@ public class Python3ScriptRepository {
             // for a folder: a folder renamed in the tree keeps its old WatchKey, whose watchable() still names the old path,
             // so an event in it cannot be resolved to a real path, and the drain can swallow a folder's create event.
             // Registering a folder already watched is harmless.
+            cancelKeysOutsideTheTree();
             try {
                 registerAll(scriptsDirectory);
             } catch (IOException e) {

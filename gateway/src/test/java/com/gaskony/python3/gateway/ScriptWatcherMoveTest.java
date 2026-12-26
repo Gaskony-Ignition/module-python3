@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 
@@ -87,6 +88,90 @@ class ScriptWatcherMoveTest {
         Files.createDirectories(back.getParent());
         Files.writeString(back, "result=2");
         waitFor(() -> repo.loadScriptByPath("Back/back") != null, "a script in the scripts folder made again is loaded");
+    }
+
+    @Test
+    void aFolderMovedOutOfTheTreeIsNoLongerWatched() throws Exception {
+        Path folder = scripts.resolve("Leaving");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("gone.py"), "result=1");
+        waitFor(() -> repo.loadScriptByPath("Leaving/gone") != null, "the script is loaded");
+        Path away = dir.resolve("elsewhere");
+        Files.move(folder, away);
+        waitFor(() -> repo.loadScriptByPath("Leaving/gone") == null, "the moved-out script is dropped");
+
+        assertNoPassFor(() -> Files.writeString(away.resolve("later.py"), "result=2"), "a change in the moved-out folder");
+        Files.writeString(scripts.resolve("still.py"), "result=3");
+        waitFor(() -> repo.loadScriptByPath("still") != null, "the tree is still watched");
+    }
+
+    @Test
+    void theScriptsFolderMovedAwayIsNoLongerWatched() throws Exception {
+        Files.createDirectories(scripts.resolve("Top"));
+        Files.writeString(scripts.resolve("Top").resolve("first.py"), "result=1");
+        waitFor(() -> repo.loadScriptByPath("Top/first") != null, "the script is loaded");
+        Path old = dir.resolve("old-scripts");
+        Files.move(scripts, old);
+        waitFor(() -> repo.loadScriptByPath("Top/first") == null, "the moved-away folder's script is dropped");
+        Files.createDirectories(scripts.resolve("Top"));
+        Files.writeString(scripts.resolve("Top").resolve("back.py"), "result=2");
+        waitFor(() -> repo.loadScriptByPath("Top/back") != null, "a script in the scripts folder made again is loaded");
+
+        assertNoPassFor(() -> {
+            Files.writeString(old.resolve("root.py"), "result=3");
+            Files.writeString(old.resolve("Top").resolve("deep.py"), "result=4");
+        }, "a change in the moved-away scripts folder");
+        Files.writeString(scripts.resolve("Top").resolve("again.py"), "result=5");
+        waitFor(() -> repo.loadScriptByPath("Top/again") != null, "the new scripts folder is still watched");
+    }
+
+    @Test
+    void aFolderMovedOutAndReplacedByOneOfTheSameNameIsNoLongerWatched() throws Exception {
+        Path folder = scripts.resolve("Swap");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("old.py"), "result=1");
+        waitFor(() -> repo.loadScriptByPath("Swap/old") != null, "the script is loaded");
+        Path away = dir.resolve("swapped-out");
+        // the new folder is made inside the pass, before its keys are checked: the old key's path names a real folder again
+        repo.setDebounceHookForTesting(() -> {
+            try {
+                Files.createDirectories(folder);
+                Files.writeString(folder.resolve("new.py"), "result=2");
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        Files.move(folder, away);
+        waitFor(() -> repo.loadScriptByPath("Swap/new") != null && repo.loadScriptByPath("Swap/old") == null,
+                "the new folder's script replaces the old one");
+
+        assertNoPassFor(() -> Files.writeString(away.resolve("later.py"), "result=3"), "a change in the moved-out folder");
+        Files.writeString(folder.resolve("newer.py"), "result=4");
+        waitFor(() -> repo.loadScriptByPath("Swap/newer") != null, "the new folder of that name is watched");
+    }
+
+    interface Change {
+        void make() throws Exception;
+    }
+
+    /** Waits for the watcher to be idle, makes the change, and checks no pass starts: a watched folder's event starts one at once. */
+    private void assertNoPassFor(Change change, String what) throws Exception {
+        long deadline = System.currentTimeMillis() + 8000;
+        while (!watcherIsIn("take") && System.currentTimeMillis() < deadline) {
+            Thread.sleep(50);
+        }
+        assertThat(watcherIsIn("take")).as("the watcher is idle").isTrue();
+        AtomicInteger passes = new AtomicInteger();
+        Runnable[] count = new Runnable[1];
+        count[0] = () -> {
+            passes.incrementAndGet();
+            repo.setDebounceHookForTesting(count[0]);
+        };
+        repo.setDebounceHookForTesting(count[0]);
+        change.make();
+        Thread.sleep(2000);
+        repo.setDebounceHookForTesting(null);
+        assertThat(passes.get()).as("rescans started by " + what).isZero();
     }
 
     private static boolean watcherIsIn(String method) {
