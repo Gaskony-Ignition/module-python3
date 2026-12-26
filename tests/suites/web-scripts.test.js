@@ -13,11 +13,18 @@ const save = (b) => call('POST', '/scripts/save', { description: '', ...b });
 // Waits until the gateway's file watcher has seen a script deleted out of band: polled from Node with the suite's Bearer token,
 // not from the page, which a JavaScript dialog holds (review 8, N28: it was a fixed 4 s sleep).
 async function watcherSawDelete(folderPath, name) {
-  await env.waitFor(async () => {
-    const r = await bare(env.url, 'GET', API + '/scripts/list', undefined, hdrs);
-    assert.equal(r.status, 200, `scripts/list from Node answered ${r.status}: ${r.text}`);
-    return !r.json.scripts.some((s) => s.folderPath === folderPath && s.name === name);
-  }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
+  let last = 'no answer yet';
+  try {
+    await env.waitFor(async () => {
+      const r = await bare(env.url, 'GET', API + '/scripts/list', undefined, hdrs);
+      last = `${r.status} ${String(r.text).slice(0, 600)}`;
+      assert.equal(r.status, 200, `scripts/list from Node answered ${r.status}: ${r.text}`);
+      return !r.json.scripts.some((s) => s.folderPath === folderPath && s.name === name);
+    }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
+  } catch (e) {
+    const onDisk = env.exec(`ls -la ${SCRIPTS}/${folderPath}`).out;
+    throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}`);
+  }
 }
 
 test.before(async () => {
@@ -68,19 +75,24 @@ test('Script detail: Save over a script someone else changed asks; OK after a de
   assert.equal(await page.locator('.script-detail-editor').inputValue(), "result = 'mine'", 'the edit is still open');
   // OK, after someone deleted it while the confirm was open: nothing comes back, and the refusal is shown
   const said = [];
+  // A throw in here is caught and reported by the test: a lost error left the dialog open, holding the page for every later test.
+  let handlerError = null;
   const onDialog = async (d) => {
     said.push(d.message());
-    if (said.length === 1) {
-      env.exec(`rm -f ${SCRIPTS}/WtF/wt_race.py ${SCRIPTS}/WtF/wt_race.meta.json`);
-      await watcherSawDelete('WtF', 'wt_race');
-    }
-    await d.accept();
+    try {
+      if (said.length === 1) {
+        env.exec(`rm -f ${SCRIPTS}/WtF/wt_race.py ${SCRIPTS}/WtF/wt_race.meta.json`);
+        await watcherSawDelete('WtF', 'wt_race');
+      }
+    } catch (e) { handlerError = e; }
+    await (handlerError ? d.dismiss() : d.accept());
   };
   page.on('dialog', onDialog);
   try {
     await page.locator('button[title="Save script"]').click();
-    await env.waitFor(() => said.length >= 2, 'the confirm, then the refusal');
+    await env.waitFor(() => handlerError || said.length >= 2, 'the confirm, then the refusal');
   } finally { page.off('dialog', onDialog); }
+  if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
   assert.match(said[0], /changed by someone else/);
   assert.match(said[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));

@@ -14,11 +14,18 @@ const call = (m, p, b) => pageFetch(page, m, API + p, b, hdrs);   // another per
 // Waits until the gateway's file watcher has seen a script deleted out of band: polled from Node with the suite's Bearer token,
 // not from the page, which a JavaScript dialog holds (review 8, N28: it was a fixed 4 s sleep).
 async function watcherSawDelete(folderPath, name) {
-  await env.waitFor(async () => {
-    const r = await bare(env.url, 'GET', API + '/scripts/list', undefined, hdrs);
-    assert.equal(r.status, 200, `scripts/list from Node answered ${r.status}: ${r.text}`);
-    return !r.json.scripts.some((s) => s.folderPath === folderPath && s.name === name);
-  }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
+  let last = 'no answer yet';
+  try {
+    await env.waitFor(async () => {
+      const r = await bare(env.url, 'GET', API + '/scripts/list', undefined, hdrs);
+      last = `${r.status} ${String(r.text).slice(0, 600)}`;
+      assert.equal(r.status, 200, `scripts/list from Node answered ${r.status}: ${r.text}`);
+      return !r.json.scripts.some((s) => s.folderPath === folderPath && s.name === name);
+    }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
+  } catch (e) {
+    const onDisk = env.exec(`ls -la ${SCRIPTS}/${folderPath}`).out;
+    throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}`);
+  }
 }
 test.before(async () => {
   browser = await chromium.launch();
@@ -229,19 +236,24 @@ test('IDE: Overwrite after a refusal does not bring back a script deleted while 
   assert.equal((await call('POST', '/scripts/save', { name: 'race1', code: "result = 'theirs'", description: '', folderPath: 'UiRace' })).json.success, true);
   const asked = [];
   // the confirm is open: someone deletes the script, then OK is pressed; the refusal that follows is shown
+  // A throw in here is caught and reported by the test: a lost error left the dialog open, holding the page for every later test.
+  let handlerError = null;
   const onDialog = async (d) => {
     asked.push(d.message());
-    if (asked.length === 1) {
-      env.exec(`rm -f ${SCRIPTS}/UiRace/race1.py ${SCRIPTS}/UiRace/race1.meta.json`);
-      await watcherSawDelete('UiRace', 'race1');
-    }
-    await d.accept();
+    try {
+      if (asked.length === 1) {
+        env.exec(`rm -f ${SCRIPTS}/UiRace/race1.py ${SCRIPTS}/UiRace/race1.meta.json`);
+        await watcherSawDelete('UiRace', 'race1');
+      }
+    } catch (e) { handlerError = e; }
+    await (handlerError ? d.dismiss() : d.accept());
   };
   page.on('dialog', onDialog);
   try {
     await page.getByRole('button', { name: 'Save script' }).click();
-    await env.waitFor(() => asked.length >= 2, 'the confirm, then the refusal');
+    await env.waitFor(() => handlerError || asked.length >= 2, 'the confirm, then the refusal');
   } finally { page.off('dialog', onDialog); }
+  if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
   assert.match(asked[0], /changed by someone else/);
   assert.match(asked[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));
