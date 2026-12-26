@@ -28,6 +28,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **The build reads the sources as UTF-8 on any host.** No build file set the Java source encoding, so on a host with no
   UTF-8 locale the Script Console's run header compiled as three U+FFFD characters instead of U+25B6. `options.encoding =
   "UTF-8"` is now set for compiling and Javadoc in every subproject; `SourceEncodingTest` fails if a compiled class loses it.
+  The Designer and Vision suites compile their probe and RPC helper as UTF-8 too: on such a host they stopped before the
+  Designer or client started.
 - **The Diagnostics page fits 1366x640.** Avg Latency, Max Latency and Error Rate sat below the fold. Process Pool and
   Execution Metrics now sit side by side, the metrics as six cards, and Raw Diagnostics opens in a popup from the page
   header; only the module log scrolls. A live browser test fails if any metric card is outside the window or the page scrolls.

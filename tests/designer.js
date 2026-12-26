@@ -159,7 +159,8 @@ function buildImage() {
 
 function buildProbe() {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'py3dz-probe-'));
-  run('javac', ['--release', '17', '-d', path.join(out, 'c'), path.join(__dirname, 'designer-probe', 'Probe.java')]);
+  // Probe.java has UTF-8 comments: without -encoding, javac on a host with no UTF-8 locale stops on them
+  run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', path.join(out, 'c'), path.join(__dirname, 'designer-probe', 'Probe.java')]);
   fs.writeFileSync(path.join(out, 'manifest'), 'Premain-Class: dprobe.Probe\nAgent-Class: dprobe.Probe\n');
   run('jar', ['cfm', path.join(out, 'dprobe.jar'), path.join(out, 'manifest'), '-C', path.join(out, 'c'), '.']);
   fs.chmodSync(out, 0o755);

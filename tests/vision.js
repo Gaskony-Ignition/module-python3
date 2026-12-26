@@ -140,7 +140,7 @@ function visionRpc(sid, fn, args) {
   if (!rpcDir) {
     rpcDir = tmp();
     run('docker', ['cp', `${GW}:/usr/local/bin/ignition/lib/core/common`, path.join(rpcDir, 'lib')]);
-    run('javac', ['--release', '17', '-d', rpcDir, '-cp', path.join(rpcDir, 'lib', '*'), path.join(__dirname, 'vision-rpc', 'VisionRpc.java')]);
+    run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', rpcDir, '-cp', path.join(rpcDir, 'lib', '*'), path.join(__dirname, 'vision-rpc', 'VisionRpc.java')]);
   }
   const r = spawnSync('java', ['-cp', `${path.join(rpcDir, 'lib', '*')}${path.delimiter}${rpcDir}`, 'VisionRpc', state.url, sid, fn, JSON.stringify(args)], { encoding: 'utf8' });
   const line = (r.stdout || '').trim().split('\n').pop();
