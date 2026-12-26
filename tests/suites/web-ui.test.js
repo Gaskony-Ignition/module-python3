@@ -27,7 +27,7 @@ async function watcherSawDelete(folderPath, name) {
     const onDisk = env.exec(`ls -la ${SCRIPTS}/${folderPath}`).out;
     // the watcher's own lines from the gateway log: a dead or failing watcher thread says so here
     const gw = spawnSync('docker', ['logs', env.container], { encoding: 'utf8', maxBuffer: 1 << 28 });
-    const watcher = `${gw.stdout}${gw.stderr}`.split('\n').filter((l) => /scripts-watcher|Script watcher|UncheckedIOException|NoSuchFileException/.test(l)).slice(-12).join('\n');
+    const watcher = `${gw.stdout}${gw.stderr}`.split('\n').filter((l) => /scripts-watcher|Script watcher|Reloaded scripts from disk|UncheckedIOException|NoSuchFileException/.test(l)).slice(-12).join('\n');
     throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}\ngateway log, script watcher:\n${watcher}`);
   }
 }
