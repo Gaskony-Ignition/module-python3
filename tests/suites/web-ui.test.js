@@ -26,8 +26,8 @@ async function watcherSawDelete(folderPath, name) {
   } catch (e) {
     const onDisk = env.exec(`ls -la ${SCRIPTS}/${folderPath}`).out;
     // the watcher's own lines from the gateway log: a dead or failing watcher thread says so here
-    const gw = spawnSync('docker', ['logs', '--tail', '3000', env.container], { encoding: 'utf8', maxBuffer: 1 << 26 });
-    const watcher = `${gw.stdout}${gw.stderr}`.split('\n').filter((l) => /scripts-watcher|ScriptRepository|UncheckedIOException|NoSuchFileException/.test(l)).slice(-25).join('\n');
+    const gw = spawnSync('docker', ['logs', env.container], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const watcher = `${gw.stdout}${gw.stderr}`.split('\n').filter((l) => /scripts-watcher|Script watcher|UncheckedIOException|NoSuchFileException/.test(l)).slice(-12).join('\n');
     throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}\ngateway log, script watcher:\n${watcher}`);
   }
 }
@@ -253,11 +253,14 @@ test('IDE: Overwrite after a refusal does not bring back a script deleted while 
     await (handlerError ? d.dismiss() : d.accept());
   };
   page.on('dialog', onDialog);
+  // The click is not awaited first: it does not finish while the confirm is open, and its own timeout would hide the handler's error.
+  const clicked = page.getByRole('button', { name: 'Save script' }).click().then(() => null, (e) => e);
   try {
-    await page.getByRole('button', { name: 'Save script' }).click();
     await env.waitFor(() => handlerError || asked.length >= 2, 'the confirm, then the refusal');
   } finally { page.off('dialog', onDialog); }
   if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
+  const clickError = await clicked;
+  if (clickError) throw clickError;
   assert.match(asked[0], /changed by someone else/);
   assert.match(asked[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));
