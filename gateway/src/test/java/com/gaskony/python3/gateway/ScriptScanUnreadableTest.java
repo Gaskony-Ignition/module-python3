@@ -106,6 +106,9 @@ class ScriptScanUnreadableTest {
                 .isInstanceOf(java.io.IOException.class).hasMessageContaining("could not be read to list it");
 
         assertThat(names()).containsExactly("Open/kept");
+        // r12 4: a save over a script the index still holds (as it was) says so too, not success with the old content
+        assertThatThrownBy(() -> repo.saveScript("kept", "result=4", "", "me", "Open", "1.0", ""))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("could not be read to list it");
     }
 
     @Test
