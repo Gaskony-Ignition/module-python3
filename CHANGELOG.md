@@ -60,6 +60,14 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **A scripts folder removed and made again is watched again.** Nothing inside the tree reports the scripts folder itself
   being made, so after `scripts/` was removed and made again the watcher saw nothing until the module restarted. Its parent is now
   watched for that one name, and the new folder is registered and rescanned. `ScriptWatcherMoveTest`.
+- **A scripts folder that is a symbolic link is listed and watched.** When `data/python3-integration/scripts` was itself a
+  link to a folder (scripts kept on another disk), the walk, which does not follow links, visited it as a file: no script was
+  listed at start, none added later was seen, and a save into it went unlisted (5.0.0 behaved the same; a link higher up the
+  path was fine). The scan, the watcher and the tree checks now work from the folder's real path, found again at every rescan,
+  so a scripts folder removed and made again as a link, or replaced by a link while the gateway runs, is followed too.
+  `ScriptsFolderLinkTest` (at start, a script added later, a save, replaced by a link while running, made again as a link).
+- **A folder moved out of the tree and left as a link at its old name is no longer watched.** The check that cancels a watch
+  outside the tree reads the folder without following links; `ScriptWatcherMoveTest` now fails if it follows one.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is

@@ -48,7 +48,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 656, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 662, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -295,7 +295,8 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer |
 | Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live |
 | Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
-| Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called) | Live |
+| Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called); `ScriptWatcherMoveTest`, `ScriptWatcherChurnTest`, `ScriptWatcherPassTest`, `ScriptScanUnreadableTest` | Live, Unit |
+| Scripts folder that is a symbolic link (listed at start, scripts added later seen, saves land in the target, followed when the folder is made again or replaced by a link while running) | Background job | `ScriptsFolderLinkTest` | Unit |
 | Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live |
 | Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live |
 | Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live |
