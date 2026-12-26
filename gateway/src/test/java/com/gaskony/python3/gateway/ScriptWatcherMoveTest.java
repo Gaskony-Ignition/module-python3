@@ -63,7 +63,7 @@ class ScriptWatcherMoveTest {
         Files.createDirectories(sub);
         // the pass for the new subfolder, if one runs, ends before the script below is made (so only a watch on Sub can see it)
         long deadline = System.currentTimeMillis() + 8000;
-        while (!(passStarted.get() && watcherIsIn("take")) && System.currentTimeMillis() < deadline) {
+        while (!(passStarted.get() && watcherIsIdle()) && System.currentTimeMillis() < deadline) {
             Thread.sleep(50);
         }
         Files.writeString(sub.resolve("deep.py"), "result=2");
@@ -181,10 +181,10 @@ class ScriptWatcherMoveTest {
     /** Waits for the watcher to be idle, makes the change, and checks no pass starts: a watched folder's event starts one at once. */
     private void assertNoPassFor(Change change, String what) throws Exception {
         long deadline = System.currentTimeMillis() + 8000;
-        while (!watcherIsIn("take") && System.currentTimeMillis() < deadline) {
+        while (!watcherIsIdle() && System.currentTimeMillis() < deadline) {
             Thread.sleep(50);
         }
-        assertThat(watcherIsIn("take")).as("the watcher is idle").isTrue();
+        assertThat(watcherIsIdle()).as("the watcher is idle").isTrue();
         AtomicInteger passes = new AtomicInteger();
         Runnable[] count = new Runnable[1];
         count[0] = () -> {
@@ -196,6 +196,11 @@ class ScriptWatcherMoveTest {
         Thread.sleep(2000);
         repo.setDebounceHookForTesting(null);
         assertThat(passes.get()).as("rescans started by " + what).isZero();
+    }
+
+    /** Waiting for the next event or tick (the timed poll), not inside a pass (whose drain also polls). */
+    private static boolean watcherIsIdle() {
+        return watcherIsIn("poll") && !watcherIsIn("handle") && !watcherIsIn("rescan");
     }
 
     private static boolean watcherIsIn(String method) {

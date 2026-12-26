@@ -121,16 +121,14 @@ public class Python3ScriptRepository {
     }
 
     private WatchService watchService;
-    /**
-     * Folders watched only for the named entries in them being made, removed or re-pointed: the scripts folder's parent, and
-     * when it is a link, the parent of each link it leads through and of its target (its real path's parent too). A link's
-     * target removed and made again is reported only there: nothing inside the tree, nor beside the link, sees it.
-     */
+    /** The scripts path's parent, watched only for the scripts entry in it (see {@link #watchParents}), with that name. */
     private volatile Map<WatchKey, Set<Path>> parentKeys = Map.of();
     /** Each folder's key, with the folder's file key when it was registered, to tell when the key no longer watches the tree. */
     private final Map<WatchKey, Object> folderKeys = new ConcurrentHashMap<>();
     private static final Object NO_FILE_KEY = new Object();
     private Thread watcherThread;
+    /** How often the watcher checks, with no event, whether the scripts path leads somewhere else (see {@link #watchLoop}). */
+    private static final long ROOT_CHECK_SECONDS = 2;
     private volatile boolean watching;
 
     /**
@@ -678,22 +676,13 @@ public class Python3ScriptRepository {
      * warned about once, when it becomes so. True when the root changed.
      */
     private synchronized boolean refreshScriptsDirectory() {
-        Path real;
-        String problem = null;
-        try {
-            real = scriptsPath.toRealPath();
-        } catch (IOException e) {
-            real = scriptsPath;
-            if (Files.isSymbolicLink(scriptsPath)) {
-                problem = e instanceof NoSuchFileException ? "its target is missing"
-                    : e instanceof FileSystemException && ((FileSystemException) e).getReason() != null
-                    ? ((FileSystemException) e).getReason() : e.toString();
-            }
-        }
+        Object[] now = resolveRoot();
+        Path real = (Path) now[0];
+        String problem = (String) now[1];
         if (problem != null && rootLinkProblem == null) {
-            logger.warn("The scripts folder {} is a symbolic link that cannot be followed ({}): no saved script is listed and a"
-                + " save is refused until it leads to a folder. It is watched, and is picked up without a restart once it does.",
-                scriptsPath, problem);
+            logger.warn("The scripts folder {} is a symbolic link that cannot be followed to a folder ({}): no saved script is"
+                + " listed and a save is refused until it leads to a folder. It is watched, and is picked up without a restart"
+                + " once it does.", scriptsPath, problem);
         }
         rootLinkProblem = problem;
         if (!real.equals(scriptsDirectory)) {
@@ -707,7 +696,35 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * Brings the root up to date, and when it moved, watches the new tree and the parents along the link, under the lock. Run
+     * What the scripts path leads to now: its real path, or the configured path and why a link cannot be followed to a folder
+     * (its target is missing, it loops, or it leads to a file). Changes nothing.
+     */
+    private Object[] resolveRoot() {
+        try {
+            Path real = scriptsPath.toRealPath();
+            if (Files.isSymbolicLink(scriptsPath) && !Files.isDirectory(real)) {
+                return new Object[] {scriptsPath, "it leads to a file, not a folder"};
+            }
+            return new Object[] {real, null};
+        } catch (IOException e) {
+            String problem = null;
+            if (Files.isSymbolicLink(scriptsPath)) {
+                problem = e instanceof NoSuchFileException ? "its target is missing"
+                    : e instanceof FileSystemException && ((FileSystemException) e).getReason() != null
+                    ? ((FileSystemException) e).getReason() : e.toString();
+            }
+            return new Object[] {scriptsPath, problem};
+        }
+    }
+
+    /** Whether the scripts path now leads somewhere else than the root in use (or fails, or stops failing, differently). */
+    private boolean rootMoved() {
+        Object[] now = resolveRoot();
+        return !now[0].equals(scriptsDirectory) || !java.util.Objects.equals(now[1], rootLinkProblem);
+    }
+
+    /**
+     * Brings the root up to date, and when it moved, watches the new tree and the scripts path's parent, under the lock. Run
      * at the start of every save, delete and reload: the watcher's pass alone came 250 ms or more after a re-point, and a link
      * whose target was removed and made again was never reported to it.
      */
@@ -727,7 +744,7 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * Cancels the keys outside the tree, watches every folder of it and the parents along the link. A no-op before the watcher
+     * Cancels the keys outside the tree, watches every folder of it and the scripts path's parent. A no-op before the watcher
      * has started or after close(): a close landing part-way is a shutdown, so a save or delete in flight still completes.
      */
     private synchronized void rewatch() {
@@ -772,7 +789,11 @@ public class Python3ScriptRepository {
             }
             p = p.resolve(seg);
             if (Files.isSymbolicLink(p)) {
-                throw new IOException(linkedFolderMessage(p));
+                // refused wherever it points: the scan does not follow links, so a script saved through one is not listed at
+                // the folder it was saved to (inside the tree it would appear under the link's target instead)
+                throw new IOException("Nothing was saved: folder '" + rel(p) + "' is a symbolic link, and the scan does not"
+                    + " follow links, so a script saved there would not be listed in it. Save it in another folder, or replace"
+                    + " the link with a folder.");
             }
             if (!Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
                 return;   // the rest is made by the save, as folders
@@ -783,14 +804,10 @@ public class Python3ScriptRepository {
     /** After the folder is made: its real path must be inside the real root (a link put in its place meanwhile is refused). */
     private void requireInsideTree(Path dir) throws IOException {
         if (!dir.toRealPath().startsWith(scriptsDirectory.toRealPath())) {
-            throw new IOException(linkedFolderMessage(dir));
+            throw new IOException("Nothing was saved: folder '" + rel(dir) + "' leads outside the scripts folder "
+                + scriptsDirectory + " (a symbolic link along it), and a script saved there would not be listed. Save it in"
+                + " another folder, or replace the link with a folder.");
         }
-    }
-
-    private String linkedFolderMessage(Path folder) {
-        return "Nothing was saved: folder '" + rel(folder) + "' is a symbolic link to a folder outside the scripts folder "
-            + scriptsDirectory + ", and a script saved there would not be listed. Save it in another folder, or replace the link"
-            + " with a folder.";
     }
 
     /** Rebuilds the in-memory index by scanning every {@code .py} file under the tree, from the root the scripts path names now. */
@@ -804,7 +821,7 @@ public class Python3ScriptRepository {
         Map<String, String> fileOf = new HashMap<>();
         List<String> collisions = new ArrayList<>();
         try {
-            if (Files.exists(scriptsDirectory)) {
+            if (rootLinkProblem == null && Files.exists(scriptsDirectory)) {
                 // sorted, so which of two clashing files is kept does not depend on the file system's listing order
                 pyFilesUnder(scriptsDirectory).stream().sorted()
                           .forEach(py -> {
@@ -1109,30 +1126,15 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * Watches the folders where the scripts folder can be made, removed or re-pointed, for those entries only: the configured
-     * path's parent (a link replaced or made there is reported here), and when the path is a link, the parent of each link it
-     * leads through and of where it ends (a target removed and made again, or a loop mended, is reported only there), and the
-     * real path's parent. A parent that does not exist yet is watched at its nearest existing folder, for the entry that leads
-     * to it. Keys no longer needed are cancelled, unless a folder of the tree shares them. Under the lock.
+     * Watches the configured scripts path's parent for that one entry: a scripts folder removed and made again, or a link
+     * replaced or made there, is reported here (at its nearest existing folder while the parent does not exist). Anything
+     * further along a link (its target, or a folder or link on the way to it, removed, made or re-pointed) is caught by the
+     * watcher's tick, which compares the real path (see {@link #watchLoop}): one check for every shape of link chain, not a
+     * watch per shape. A key no longer needed is cancelled, unless a folder of the tree shares it. Under the lock.
      */
     private synchronized void watchParents() throws IOException {
         Map<Path, Set<Path>> want = new LinkedHashMap<>();
-        Set<Path> seen = new HashSet<>();
-        Path p = scriptsPath;
-        while (p != null && seen.add(p) && seen.size() <= 40) {
-            wantParentOf(want, p);
-            if (!Files.isSymbolicLink(p)) {
-                break;
-            }
-            try {
-                p = p.getParent().resolve(Files.readSymbolicLink(p)).normalize();
-            } catch (IOException e) {
-                break;
-            }
-        }
-        if (!scriptsDirectory.equals(scriptsPath)) {
-            wantParentOf(want, scriptsDirectory);
-        }
+        wantParentOf(want, scriptsPath);
         Map<WatchKey, Set<Path>> keys = new HashMap<>();
         for (Map.Entry<Path, Set<Path>> e : want.entrySet()) {
             try {
@@ -1186,7 +1188,7 @@ public class Python3ScriptRepository {
                 it.remove();   // its folder was deleted
             } else if (!stillWatches((Path) k.watchable(), e.getValue())) {
                 if (!parentKeys.containsKey(k)) {
-                    k.cancel();   // a folder that is also a parent along the link keeps its key
+                    k.cancel();   // a folder that is also the watched parent keeps its key
                 }
                 it.remove();
             }
@@ -1211,12 +1213,19 @@ public class Python3ScriptRepository {
         while (watching) {
             WatchKey key;
             try {
-                key = watchService.take();
+                key = watchService.poll(ROOT_CHECK_SECONDS, TimeUnit.SECONDS);
             } catch (InterruptedException | ClosedWatchServiceException e) {
                 return;
             }
             try {
-                if (!handle(key)) {
+                if (key == null) {
+                    // The tick: a change along the scripts path that no watch reports (a folder above a watched parent
+                    // removed and made again, a link in the middle of the target's path re-pointed, any other shape of link
+                    // chain) still moves its real path. Compared, not rescanned: an idle tick costs one toRealPath.
+                    if (rootMoved()) {
+                        rescan();
+                    }
+                } else if (!handle(key)) {
                     return;
                 }
             } catch (ClosedWatchServiceException e) {
@@ -1283,16 +1292,18 @@ public class Python3ScriptRepository {
             // for a folder: a folder renamed in the tree keeps its old WatchKey, whose watchable() still names the old path,
             // so an event in it cannot be resolved to a real path, and the drain can swallow a folder's create event.
             // Registering a folder already watched is harmless.
-            // Under the lock, as a save's or delete's own refresh is: the root, the keys and the index change together.
-            synchronized (this) {
-                refreshScriptsDirectory();
-                rewatch();
-                int before = scriptIndex.size();
-                reloadFromDisk();
-                logger.info("Reloaded scripts from disk after change ({} -> {})", before, scriptIndex.size());
-            }
+            rescan();
         }
         return true;
+    }
+
+    /** Under the lock, as a save's or delete's own refresh is: the root, the keys and the index change together. */
+    private synchronized void rescan() {
+        refreshScriptsDirectory();
+        rewatch();
+        int before = scriptIndex.size();
+        reloadFromDisk();
+        logger.info("Reloaded scripts from disk after change ({} -> {})", before, scriptIndex.size());
     }
 
     // ========================================================================
