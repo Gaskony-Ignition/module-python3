@@ -27,6 +27,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   are still seen. This was the intermittent Live failure in `web-scripts` and `web-ui`: on a loaded host the permissions suite's
   delete of `Perm/perm_author` landed in the rescan its save had started, the thread died, and the tests that wait for an
   out-of-band delete while a confirm is open then held the page until the file timed out.
+- **A folder the gateway cannot read no longer hides every saved script.** The rescan stopped at the first folder or file it
+  could not read (another user's copy, a wrong `chmod`) and published what it had, an empty list: every script vanished from the
+  list and from `callScript` until the folder was fixed. An unreadable folder or file is now warned about and skipped like an
+  unreadable script, the rest of the tree is still scanned, and a scan that fails (the scripts folder itself cannot be read)
+  keeps the scripts already loaded. `ScriptScanUnreadableTest` (run as an ordinary user).
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is

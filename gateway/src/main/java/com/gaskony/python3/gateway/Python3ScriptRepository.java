@@ -626,7 +626,9 @@ public class Python3ScriptRepository {
                           });
             }
         } catch (IOException e) {
-            logger.error("Failed to scan scripts directory {}", scriptsDirectory, e);
+            // never publish what a failed scan found: that would hide every script it did not reach
+            logger.error("Failed to scan scripts directory {}, keeping the scripts already loaded", scriptsDirectory, e);
+            return;
         }
         this.scriptIndex = rebuilt;
         this.nameCollisions = List.copyOf(collisions);
@@ -636,6 +638,8 @@ public class Python3ScriptRepository {
      * Every {@code .py} file under {@code root}. A folder or file removed while the walk is under way is skipped, not an
      * error: {@code Files.walk} threw an {@link java.io.UncheckedIOException} for it, which escaped {@code catch (IOException)},
      * failed the save that was rescanning and ended the watcher thread for good (no out-of-band change was seen again).
+     * A folder or file below the root that cannot be read is warned about and skipped, like an unreadable script, and the rest
+     * of the tree is still scanned; only a root that cannot be read fails the scan.
      */
     private static List<Path> pyFilesUnder(Path root) throws IOException {
         List<Path> found = new ArrayList<>();
@@ -653,13 +657,20 @@ public class Python3ScriptRepository {
                 if (e instanceof NoSuchFileException) {
                     return FileVisitResult.CONTINUE;
                 }
-                throw e;
+                if (file.equals(root)) {
+                    throw e;
+                }
+                logger.warn("Skipping unreadable {}: {}", file, e.toString());
+                return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
                 if (e != null && !(e instanceof NoSuchFileException)) {
-                    throw e;
+                    if (dir.equals(root)) {
+                        throw e;
+                    }
+                    logger.warn("Skipping the rest of unreadable folder {}: {}", dir, e.toString());
                 }
                 return FileVisitResult.CONTINUE;
             }
