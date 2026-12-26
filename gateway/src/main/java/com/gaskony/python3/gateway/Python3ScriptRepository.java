@@ -868,7 +868,6 @@ public class Python3ScriptRepository {
     /** One batch of events: any change in the tree, or an overflow, rescans it. False when interrupted. */
     private boolean handle(WatchKey key) {
         boolean relevant = false;
-        boolean newDir = false;
         try {
             for (WatchEvent<?> event : key.pollEvents()) {
                 Runnable hook = eventHook;
@@ -880,29 +879,15 @@ public class Python3ScriptRepository {
                     relevant = true;   // events were lost: only a rescan can say what changed
                     continue;
                 }
-                Object ctx = event.context();
-                if (!(ctx instanceof Path)) {
+                if (!(event.context() instanceof Path)) {
                     continue;
                 }
-                Path changed = ((Path) key.watchable()).resolve((Path) ctx);
                 // not only a script or its meta: a folder moved out of the tree reports one ENTRY_DELETE, for the folder,
                 // and nothing for the scripts in it
                 relevant = true;
-                if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
-                    newDir = true;
-                }
             }
         } finally {
             key.reset();   // a key left unreset is never signalled again: its folder would go unwatched for good
-        }
-
-        if (newDir) {
-            try {
-                registerAll(scriptsDirectory);  // pick up new subfolders
-            } catch (IOException e) {
-                logger.debug("Re-register after new dir failed: {}", e.getMessage());
-            }
-            relevant = true;
         }
 
         if (relevant) {
@@ -923,9 +908,11 @@ public class Python3ScriptRepository {
                 extra.pollEvents();
                 extra.reset();
             }
-            // The drain above can swallow the create event of a folder made during the debounce window; register every
-            // folder again, after the drain and before the scan, so none is left unwatched (a later delete in it would
-            // otherwise never be noticed). Registering a folder already watched is harmless.
+            // Register every folder again, after the drain and before the scan, so none is left unwatched (a later change in
+            // it would otherwise never be noticed): this is what picks up a new folder. It does not ask whether the event was
+            // for a folder: a folder renamed in the tree keeps its old WatchKey, whose watchable() still names the old path,
+            // so an event in it cannot be resolved to a real path, and the drain can swallow a folder's create event.
+            // Registering a folder already watched is harmless.
             try {
                 registerAll(scriptsDirectory);
             } catch (IOException e) {

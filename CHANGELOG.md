@@ -40,6 +40,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   as a change, and a folder moved away (`mv Scripts/X /elsewhere`) reports one delete for the folder and nothing for the files in
   it: its scripts stayed listed and callable until something else caused a rescan. Any change in the tree now rescans it.
   `ScriptWatcherMoveTest`.
+- **A folder made inside a renamed folder is watched.** After `RenA` was renamed to `RenB` in the tree, the JDK kept the
+  folder's old watch key, which still named `RenA`, so a subfolder made in `RenB` looked like it was not there and was never
+  watched: scripts dropped into it were not seen. Every rescan now registers every folder again, without asking which path the
+  event named. `ScriptWatcherMoveTest`.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is
