@@ -180,7 +180,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 | system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript) | Designer |
+| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript; ints print as `42`, a float as `42.0`) | Designer |
 | system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls"; "a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can" (the client's own RPC, `tests/vision-rpc/VisionRpc.java`) | Vision |
 | Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer |
 | Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer |
@@ -345,14 +345,15 @@ The Designer suite does not cover:
 - **The calls**: the project's Vision client startup script (`com.inductiveautomation.vision/startup/onStartup.py`) calls the
   eleven `system.python3` calls a Vision client has (exec, eval, callModule, callScript, and their refusals) and writes each
   result to `/tmp/py3-proof` on the client's own disk. The suite reads those files out of the client container and asserts the
-  real values (42, 10, 2, and the error texts), then the gateway's audit lines for the client-only calls (user `admin`).
+  real values exactly as the script wrote them (`42`, `10`, `2` as ints, `math.sqrt`'s `42.0` as a float, and the error texts), then the gateway's audit lines for the client-only calls (user `admin`).
 - **Not signed in**: `tests/vision-rpc/VisionRpc.java`, compiled against the gateway's own `lib/core/common` jars, sends the
   client's RPC call (`POST /data/rpc/com.gaskony.python3/python3/scriptingCall`, scope `C`, Ignition's `ProtoRpcSerializer`,
   gzip'd), as captured from the real client. The pre-login handshake issues no session; with no session header the call is
   refused (403 "Missing session ID"), with a made-up one too ("Invalid session"); after a classic Vision sign-in `callScript`
   returns 42; after sign-out the same session id is refused ("Invalid session").
 
-3 tests. Break-checks: with the `system.python3` registration removed from
+3 tests. Break-checks: with `Python3ClientFunctions.fromJson` reading numbers with `getAsDouble()` again, the first fails
+(expected `'42'`, got `'42.0'`); the Designer's "Ignition Script Console" test fails the same way (`42.0 42.0 42.0 42.0`). With the `system.python3` registration removed from
 `ClientHook.initializeScriptManager`, the first two fail ("object has no attribute 'python3'"); with `@RpcDelegate.RunsOnClient`
 removed from `scriptingCall`, all three fail ("client is missing required permission"). With the no-user check in
 `requireScriptingRole` disabled, the third test still passes: Ignition 8.3.10 refuses a client with no signed-in user before the

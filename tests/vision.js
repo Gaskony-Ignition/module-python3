@@ -30,7 +30,6 @@ const { waitFor, find, tap, key, type, run, state } = dz;
 // a file on the Vision client's disk (the client container), or null
 const clientFile = (p) => { const r = spawnSync('docker', ['exec', C, 'cat', p], { encoding: 'utf8' }); return r.status === 0 ? r.stdout : null; };
 const proof = (name) => clientFile(`${fixture.OUT}/vision-${name}.txt`);
-const num = (s) => Number(JSON.parse(s));
 
 let release;
 const held = new Promise((r) => { release = r; });
@@ -95,19 +94,20 @@ test.before(async () => {
 }, { timeout: 45 * 60 * 1000 });
 test.after(cleanup);
 
-// What the Vision client startup script got back from each system.python3.<function>.
+// What the Vision client startup script got back from each system.python3.<function>, exactly: a Python int reaches a
+// Vision script as an int ('42'), as it does in gateway scope, and a float as a float (math.sqrt: '42.0').
 const EXPECT = {
-  CallScript: (v) => assert.equal(num(v), 42),
-  CallScriptKw: (v) => assert.equal(num(v), 10),
-  CallScriptVersion: (v) => assert.equal(num(v), 2),
+  CallScript: (v) => assert.equal(v, '42'),
+  CallScriptKw: (v) => assert.equal(v, '10'),
+  CallScriptVersion: (v) => assert.equal(v, '2'),
   CallScriptBadVersion: (v) => assert.match(v, /^ERROR.*2\.7/s),
   CallScriptMissing: (v) => assert.match(v, /^ERROR.*Script not found/s),
-  Exec: (v) => assert.equal(num(v), 42),
-  ExecVars: (v) => assert.equal(num(v), 42),
+  Exec: (v) => assert.equal(v, '42'),
+  ExecVars: (v) => assert.equal(v, '42'),
   ExecError: (v) => assert.match(v, /^ERROR.*boom/s),
-  Eval: (v) => assert.equal(num(v), 42),
-  EvalVars: (v) => assert.equal(num(v), 42),
-  CallModule: (v) => assert.equal(num(v), 42),
+  Eval: (v) => assert.equal(v, '42'),
+  EvalVars: (v) => assert.equal(v, '42'),
+  CallModule: (v) => assert.equal(v, '42.0'),
 };
 
 test('Vision client startup script: system.python3.exec, eval, callModule and callScript run on the gateway from a real Vision client (ClientHook, scriptingCall)', async () => {

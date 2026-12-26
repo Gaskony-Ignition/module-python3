@@ -795,7 +795,8 @@ test('Ignition Script Console: system.python3.exec, eval, callModule and callScr
   type('print system.python3.exec("result = 6 * 7"), system.python3.eval("6 * 7"), system.python3.callModule("math", "sqrt", [1764]), system.python3.callScript("Fixture/add", [20, 22])');
   await press(W, 'Execute');
   const out = await waitFor(async () => { const t = (await find(W, 'JTextPane'))[0].text; return /\n42[^\n]*42[^\n]*42[^\n]*42/.test(t) && t; }, 30000, 'the four results');
-  assert.match(out, /\n42(\.0)? 42(\.0)? 42\.0 42(\.0)?\n/);
+  // a Python int is an int in the Designer as in gateway scope (exec, eval, callScript: 42), a float a float (sqrt: 42.0)
+  assert.match(out, /\n42 42 42\.0 42\n/);
   run('wmctrl', ['-F', '-c', 'Script Console'], { env: xenv, allowFail: true });
 });
 

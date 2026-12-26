@@ -10,33 +10,33 @@ const { OUT, BUTTONS } = require('../fixtures/project');
 const proof = (name) => env.readFile(`${OUT}/${name}.txt`);
 // Stale files from an earlier run on a reused gateway must not count.
 const clear = (...names) => env.exec(`rm -f ${names.map((n) => `${OUT}/${n}.txt`).join(' ')}`);
-const num = (s) => Number(JSON.parse(s));
+// What the script wrote, exactly: a Python int must reach Jython as an int ('42'), not a float ('42.0').
 
 test('a gateway timer script calls callScript and gets the script result', async () => {
   clear('timer-callScript');
   const v = await env.waitFor(() => proof('timer-callScript'), 'timer proof file');
-  assert.equal(num(v), 3);
+  assert.equal(v, '3');
 });
 
 test('a tag-change script calls callScript and gets the script result', async () => {
   clear('tag-change-callScript');
   const v = await env.waitFor(() => proof('tag-change-callScript'), 'tag-change proof file', 90);
-  assert.equal(num(v), 15);
+  assert.equal(v, '15');
 });
 
 // What each Perspective button's event script got back from system.python3.<function>.
 const EXPECT = {
-  CallScript: (v) => assert.equal(num(v), 42),
-  CallScriptKw: (v) => assert.equal(num(v), 10),
-  CallScriptVersion: (v) => assert.equal(num(v), 2),
+  CallScript: (v) => assert.equal(v, '42'),
+  CallScriptKw: (v) => assert.equal(v, '10'),
+  CallScriptVersion: (v) => assert.equal(v, '2'),
   CallScriptBadVersion: (v) => assert.match(v, /^ERROR.*2\.7/s),
   CallScriptMissing: (v) => assert.match(v, /^ERROR.*Script not found/s),
-  Exec: (v) => assert.equal(num(v), 42),
-  ExecVars: (v) => assert.equal(num(v), 42),
+  Exec: (v) => assert.equal(v, '42'),
+  ExecVars: (v) => assert.equal(v, '42'),
   ExecError: (v) => assert.match(v, /^ERROR.*boom/s),
-  Eval: (v) => assert.equal(num(v), 42),
-  EvalVars: (v) => assert.equal(num(v), 42),
-  CallModule: (v) => assert.equal(num(v), 42),
+  Eval: (v) => assert.equal(v, '42'),
+  EvalVars: (v) => assert.equal(v, '42'),
+  CallModule: (v) => assert.equal(v, '42.0'),
   IsAvailable: (v) => assert.equal(v, 'true'),
   GetVersion: (v) => assert.match(v, /3\.\d+\.\d+/),
   GetPoolStats: (v) => assert.match(v, /poolSize|totalSize|healthy/i),
