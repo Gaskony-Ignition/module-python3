@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
@@ -198,9 +199,14 @@ class ScriptWatcherMoveTest {
         assertThat(passes.get()).as("rescans started by " + what).isZero();
     }
 
-    /** Waiting for the next event or tick (the timed poll), not inside a pass (whose drain also polls). */
+    /** Waiting for the next event or tick (the timed poll), not inside a pass (whose drain also polls): one stack snapshot. */
     private static boolean watcherIsIdle() {
-        return watcherIsIn("poll") && !watcherIsIn("handle") && !watcherIsIn("rescan");
+        return Thread.getAllStackTraces().entrySet().stream()
+                .filter(e -> e.getKey().getName().equals("python3-scripts-watcher"))
+                .anyMatch(e -> {
+                    List<String> frames = Arrays.stream(e.getValue()).map(StackTraceElement::getMethodName).toList();
+                    return frames.contains("poll") && !frames.contains("handle") && !frames.contains("rescan");
+                });
     }
 
     private static boolean watcherIsIn(String method) {

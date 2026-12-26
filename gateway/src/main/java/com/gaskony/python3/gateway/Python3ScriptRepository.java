@@ -79,11 +79,19 @@ public class Python3ScriptRepository {
     private volatile Path scriptsDirectory;
 
     /**
-     * Why {@link #scriptsPath} is a symbolic link that cannot be followed (its target is missing, or it loops), or null while
-     * it can be. While set no script is listed and a save is refused; the link stays watched, so it starts working without a
-     * restart once it leads to a folder. Changed only under this object's lock.
+     * Why {@link #scriptsPath} does not lead to a folder, as the rest of a sentence that starts with the path ("is a file, not
+     * a folder", "is a symbolic link that cannot be followed to a folder (its target is missing)"), or null while it does.
+     * While set no script is listed and a save is refused; it stays watched, so it starts working without a restart once it
+     * leads to a folder. Changed only under this object's lock.
      */
-    private volatile String rootLinkProblem;
+    private volatile String rootProblem;
+
+    /**
+     * The root folder's file key (its inode) when the root was last found, or null if none. A folder swapped in under the same
+     * real path (two renames: {@code mv T T.old; mv T.new T}), or an empty one removed and made again, has the same path but a
+     * new key; nothing else tells: the old folder's watch key moves away, or is invalidated, with no event.
+     */
+    private volatile Object rootFileKey;
 
     /** The module's data folder (data/python3-integration); scripts live in its scripts/ subfolder. */
     public Path getBaseDirectory() {
@@ -95,7 +103,10 @@ public class Python3ScriptRepository {
     /** Replaced atomically on each reload; reads always see a consistent snapshot. */
     private volatile Map<String, SavedScript> scriptIndex = new HashMap<>();
     private volatile List<String> nameCollisions = List.of();
-    /** Test seam: runs once, on the watcher thread, as it enters its debounce window (so a test can act inside it without a sleep). */
+    /**
+     * Test seam: runs once, on the watcher thread, as a pass starts and before it takes the lock: an event pass as it enters its
+     * debounce window, a tick's pass before its rescan. So a test can act inside a pass without a sleep, and count every pass.
+     */
     private volatile Runnable debounceHook;
 
     void setDebounceHookForTesting(Runnable hook) {
@@ -679,48 +690,63 @@ public class Python3ScriptRepository {
         Object[] now = resolveRoot();
         Path real = (Path) now[0];
         String problem = (String) now[1];
-        if (problem != null && rootLinkProblem == null) {
-            logger.warn("The scripts folder {} is a symbolic link that cannot be followed to a folder ({}): no saved script is"
-                + " listed and a save is refused until it leads to a folder. It is watched, and is picked up without a restart"
-                + " once it does.", scriptsPath, problem);
+        Object fileKey = now[2];
+        if (problem != null && rootProblem == null) {
+            logger.warn("The scripts folder {} {}: no saved script is listed and a save is refused until it leads to a folder."
+                + " It is watched, and is picked up without a restart once it does.", scriptsPath, problem);
         }
-        rootLinkProblem = problem;
+        rootProblem = problem;
+        boolean moved = false;
         if (!real.equals(scriptsDirectory)) {
             if (scriptsDirectory != null) {
                 logger.info("Scripts folder {} is now {}", scriptsPath, real);
             }
             scriptsDirectory = real;
-            return true;
+            moved = true;
+        } else if (!java.util.Objects.equals(fileKey, rootFileKey)) {
+            logger.info("Scripts folder {} ({}) was replaced by another folder", scriptsPath, real);
+            moved = true;
         }
-        return false;
+        rootFileKey = fileKey;
+        return moved;
     }
 
     /**
-     * What the scripts path leads to now: its real path, or the configured path and why a link cannot be followed to a folder
-     * (its target is missing, it loops, or it leads to a file). Changes nothing.
+     * What the scripts path leads to now: its real path and the folder's file key, or the configured path and why it does not
+     * lead to a folder (a file is there, or a link's target is missing, loops, or is a file). A plain scripts folder that is
+     * missing is no problem: a save makes it. Changes nothing.
      */
     private Object[] resolveRoot() {
+        boolean link = Files.isSymbolicLink(scriptsPath);
         try {
             Path real = scriptsPath.toRealPath();
-            if (Files.isSymbolicLink(scriptsPath) && !Files.isDirectory(real)) {
-                return new Object[] {scriptsPath, "it leads to a file, not a folder"};
+            BasicFileAttributes a = Files.readAttributes(real, BasicFileAttributes.class);
+            if (!a.isDirectory()) {
+                return new Object[] {scriptsPath,
+                    link ? "is a symbolic link that cannot be followed to a folder (it leads to a file, not a folder)"
+                         : "is a file, not a folder", null};
             }
-            return new Object[] {real, null};
+            return new Object[] {real, null, a.fileKey()};
         } catch (IOException e) {
             String problem = null;
-            if (Files.isSymbolicLink(scriptsPath)) {
-                problem = e instanceof NoSuchFileException ? "its target is missing"
+            if (link) {
+                problem = "is a symbolic link that cannot be followed to a folder ("
+                    + (e instanceof NoSuchFileException ? "its target is missing"
                     : e instanceof FileSystemException && ((FileSystemException) e).getReason() != null
-                    ? ((FileSystemException) e).getReason() : e.toString();
+                    ? ((FileSystemException) e).getReason() : e.toString()) + ")";
             }
-            return new Object[] {scriptsPath, problem};
+            return new Object[] {scriptsPath, problem, null};
         }
     }
 
-    /** Whether the scripts path now leads somewhere else than the root in use (or fails, or stops failing, differently). */
+    /**
+     * Whether the scripts path now leads somewhere else than the root in use, to another folder at the same real path, or
+     * fails (or stops failing) differently.
+     */
     private boolean rootMoved() {
         Object[] now = resolveRoot();
-        return !now[0].equals(scriptsDirectory) || !java.util.Objects.equals(now[1], rootLinkProblem);
+        return !now[0].equals(scriptsDirectory) || !java.util.Objects.equals(now[1], rootProblem)
+            || !java.util.Objects.equals(now[2], rootFileKey);
     }
 
     /**
@@ -768,12 +794,12 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** Refuses a save while the scripts folder is a link that cannot be followed, with what is wrong, before anything is written. */
+    /** Refuses a save while the scripts path does not lead to a folder, with what is wrong, before anything is written. */
     private void requireUsableRoot() throws IOException {
-        String problem = rootLinkProblem;
+        String problem = rootProblem;
         if (problem != null) {
-            throw new IOException("Nothing was saved: the scripts folder " + scriptsPath + " is a symbolic link that cannot be"
-                + " followed (" + problem + "). Point it at a folder, or replace it with one.");
+            throw new IOException("Nothing was saved: the scripts folder " + scriptsPath + " " + problem
+                + ". Point it at a folder, or replace it with one.");
         }
     }
 
@@ -821,7 +847,7 @@ public class Python3ScriptRepository {
         Map<String, String> fileOf = new HashMap<>();
         List<String> collisions = new ArrayList<>();
         try {
-            if (rootLinkProblem == null && Files.exists(scriptsDirectory)) {
+            if (Files.exists(scriptsDirectory)) {
                 // sorted, so which of two clashing files is kept does not depend on the file system's listing order
                 pyFilesUnder(scriptsDirectory).stream().sorted()
                           .forEach(py -> {
@@ -1210,23 +1236,31 @@ public class Python3ScriptRepository {
     }
 
     private void watchLoop() {
+        long period = TimeUnit.SECONDS.toNanos(ROOT_CHECK_SECONDS);
+        long nextCheck = System.nanoTime() + period;
         while (watching) {
             WatchKey key;
             try {
-                key = watchService.poll(ROOT_CHECK_SECONDS, TimeUnit.SECONDS);
+                key = watchService.poll(Math.max(0, nextCheck - System.nanoTime()), TimeUnit.NANOSECONDS);
             } catch (InterruptedException | ClosedWatchServiceException e) {
                 return;
             }
             try {
-                if (key == null) {
-                    // The tick: a change along the scripts path that no watch reports (a folder above a watched parent
-                    // removed and made again, a link in the middle of the target's path re-pointed, any other shape of link
-                    // chain) still moves its real path. Compared, not rescanned: an idle tick costs one toRealPath.
+                if (key != null && !handle(key)) {
+                    return;
+                }
+                // The tick, on a deadline from the last one, not only when no event came for its period: steady events
+                // beside the scripts folder (default-python.txt written in its parent) would otherwise put it off for good.
+                // A change no watch reports (a folder above the watched parent removed and made again, a link in the middle
+                // of the target's path re-pointed, a target folder swapped in by two renames or removed and made again)
+                // still changes the real path or the folder's file key. Compared, not rescanned: an idle tick costs one
+                // toRealPath and one stat.
+                if (System.nanoTime() - nextCheck >= 0) {
+                    nextCheck = System.nanoTime() + period;
                     if (rootMoved()) {
+                        runDebounceHook();
                         rescan();
                     }
-                } else if (!handle(key)) {
-                    return;
                 }
             } catch (ClosedWatchServiceException e) {
                 // close() landed during the pass: a key's cancel, a folder's register or the drain met the closed service.
@@ -1266,16 +1300,17 @@ public class Python3ScriptRepository {
                 relevant = true;
             }
         } finally {
-            key.reset();   // a key left unreset is never signalled again: its folder would go unwatched for good
+            // a key left unreset is never signalled again: its folder would go unwatched for good
+            if (!key.reset() && key.watchable().equals(scriptsDirectory)) {
+                // The root folder itself was removed: its key is signalled invalid with no event. Made again at once, it
+                // has the same real path and often the same inode (the tick cannot tell), so only this pass watches it.
+                relevant = true;
+            }
         }
 
         if (relevant) {
             // Debounce: editors often fire several events per save.
-            Runnable hook = debounceHook;
-            if (hook != null) {
-                debounceHook = null;
-                hook.run();
-            }
+            runDebounceHook();
             try {
                 TimeUnit.MILLISECONDS.sleep(250);
             } catch (InterruptedException e) {
@@ -1295,6 +1330,14 @@ public class Python3ScriptRepository {
             rescan();
         }
         return true;
+    }
+
+    private void runDebounceHook() {
+        Runnable hook = debounceHook;
+        if (hook != null) {
+            debounceHook = null;
+            hook.run();
+        }
     }
 
     /** Under the lock, as a save's or delete's own refresh is: the root, the keys and the index change together. */
