@@ -263,6 +263,7 @@ test('IDE: Overwrite after a refusal does not bring back a script deleted while 
   if (clickError) throw clickError;
   if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
   await clicked;
+  if (clickError) throw clickError;   // a click that failed only after both dialogs were seen
   assert.match(asked[0], /changed by someone else/);
   assert.match(asked[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));

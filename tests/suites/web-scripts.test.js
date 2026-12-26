@@ -102,6 +102,7 @@ test('Script detail: Save over a script someone else changed asks; OK after a de
   if (clickError) throw clickError;
   if (handlerError) throw new Error(`the dialog handler failed: ${handlerError.stack || handlerError}`);
   await clicked;
+  if (clickError) throw clickError;   // a click that failed only after both dialogs were seen
   assert.match(said[0], /changed by someone else/);
   assert.match(said[1], /no longer there/);
   await new Promise((r) => setTimeout(r, 1500));
