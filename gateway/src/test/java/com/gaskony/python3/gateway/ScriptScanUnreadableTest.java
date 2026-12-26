@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -59,6 +60,9 @@ class ScriptScanUnreadableTest {
             Files.setPosixFilePermissions(locked, PosixFilePermissions.fromString("rwx------"));
         }
         for (Path p : restore) {
+            if (!Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
+                continue;   // moved since it was added: the path it was moved to is on the list too
+            }
             Files.setPosixFilePermissions(p, PosixFilePermissions.fromString("rwx------"));
         }
     }
@@ -130,10 +134,11 @@ class ScriptScanUnreadableTest {
         }
         Path moved = scripts.resolve("Batch");
         Path first = batch.resolve(order.get(0));
+        restore.add(first);   // given back where it is if the test fails before the move
         takeAway(first, "---------", Files::isReadable, moved.resolve(order.get(0)));
-        restore.add(moved.resolve(order.get(0)));
 
         Files.move(batch, moved);
+        restore.add(moved.resolve(order.get(0)));
         waitFor(() -> repo.loadScriptByPath("Batch/trigger") != null, "the moved-in folder is scanned");
 
         // the pass that scanned it has registered it: a script made now in a later folder is seen only if that folder is watched
