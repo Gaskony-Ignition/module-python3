@@ -17,10 +17,10 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Tests run:** 669, all passing, none skipped: 635 gateway (53 test classes), 34 designer (9 classes), 0 common, 0 client
+**Tests run:** 673, all passing, none skipped: 639 gateway (54 test classes), 34 designer (9 classes), 0 common, 0 client
 (26/12/2026), measured as root and as an ordinary user. `ScriptScanUnreadableTest` takes a folder's permission away for real
 as an ordinary user, and as root (which reads every folder) makes the same path unreadable through a test seam.
-The coverage table above was not regenerated for the 46 tests added in 5.0.1. `v5.0.0` runs 623 unit tests (598 gateway in
+The coverage table above was not regenerated for the 50 tests added in 5.0.1. `v5.0.0` runs 623 unit tests (598 gateway in
 45 classes, 25 designer), measured; that version of this document said 620 / 44 classes, 3 tests and 1 class short.
 Web UI: `npm test` in `web-ui/` (Vitest), counted separately in [TESTING.md](TESTING.md).
 
