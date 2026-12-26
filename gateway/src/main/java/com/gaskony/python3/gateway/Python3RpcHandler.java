@@ -193,7 +193,7 @@ public class Python3RpcHandler implements Python3Rpc {
         }
         Python3ScriptRepository.SavedScript saved =
             repo.saveScript(name, code, desc, author, folder, ver, pythonVersion, previousPath);
-        String written = saved != null ? saved.getFolderPath() : folder;
+        String written = saved.getFolderPath();   // never null: the repository refuses a save it cannot list
         Python3RestEndpoints.auditLog("SCRIPT_SAVE", "name=" + name + " folder=" + written);
 
         JsonObject response = new JsonObject();

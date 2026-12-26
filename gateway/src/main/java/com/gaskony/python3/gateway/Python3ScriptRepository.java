@@ -14,17 +14,20 @@ import java.nio.file.FileVisitor;
 import java.nio.file.LinkOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.ClosedWatchServiceException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.StandardWatchEventKinds;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
 import java.nio.file.WatchService;
+import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -92,6 +95,9 @@ public class Python3ScriptRepository {
      * new key; nothing else tells: the old folder's watch key moves away, or is invalidated, with no event.
      */
     private volatile Object rootFileKey;
+
+    /** Why the last scan of the tree failed (the index kept what was loaded before), or null when it succeeded. */
+    private volatile String lastScanError;
 
     /** The module's data folder (data/python3-integration); scripts live in its scripts/ subfolder. */
     public Path getBaseDirectory() {
@@ -283,17 +289,9 @@ public class Python3ScriptRepository {
             renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
         }
         createBelowRoot(dir);
-        requireInsideTree(dir);
+        saveStep("folders");
         Path pyFile = dir.resolve(fileBase(cleanName) + PY_EXT);
         Path metaFile = dir.resolve(fileBase(cleanName) + META_EXT);
-
-        if (caseRename) {
-            // the script's own files take the new case of its name (never delete then write: a failed write would lose it)
-            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
-            moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
-        }
-        Files.writeString(pyFile, code == null ? "" : code,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 
         JsonObject meta = new JsonObject();
         meta.addProperty("name", cleanName);
@@ -304,8 +302,43 @@ public class Python3ScriptRepository {
         if (pythonVersion != null && !pythonVersion.isBlank()) {
             meta.addProperty("pythonVersion", pythonVersion.trim());
         }
-        Files.writeString(metaFile, GSON.toJson(meta),
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+
+        // The root can still go (or be swapped) while the files are written. Both files are written through one handle on
+        // the folder, so they land together wherever it is; if afterwards it is not the folder at this path under the root,
+        // or the script is not listed, both are put back as they were and the save is refused: no split, half-written or
+        // unlisted save is reported as saved.
+        PinnedFolder folder = null;
+        try {
+            requireInsideTree(dir);
+            if (caseRename) {
+                // the script's own files take the new case of its name (never delete then write: a failed write would lose it)
+                moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
+                moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
+            }
+            folder = new PinnedFolder(dir);
+            folder.write(pyFile.getFileName().toString(), (code == null ? "" : code).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            saveStep("py");
+            folder.write(metaFile.getFileName().toString(), GSON.toJson(meta).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            saveStep("meta");
+            reloadFromDisk();
+            if (!folder.isAt(resolveFolder(cleanFolder))
+                    || (scriptIndex.get(key(cleanFolder, cleanName)) == null && lastScanError == null)) {
+                throw rootGoneWhileSaving(dir);
+            }
+        } catch (IOException e) {
+            if (folder != null) {
+                folder.restore();
+                reloadFromDisk();
+            }
+            if (e instanceof NoSuchFileException) {
+                throw rootGoneWhileSaving(dir);
+            }
+            throw e;
+        } finally {
+            if (folder != null) {
+                folder.close();
+            }
+        }
 
         if (source != null) {
             Path oldDir = resolveFolder(normalizeFolder(source.getFolderPath()));
@@ -313,12 +346,142 @@ public class Python3ScriptRepository {
             Files.deleteIfExists(oldDir.resolve(fileBase(source.getName()) + META_EXT));
             // a folder renamed or emptied by moves is not left behind as an empty directory
             removeEmptyFolders(oldDir, dir);
+            saveStep("moved");
+            reloadFromDisk();
         }
 
-        reloadFromDisk();
         logger.info("Script saved: {} in folder: '{}' -> {}{}", cleanName, cleanFolder, pyFile.getFileName(),
                 source != null ? " (moved from " + previousPath + ")" : "");
-        return scriptIndex.get(key(cleanFolder, cleanName));
+        SavedScript saved = scriptIndex.get(key(cleanFolder, cleanName));
+        if (saved == null && lastScanError != null) {
+            // written, in the right folder, but the tree could not be read to list it: say so, never answer null
+            throw new IOException("Saved to " + pyFile + ", but the scripts folder could not be read to list it ("
+                + lastScanError + "): it is listed once it can be read.");
+        }
+        if (saved == null) {
+            throw rootGoneWhileSaving(dir);   // the root went after the move: what was saved is no longer listed
+        }
+        return saved;
+    }
+
+    /**
+     * One folder a save writes into, held open: on Linux a {@link SecureDirectoryStream}, so every write and every undo goes to
+     * that folder even if it is renamed meanwhile (elsewhere, by path). It keeps each file's content from before the save, to
+     * put it back.
+     */
+    private static final class PinnedFolder implements java.io.Closeable {
+        private final Path dir;
+        private final SecureDirectoryStream<Path> sds;
+        private final Object fileKey;
+        private final Map<String, byte[]> before = new LinkedHashMap<>();
+
+        PinnedFolder(Path dir) throws IOException {
+            this.dir = dir;
+            DirectoryStream<Path> ds = Files.newDirectoryStream(dir);
+            if (ds instanceof SecureDirectoryStream) {
+                sds = (SecureDirectoryStream<Path>) ds;
+                fileKey = sds.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+            } else {
+                ds.close();
+                sds = null;
+                fileKey = Files.readAttributes(dir, BasicFileAttributes.class).fileKey();
+            }
+        }
+
+        private Path rel(String name) {
+            return dir.getFileSystem().getPath(name);
+        }
+
+        private java.nio.channels.SeekableByteChannel open(String name, Set<? extends java.nio.file.OpenOption> options)
+                throws IOException {
+            return sds != null ? sds.newByteChannel(rel(name), options) : Files.newByteChannel(dir.resolve(name), options);
+        }
+
+        private byte[] read(String name) throws IOException {
+            try (var ch = open(name, Set.of(StandardOpenOption.READ))) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(8192);
+                while (ch.read(buf) > 0) {
+                    out.write(buf.array(), 0, buf.position());
+                    buf.clear();
+                }
+                return out.toByteArray();
+            } catch (NoSuchFileException e) {
+                return null;
+            }
+        }
+
+        void write(String name, byte[] data) throws IOException {
+            if (!before.containsKey(name)) {
+                before.put(name, read(name));
+            }
+            try (var ch = open(name, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE,
+                    StandardOpenOption.TRUNCATE_EXISTING))) {
+                java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
+                while (buf.hasRemaining()) {
+                    ch.write(buf);
+                }
+            }
+        }
+
+        /** Whether this is still the folder at {@code expected} (the same file key; by path only where there is none). */
+        boolean isAt(Path expected) {
+            try {
+                BasicFileAttributes a = Files.readAttributes(expected, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                return a.isDirectory() && (fileKey == null ? Files.isSameFile(expected, dir) : fileKey.equals(a.fileKey()));
+            } catch (IOException e) {
+                return false;
+            }
+        }
+
+        /** Puts every file written back as it was: removed if it was not there, its old content if it was. */
+        void restore() {
+            List<String> names = new ArrayList<>(before.keySet());
+            java.util.Collections.reverse(names);
+            for (String name : names) {
+                byte[] was = before.get(name);
+                try {
+                    if (was == null) {
+                        if (sds != null) {
+                            sds.deleteFile(rel(name));
+                        } else {
+                            Files.deleteIfExists(dir.resolve(name));
+                        }
+                    } else {
+                        write(name, was);
+                    }
+                } catch (NoSuchFileException e) {
+                    // already gone
+                } catch (IOException e) {
+                    logger.warn("Could not undo the refused save's {} in {}: {}", name, dir, e.toString());
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            if (sds != null) {
+                try {
+                    sds.close();
+                } catch (IOException e) {
+                    logger.debug("Closing {}: {}", dir, e.getMessage());
+                }
+            }
+        }
+    }
+
+    /** Test seam: runs on the saving thread at each step of a save's writes ("folders", "py", "meta", and "moved" for a move). */
+    private volatile java.util.function.Consumer<String> saveStepHook;
+
+    void setSaveStepHookForTesting(java.util.function.Consumer<String> hook) {
+        this.saveStepHook = hook;
+    }
+
+    private void saveStep(String step) {
+        java.util.function.Consumer<String> hook = saveStepHook;
+        if (hook != null) {
+            hook.accept(step);
+        }
     }
 
     /**
@@ -928,8 +1091,10 @@ public class Python3ScriptRepository {
         } catch (IOException e) {
             // never publish what a failed scan found: that would hide every script it did not reach
             logger.error("Failed to scan scripts directory {}, keeping the scripts already loaded", scriptsDirectory, e);
+            lastScanError = e.toString();
             return;
         }
+        lastScanError = null;
         this.scriptIndex = rebuilt;
         this.nameCollisions = List.copyOf(collisions);
     }
@@ -1095,11 +1260,21 @@ public class Python3ScriptRepository {
             Map<String, SavedScript> loaded = GSON.fromJson(
                     json, new TypeToken<Map<String, SavedScript>>() {}.getType());
             int migrated = 0;
+            int refused = 0;
             if (loaded != null) {
                 for (SavedScript s : loaded.values()) {
                     String folder = normalizeFolder(s.getFolderPath());
                     Path dir = resolveFolder(folder);
-                    Files.createDirectories(dir);
+                    try {
+                        // as a save does: never through a linked folder, nor by making the root itself again
+                        requireNoLinkedFolder(dir);
+                        createBelowRoot(dir);
+                        requireInsideTree(dir);
+                    } catch (IOException e) {
+                        logger.warn("Not migrating script '{}' from the legacy index.json: {}", s.getName(), e.getMessage());
+                        refused++;
+                        continue;
+                    }
                     Path pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
                     Path metaFile = dir.resolve(fileBase(s.getName()) + META_EXT);
                     if (Files.exists(pyFile)) {
@@ -1118,6 +1293,11 @@ public class Python3ScriptRepository {
                             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
                     migrated++;
                 }
+            }
+            if (refused > 0) {
+                // kept in place, so the scripts not migrated are tried again at the next start
+                logger.warn("Migrated {} script(s) from legacy index.json; {} refused, index.json left in place", migrated, refused);
+                return;
             }
             Path archived = scriptsDirectory.resolve("index.json.migrated-" + System.currentTimeMillis());
             Files.move(legacyIndexFile, archived);

@@ -126,6 +126,10 @@ class Python3RpcHandlerTest {
 
     @Test
     void saveScript_delegatesToRepositoryAndReturnsSuccess() throws Exception {
+        // the repository answers with the script it saved: it never answers null (it refuses a save it cannot list)
+        when(repository.saveScript("hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", ""))
+            .thenReturn(new Python3ScriptRepository.SavedScript("hello", "hello", "print('hi')", "desc", "Designer",
+                "2026-12-26", "2026-12-26", "folder", "1.0", "3.12"));
         JsonObject json = parse(handler.saveScript(
             "hello", "print('hi')", "desc", "Designer", "folder", "1.0", "3.12", ""));
 

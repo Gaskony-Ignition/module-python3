@@ -19,6 +19,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * A folder the gateway user cannot read (a copy made by another user, a wrong chmod) used to stop the whole scan, and the
@@ -100,7 +101,9 @@ class ScriptScanUnreadableTest {
         // the root can be passed through but not listed, so the save can still write into Open
         takeAway(scripts, "-wx------", Files::isReadable, scripts);
 
-        repo.saveScript("added", "result=3", "", "me", "Open", "1.0", "");
+        // written, but it cannot be listed: the save says so (it used to answer null, which the handlers did not expect)
+        assertThatThrownBy(() -> repo.saveScript("added", "result=3", "", "me", "Open", "1.0", ""))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("could not be read to list it");
 
         assertThat(names()).containsExactly("Open/kept");
     }
