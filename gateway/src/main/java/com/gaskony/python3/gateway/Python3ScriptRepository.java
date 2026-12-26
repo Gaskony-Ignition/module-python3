@@ -552,8 +552,8 @@ public class Python3ScriptRepository {
                 .collect(Collectors.toList());
     }
 
-    /** Deletes a saved script's {@code .py} and {@code .meta.json} files. */
-    public boolean deleteScript(String name) throws IOException {
+    /** Deletes a saved script's {@code .py} and {@code .meta.json} files, under the lock a save holds (it may remove the folder). */
+    public synchronized boolean deleteScript(String name) throws IOException {
         SavedScript script = find(name);
         if (script == null) {
             logger.warn("Script not found for deletion: {}", name);

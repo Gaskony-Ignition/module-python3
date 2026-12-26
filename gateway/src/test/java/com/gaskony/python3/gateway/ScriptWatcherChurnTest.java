@@ -78,6 +78,33 @@ class ScriptWatcherChurnTest {
         waitFor(() -> repo.loadScriptByPath("After/late") == null, "its delete is noticed");
     }
 
+    @Test
+    void aDeleteThatEmptiesAFolderDoesNotRaceASaveIntoIt() throws Exception {
+        // each delete empties the shared folder (when the other script is not there) and removes it; a save into it at the
+        // same moment must neither fail nor make the delete fail
+        AtomicReference<Throwable> failed = new AtomicReference<>();
+        long until = System.currentTimeMillis() + 3000;
+        Thread[] workers = new Thread[2];
+        for (int w = 0; w < workers.length; w++) {
+            String name = "racer" + w;
+            workers[w] = new Thread(() -> {
+                while (System.currentTimeMillis() < until && failed.get() == null) {
+                    try {
+                        repo.saveScript(name, "result=1", "", "me", "Shared", "1.0", "");
+                        repo.deleteScript(name);
+                    } catch (Throwable t) {
+                        failed.compareAndSet(null, t);
+                    }
+                }
+            });
+            workers[w].start();
+        }
+        for (Thread t : workers) {
+            t.join();
+        }
+        assertThat(failed.get()).as("a save or delete while the other empties the folder").isNull();
+    }
+
     private static void deleteTree(Path top) throws IOException {
         if (!Files.exists(top)) {
             return;

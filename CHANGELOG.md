@@ -44,6 +44,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   folder's old watch key, which still named `RenA`, so a subfolder made in `RenB` looked like it was not there and was never
   watched: scripts dropped into it were not seen. Every rescan now registers every folder again, without asking which path the
   event named. `ScriptWatcherMoveTest`.
+- **A delete no longer races a save into the same folder.** A delete that empties a folder removes it, and it did so outside
+  the lock a save holds: a save into that folder at the same moment could fail (`NoSuchFileException`), or the delete reported a
+  `DirectoryNotEmptyException` after its files were already gone. A delete now takes the same lock. `ScriptWatcherChurnTest`.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is
