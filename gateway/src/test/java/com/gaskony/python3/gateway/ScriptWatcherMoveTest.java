@@ -150,6 +150,30 @@ class ScriptWatcherMoveTest {
         waitFor(() -> repo.loadScriptByPath("Swap/newer") != null, "the new folder of that name is watched");
     }
 
+    @Test
+    void aFolderMovedOutAndLeftAsALinkAtItsOldNameIsNoLongerWatched() throws Exception {
+        Path folder = scripts.resolve("Linked");
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve("old.py"), "result=1");
+        waitFor(() -> repo.loadScriptByPath("Linked/old") != null, "the script is loaded");
+        Path away = dir.resolve("linked-out");
+        // the link is made inside the pass, before its keys are checked: followed, the old key's path names the same folder
+        repo.setDebounceHookForTesting(() -> {
+            try {
+                Files.createSymbolicLink(folder, away);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        });
+        Files.move(folder, away);
+        waitFor(() -> repo.loadScriptByPath("Linked/old") == null, "the moved-out script is dropped");
+        assertThat(Files.isSymbolicLink(folder)).as("a link is left at the old name").isTrue();
+
+        assertNoPassFor(() -> Files.writeString(away.resolve("later.py"), "result=2"), "a change in the moved-out folder");
+        Files.writeString(scripts.resolve("still.py"), "result=3");
+        waitFor(() -> repo.loadScriptByPath("still") != null, "the tree is still watched");
+    }
+
     interface Change {
         void make() throws Exception;
     }
