@@ -73,6 +73,13 @@ public class Python3ScriptRepository {
         this.debounceHook = hook;
     }
 
+    /** Test seam: runs once, on the watcher thread, for the next event it reads (so a test can make a pass fail part-way). */
+    private volatile Runnable eventHook;
+
+    void setEventHookForTesting(Runnable hook) {
+        this.eventHook = hook;
+    }
+
     private WatchService watchService;
     private Thread watcherThread;
     private volatile boolean watching;
@@ -853,7 +860,7 @@ public class Python3ScriptRepository {
                 }
             } catch (RuntimeException e) {
                 // One bad pass must not end the thread: nothing outside the module would be noticed again until a restart.
-                logger.warn("Script watcher pass failed, still watching: {}", e.toString());
+                logger.warn("Script watcher pass failed, still watching", e);
             }
         }
     }
@@ -862,25 +869,33 @@ public class Python3ScriptRepository {
     private boolean handle(WatchKey key) {
         boolean relevant = false;
         boolean newDir = false;
-        for (WatchEvent<?> event : key.pollEvents()) {
-            if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
-                relevant = true;   // events were lost: only a rescan can say what changed
-                continue;
+        try {
+            for (WatchEvent<?> event : key.pollEvents()) {
+                Runnable hook = eventHook;
+                if (hook != null) {
+                    eventHook = null;
+                    hook.run();
+                }
+                if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
+                    relevant = true;   // events were lost: only a rescan can say what changed
+                    continue;
+                }
+                Object ctx = event.context();
+                if (!(ctx instanceof Path)) {
+                    continue;
+                }
+                Path changed = ((Path) key.watchable()).resolve((Path) ctx);
+                String n = changed.getFileName().toString();
+                if (n.endsWith(PY_EXT) || n.endsWith(META_EXT)) {
+                    relevant = true;
+                }
+                if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
+                    newDir = true;
+                }
             }
-            Object ctx = event.context();
-            if (!(ctx instanceof Path)) {
-                continue;
-            }
-            Path changed = ((Path) key.watchable()).resolve((Path) ctx);
-            String n = changed.getFileName().toString();
-            if (n.endsWith(PY_EXT) || n.endsWith(META_EXT)) {
-                relevant = true;
-            }
-            if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
-                newDir = true;
-            }
+        } finally {
+            key.reset();   // a key left unreset is never signalled again: its folder would go unwatched for good
         }
-        key.reset();
 
         if (newDir) {
             try {

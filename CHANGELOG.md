@@ -32,6 +32,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   list and from `callScript` until the folder was fixed. An unreadable folder or file is now warned about and skipped like an
   unreadable script, the rest of the tree is still scanned, and a scan that fails (the scripts folder itself cannot be read)
   keeps the scripts already loaded. `ScriptScanUnreadableTest` (run as an ordinary user).
+- **A watcher pass that fails no longer leaves its folder unwatched, and says where it failed.** An exception part-way
+  through one batch of events skipped the reset of that folder's watch key, so the folder was never reported again; the reset now
+  always runs, and the "Script watcher pass failed" warning carries the stack trace. `ScriptWatcherPassTest` also covers a folder
+  with more changes than its watch key holds (an `OVERFLOW`), which is rescanned.
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is
