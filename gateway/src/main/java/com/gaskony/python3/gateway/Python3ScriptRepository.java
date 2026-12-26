@@ -878,6 +878,12 @@ public class Python3ScriptRepository {
         }
     }
 
+    /**
+     * Watches every folder under {@code root}. A folder below the root that cannot be read (or registered) is warned about and
+     * skipped, as the scan skips it, and the rest of the tree is still watched: rethrowing stopped the watcher from starting at
+     * all with one such folder in the tree, and stopped a rescan's re-register part-way, leaving the folders after it unwatched.
+     * Only a root that cannot be read fails.
+     */
     private void registerAll(Path root) throws IOException {
         walk(root, new SimpleFileVisitor<>() {
             @Override
@@ -889,6 +895,11 @@ public class Python3ScriptRepository {
                             StandardWatchEventKinds.ENTRY_DELETE);
                 } catch (NoSuchFileException e) {
                     return FileVisitResult.SKIP_SUBTREE;   // removed since it was listed; the folders after it still get watched
+                } catch (IOException e) {
+                    if (dir.equals(root)) {
+                        throw e;
+                    }
+                    logger.warn("Not watching folder {}: {}", dir, e.toString());   // its subfolders are still tried
                 }
                 return FileVisitResult.CONTINUE;
             }
@@ -898,13 +909,20 @@ public class Python3ScriptRepository {
                 if (e instanceof NoSuchFileException) {
                     return FileVisitResult.CONTINUE;
                 }
-                throw e;
+                if (file.equals(root)) {
+                    throw e;
+                }
+                logger.warn("Not watching unreadable {}: {}", file, e.toString());
+                return FileVisitResult.CONTINUE;
             }
 
             @Override
             public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
                 if (e != null && !(e instanceof NoSuchFileException)) {
-                    throw e;
+                    if (dir.equals(root)) {
+                        throw e;
+                    }
+                    logger.warn("Not watching the rest of unreadable folder {}: {}", dir, e.toString());
                 }
                 return FileVisitResult.CONTINUE;
             }
