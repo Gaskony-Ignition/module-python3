@@ -76,7 +76,7 @@ entries, filterable by level, so there is no need to leave the Designer to see w
 | Multiple installable Python versions | 3.11–3.14 installed side by side; installing one starts it at once; a script runs on the version saved with it, or the one you pass to `callScript` |
 | Package management | Search PyPI and install packages from the gateway UI into every installed Python (a Python added later needs them installed again) |
 | REST API | 35 routes under `/data/python3integration/api/v1/` for the web page (a gateway login is required; there is no API key). Listed in [docs/REST_API.md](docs/REST_API.md) |
-| File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob |
+| File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob. Keep the scripts folder on a local file system: edits on a network share or a Docker Desktop bind mount edited from the host are not seen until a save or restart ([known issues](docs/KNOWN_ISSUES.md#keep-the-scripts-folder-on-a-local-file-system)) |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |
 
 The Gateway Web UI meets WCAG 2.1 AA end to end (this module has no Perspective components of its own).

@@ -64,3 +64,19 @@ Designer shows it as tooltips has not been checked.
 ### The CPU limit is per execution on Linux and macOS only
 
 On Windows the limit is a Job Object on the whole process, set once, so it is still cumulative there.
+
+### Keep the scripts folder on a local file system
+
+Saved scripts are found by a Linux inotify (`WatchService`) watch on every folder of
+`data/python3-integration/scripts`, so a script added, edited or removed out of band shows up
+within about a second. The kernel reports only changes it makes itself, so these are not seen:
+
+- a scripts folder (or the target of a `scripts` link) on NFS or SMB/CIFS, edited from another host;
+- FUSE mounts, and Docker Desktop bind mounts edited on the host side (Windows or macOS), where
+  the change happens outside the Linux kernel that runs the gateway.
+
+On those, a change inside the tree is listed only after a save or delete through the module, a
+change of the scripts folder itself (its real path, or the folder swapped for another), or a
+module restart. The watcher checks only the scripts folder itself every 2 s, not the tree; there
+is no tree polling. A folder beyond the user's `fs.inotify.max_user_watches` is not watched
+either: the gateway log says "Not watching folder …", and raising that sysctl fixes it.

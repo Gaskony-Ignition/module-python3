@@ -77,7 +77,15 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   `toRealPath` and one stat. The check runs on a deadline, so steady events beside the scripts folder (`default-python.txt`
   written in its parent) do not put it off. The root folder removed (its watch is invalidated) also starts a pass, which covers
   an empty target removed and made again at once, often with the same inode. The scripts path's own parent is still watched, so
-  a change there is seen at once. `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`.
+  a change there is seen at once. A save never makes the root folder itself again, except a plain (not linked) scripts folder:
+  a save landing between a swap's two renames used to make a new, empty `T` and write into it, so the deploy's second rename
+  failed or nested; it is now refused ("Nothing was saved: … was moved or removed while saving") and writes nothing. "Scripts
+  folder … was replaced by another folder" is logged only when it was, not for a folder only removed or made.
+  `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`.
+- **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel
+  does not report to inotify (NFS or SMB/CIFS edited from another host, FUSE, a Docker Desktop bind mount edited on the host side)
+  is seen only after a save or delete through the module, a change of the scripts folder itself, or a restart; folders beyond
+  `fs.inotify.max_user_watches` are not watched. There is no tree polling. `docs/KNOWN_ISSUES.md`, README.
 - **A save just after the scripts link is re-pointed lands in the new target.** The root changed only in the watcher's pass,
   250 ms or more after the change: a save in between wrote into the old target, reported success, and vanished from the list
   after the pass. Every save, delete and reload now finds the root again under the lock first. `ScriptsFolderLinkTargetTest`.
