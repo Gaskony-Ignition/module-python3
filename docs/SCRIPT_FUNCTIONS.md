@@ -2,7 +2,7 @@
 
 Available in gateway-scope Jython (Perspective, tag-change, timer, startup, message-handler and other gateway
 event scripts, and the gateway scope of a project script library), in the Designer's Script Console, and in
-Vision client scripts (those two scopes have not yet been run against a real Designer or Vision client). In the Designer and Vision client, `exec`, `eval`, `callModule` and `callScript` run on the
+Vision client scripts (the Designer and Vision suites run them in a real Designer and Vision client). In the Designer and Vision client, `exec`, `eval`, `callModule` and `callScript` run on the
 gateway over the module's authenticated channel and return the same values.
 
 Numbers come back as Python wrote them, in every scope: an int as an int (`42`; a long when it is larger), a float as a
