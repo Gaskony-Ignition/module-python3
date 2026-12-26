@@ -17,6 +17,14 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   `tests/refusal.js` checks each gateway refuses the other file. Findings: `docs/IGNITION-2027.md`.
 
 ### Fixed
+- **The script watcher keeps watching when a folder is removed while it rescans.** A folder deleted (for example with
+  `rm -rf`) part-way through the rescan that follows a change made `Files.walk` throw an `UncheckedIOException`, which escaped
+  the scan's `catch (IOException)`: it ended the `python3-scripts-watcher` thread, so no edit, create or delete made outside
+  the module was seen again until the module restarted, and a save rescanning at that moment failed. The scan and the folder
+  registration now skip what vanished, an event overflow triggers a rescan instead of being ignored, and one failed pass is
+  logged instead of ending the thread. `ScriptWatcherChurnTest` removes folders while the watcher and saves rescan, then checks
+  a dropped-in script and its delete are still seen. This was the cause of the intermittent Live failures in `web-scripts` and
+  `web-ui` (the `rm -rf` in `rest.test.js` killed the watcher; tests that delete a script during a confirm then timed out).
 - **The run limit is per signed-in user, and a refusal is a 429 (GAS-583).** The 100 runs a minute were counted per remote
   address, so every user behind one reverse proxy shared one count, and the refusal reached the caller as an HTTP 500. The
   count is now kept per signed-in gateway user (per address only for a caller with no gateway session), and the 101st run is

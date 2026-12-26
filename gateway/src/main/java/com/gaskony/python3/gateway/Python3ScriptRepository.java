@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
@@ -599,9 +600,8 @@ public class Python3ScriptRepository {
         List<String> collisions = new ArrayList<>();
         try {
             if (Files.exists(scriptsDirectory)) {
-                try (var stream = Files.walk(scriptsDirectory)) {
-                    // sorted, so which of two clashing files is kept does not depend on the file system's listing order
-                    stream.filter(p -> p.toString().endsWith(PY_EXT)).sorted()
+                // sorted, so which of two clashing files is kept does not depend on the file system's listing order
+                pyFilesUnder(scriptsDirectory).stream().sorted()
                           .forEach(py -> {
                               try {
                                   SavedScript s = readScriptFile(py);
@@ -618,17 +618,53 @@ public class Python3ScriptRepository {
                                           fileOf.put(k, rel);
                                       }
                                   }
+                              } catch (NoSuchFileException e) {
+                                  // removed between the listing and the read: it is gone, not unreadable
                               } catch (Exception e) {
                                   logger.warn("Skipping unreadable script {}: {}", py, e.getMessage());
                               }
                           });
-                }
             }
         } catch (IOException e) {
             logger.error("Failed to scan scripts directory {}", scriptsDirectory, e);
         }
         this.scriptIndex = rebuilt;
         this.nameCollisions = List.copyOf(collisions);
+    }
+
+    /**
+     * Every {@code .py} file under {@code root}. A folder or file removed while the walk is under way is skipped, not an
+     * error: {@code Files.walk} threw an {@link java.io.UncheckedIOException} for it, which escaped {@code catch (IOException)},
+     * failed the save that was rescanning and ended the watcher thread for good (no out-of-band change was seen again).
+     */
+    private static List<Path> pyFilesUnder(Path root) throws IOException {
+        List<Path> found = new ArrayList<>();
+        Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+                if (file.toString().endsWith(PY_EXT)) {
+                    found.add(file);
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                if (e instanceof NoSuchFileException) {
+                    return FileVisitResult.CONTINUE;
+                }
+                throw e;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
+                if (e != null && !(e instanceof NoSuchFileException)) {
+                    throw e;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return found;
     }
 
     /** Files hidden because another file in the same folder differs from them only by case; shown on Diagnostics. */
@@ -763,10 +799,30 @@ public class Python3ScriptRepository {
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) throws IOException {
-                dir.register(watchService,
-                        StandardWatchEventKinds.ENTRY_CREATE,
-                        StandardWatchEventKinds.ENTRY_MODIFY,
-                        StandardWatchEventKinds.ENTRY_DELETE);
+                try {
+                    dir.register(watchService,
+                            StandardWatchEventKinds.ENTRY_CREATE,
+                            StandardWatchEventKinds.ENTRY_MODIFY,
+                            StandardWatchEventKinds.ENTRY_DELETE);
+                } catch (NoSuchFileException e) {
+                    return FileVisitResult.SKIP_SUBTREE;   // removed since it was listed; the folders after it still get watched
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) throws IOException {
+                if (e instanceof NoSuchFileException) {
+                    return FileVisitResult.CONTINUE;
+                }
+                throw e;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
+                if (e != null && !(e instanceof NoSuchFileException)) {
+                    throw e;
+                }
                 return FileVisitResult.CONTINUE;
             }
         });
@@ -780,65 +836,81 @@ public class Python3ScriptRepository {
             } catch (InterruptedException | java.nio.file.ClosedWatchServiceException e) {
                 return;
             }
-
-            boolean relevant = false;
-            boolean newDir = false;
-            for (WatchEvent<?> event : key.pollEvents()) {
-                Object ctx = event.context();
-                if (!(ctx instanceof Path)) {
-                    continue;
-                }
-                Path changed = ((Path) key.watchable()).resolve((Path) ctx);
-                String n = changed.getFileName().toString();
-                if (n.endsWith(PY_EXT) || n.endsWith(META_EXT)) {
-                    relevant = true;
-                }
-                if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
-                    newDir = true;
-                }
-            }
-            key.reset();
-
-            if (newDir) {
-                try {
-                    registerAll(scriptsDirectory);  // pick up new subfolders
-                } catch (IOException e) {
-                    logger.debug("Re-register after new dir failed: {}", e.getMessage());
-                }
-                relevant = true;
-            }
-
-            if (relevant) {
-                // Debounce: editors often fire several events per save.
-                Runnable hook = debounceHook;
-                if (hook != null) {
-                    debounceHook = null;
-                    hook.run();
-                }
-                try {
-                    TimeUnit.MILLISECONDS.sleep(250);
-                } catch (InterruptedException e) {
+            try {
+                if (!handle(key)) {
                     return;
                 }
-                // Drain any events that arrived during the debounce window.
-                WatchKey extra;
-                while ((extra = watchService.poll()) != null) {
-                    extra.pollEvents();
-                    extra.reset();
-                }
-                // The drain above can swallow the create event of a folder made during the debounce window; register every
-                // folder again, after the drain and before the scan, so none is left unwatched (a later delete in it would
-                // otherwise never be noticed). Registering a folder already watched is harmless.
-                try {
-                    registerAll(scriptsDirectory);
-                } catch (IOException e) {
-                    logger.debug("Re-register before reload failed: {}", e.getMessage());
-                }
-                int before = scriptIndex.size();
-                reloadFromDisk();
-                logger.info("Reloaded scripts from disk after change ({} -> {})", before, scriptIndex.size());
+            } catch (RuntimeException e) {
+                // One bad pass must not end the thread: nothing outside the module would be noticed again until a restart.
+                logger.warn("Script watcher pass failed, still watching: {}", e.toString());
             }
         }
+    }
+
+    /** One batch of events: rescans when a script file, a folder, or an overflow is in it. False when interrupted. */
+    private boolean handle(WatchKey key) {
+        boolean relevant = false;
+        boolean newDir = false;
+        for (WatchEvent<?> event : key.pollEvents()) {
+            if (event.kind() == StandardWatchEventKinds.OVERFLOW) {
+                relevant = true;   // events were lost: only a rescan can say what changed
+                continue;
+            }
+            Object ctx = event.context();
+            if (!(ctx instanceof Path)) {
+                continue;
+            }
+            Path changed = ((Path) key.watchable()).resolve((Path) ctx);
+            String n = changed.getFileName().toString();
+            if (n.endsWith(PY_EXT) || n.endsWith(META_EXT)) {
+                relevant = true;
+            }
+            if (event.kind() == StandardWatchEventKinds.ENTRY_CREATE && Files.isDirectory(changed)) {
+                newDir = true;
+            }
+        }
+        key.reset();
+
+        if (newDir) {
+            try {
+                registerAll(scriptsDirectory);  // pick up new subfolders
+            } catch (IOException e) {
+                logger.debug("Re-register after new dir failed: {}", e.getMessage());
+            }
+            relevant = true;
+        }
+
+        if (relevant) {
+            // Debounce: editors often fire several events per save.
+            Runnable hook = debounceHook;
+            if (hook != null) {
+                debounceHook = null;
+                hook.run();
+            }
+            try {
+                TimeUnit.MILLISECONDS.sleep(250);
+            } catch (InterruptedException e) {
+                return false;
+            }
+            // Drain any events that arrived during the debounce window.
+            WatchKey extra;
+            while ((extra = watchService.poll()) != null) {
+                extra.pollEvents();
+                extra.reset();
+            }
+            // The drain above can swallow the create event of a folder made during the debounce window; register every
+            // folder again, after the drain and before the scan, so none is left unwatched (a later delete in it would
+            // otherwise never be noticed). Registering a folder already watched is harmless.
+            try {
+                registerAll(scriptsDirectory);
+            } catch (IOException e) {
+                logger.debug("Re-register before reload failed: {}", e.getMessage());
+            }
+            int before = scriptIndex.size();
+            reloadFromDisk();
+            logger.info("Reloaded scripts from disk after change ({} -> {})", before, scriptIndex.size());
+        }
+        return true;
     }
 
     // ========================================================================
