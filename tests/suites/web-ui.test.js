@@ -2,6 +2,7 @@
 // does what a person does, then checks where the result lands: a file on disk, the gateway's own state.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const env = require('../lib/env');
 const { chromium, login, pageFetch, bare, API, AUTH } = require('../lib/gateway');
 
@@ -24,7 +25,10 @@ async function watcherSawDelete(folderPath, name) {
     }, `the gateway to drop ${folderPath}/${name} after the delete`, 30);
   } catch (e) {
     const onDisk = env.exec(`ls -la ${SCRIPTS}/${folderPath}`).out;
-    throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}`);
+    // the watcher's own lines from the gateway log: a dead or failing watcher thread says so here
+    const gw = spawnSync('docker', ['logs', '--tail', '3000', env.container], { encoding: 'utf8', maxBuffer: 1 << 26 });
+    const watcher = `${gw.stdout}${gw.stderr}`.split('\n').filter((l) => /scripts-watcher|ScriptRepository|UncheckedIOException|NoSuchFileException/.test(l)).slice(-25).join('\n');
+    throw new Error(`${e.message}\nscripts/list last answered: ${last}\non disk: ${onDisk}\ngateway log, script watcher:\n${watcher}`);
   }
 }
 test.before(async () => {
