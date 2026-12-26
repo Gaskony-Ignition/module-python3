@@ -31,7 +31,17 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   could not read (another user's copy, a wrong `chmod`) and published what it had, an empty list: every script vanished from the
   list and from `callScript` until the folder was fixed. An unreadable folder or file is now warned about and skipped like an
   unreadable script, the rest of the tree is still scanned, and a scan that fails (the scripts folder itself cannot be read)
-  keeps the scripts already loaded. `ScriptScanUnreadableTest` (run as an ordinary user).
+  keeps the scripts already loaded. `ScriptScanUnreadableTest`: as an ordinary user it takes the permission away for real, and
+  as root (which reads every folder) it fails the same path through a test seam, so no test is skipped in either run.
+- **The script watcher starts, and keeps watching the rest of the tree, with an unreadable folder in it.** The folder
+  registration rethrew what the scan now skips: with one folder the gateway cannot read in the tree at startup the watcher did
+  not start ("Could not start script filesystem watcher"), so no out-of-band create, edit or delete was seen until a restart, and
+  in a rescan it stopped part-way and left the folders after that one unwatched. Such a folder is now warned about and skipped,
+  and the rest of the tree is watched. `ScriptScanUnreadableTest`.
+- **A folder that leaves the tree is no longer watched.** A folder moved out of the scripts tree, or the scripts folder moved
+  away, kept its watch: its changes rescanned the real tree for nothing, and its watches counted against the system's inotify
+  limit until it was deleted. A rescan now cancels every watch key that no longer names a folder of the tree, including the
+  old key of a folder replaced by a new one of the same name. `ScriptWatcherMoveTest`.
 - **A watcher pass that fails no longer leaves its folder unwatched, and says where it failed.** An exception part-way
   through one batch of events skipped the reset of that folder's watch key, so the folder was never reported again; the reset now
   always runs, and the "Script watcher pass failed" warning carries the stack trace. `ScriptWatcherPassTest` also covers a folder
