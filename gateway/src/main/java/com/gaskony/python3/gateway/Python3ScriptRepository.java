@@ -946,7 +946,7 @@ public class Python3ScriptRepository {
      * names its real path.
      */
     private void cancelKeysOutsideTheTree() {
-        for (Iterator<Map.Entry<WatchKey, Object>> it = folderKeys.entrySet().iterator(); it.hasNext(); ) {
+        for (Iterator<Map.Entry<WatchKey, Object>> it = folderKeys.entrySet().iterator(); it.hasNext();) {
             Map.Entry<WatchKey, Object> e = it.next();
             WatchKey k = e.getKey();
             if (!k.isValid()) {
