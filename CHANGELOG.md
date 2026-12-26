@@ -67,14 +67,17 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   and at the start of every save, delete and reload, so a scripts folder removed and made again as a link, or replaced by a link
   while the gateway runs, is followed too. `ScriptsFolderLinkTest` (at start, a script added later, a save, replaced by a link
   while running, made again as a link).
-- **A linked scripts folder is followed whatever changes along the link.** With `scripts -> T`, removing `T` dropped its
-  scripts (correct), but when `T` was made again nothing reported it: only the link's own parent was watched. Its scripts were
-  not listed or watched until a restart, and a save wrote into `T` and reported success but stayed unlisted. The same held when
-  `T`'s parent was removed and made again too, and when a link in the middle of the target's path (`scripts -> mnt/T`, `mnt` a
-  link) was re-pointed. Rather than a watch for each shape of link chain, the watcher now checks every 2 s, with no event, whether
-  the scripts path's real path (or why it cannot be followed) has changed, and rescans and watches the new tree when it has; an
-  idle check costs one `toRealPath`. The scripts path's own parent is still watched, so a change there is seen at once.
-  `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`.
+- **A linked scripts folder is followed when its target is replaced.** With `scripts -> T`, removing `T` dropped its scripts
+  (correct), but when `T` was made again nothing reported it: only the link's own parent was watched. Its scripts were not listed
+  or watched until a restart, and a save wrote into `T` and reported success but stayed unlisted. The same held when `T`'s parent
+  was removed and made again too, when a link in the middle of the target's path (`scripts -> mnt/T`, `mnt` a link) was
+  re-pointed, and when `T` was swapped for another folder by two renames (`mv T T.old; mv T.new T`). Rather than a watch for each
+  shape of link chain, the watcher checks every 2 s whether the scripts path's real path, the root folder's file key (inode), or
+  why it does not lead to a folder has changed, and rescans and watches the new tree when it has; an idle check costs one
+  `toRealPath` and one stat. The check runs on a deadline, so steady events beside the scripts folder (`default-python.txt`
+  written in its parent) do not put it off. The root folder removed (its watch is invalidated) also starts a pass, which covers
+  an empty target removed and made again at once, often with the same inode. The scripts path's own parent is still watched, so
+  a change there is seen at once. `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`.
 - **A save just after the scripts link is re-pointed lands in the new target.** The root changed only in the watcher's pass,
   250 ms or more after the change: a save in between wrote into the old target, reported success, and vanished from the list
   after the pass. Every save, delete and reload now finds the root again under the lock first. `ScriptsFolderLinkTargetTest`.
@@ -90,8 +93,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   until a restart (5.0.0 the same). The repository now starts with one warning and lists nothing; a save is refused with what is
   wrong ("a symbolic link that cannot be followed to a folder": its target is missing, it loops, or it leads to a file), not a
   raw exception, at start or once a link starts to loop while running; and once the link leads to a folder (its target made, the
-  loop mended, the file replaced by a folder) its scripts are loaded without a restart. `ScriptsFolderLinkTargetTest`,
-  `ScriptsFolderLinkChainTest`.
+  loop mended, the file replaced by a folder) its scripts are loaded without a restart. A plain scripts folder replaced by a file
+  while running is refused the same way ("is a file, not a folder"), not with a raw `FileAlreadyExistsException`.
+  `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`.
 - **A module shutdown that lands during a watcher pass logs no warning.** If the repository closed while a pass was cancelling a
   watch key or registering a folder, the closed watch service's `ClosedWatchServiceException` was logged as "Script watcher pass
   failed" with a stack trace at every such shutdown. It is now treated as the shutdown it is: the thread ends with no warning.
