@@ -100,10 +100,14 @@ Other operating systems were not run:
   another at the same path does nothing there: a link target swapped by two renames
   (`mv T T.old; mv T.new T`) is not seen. What still is: a change of the scripts folder's real
   path, the root folder removed (its watch becomes invalid), and any save or delete through the
-  module, which finds the root again first. A save during such a swap lands in whichever folder
-  was at the path when each file was written, and a refused save is not undone (the folder cannot
-  be told from another): the log says "A refused save left … as written".
+  module, which finds the root again first.
 - **Saves on Windows and macOS:** the JDK has no `SecureDirectoryStream` there, so a save writes
-  by path. On macOS (which has file keys) a folder swapped in during a save is seen before each
-  write and the save refused; a refused save is undone only while the folder at the path is still
-  the one written, and otherwise its files are left where they were written (logged, as above).
+  by path. A folder swapped in during a save is seen before each write and the save refused; a
+  refused save is undone by path while the folder at the path is still the one written, and
+  otherwise its files are left where they were written: the caller is told which and where
+  ("… could not be put back: … left as written in the folder that was at …"), and the log says "A
+  refused save left … as written". macOS tells one folder from another by its file key. Windows
+  has none, so a save uses the folder's creation time instead: two folders made within the same
+  tick of the file system's clock cannot be told apart, and a swap between
+  such folders is not seen. The watcher does not use the creation time (see above). The
+  window after the save's last check (above) is the same on every system.
