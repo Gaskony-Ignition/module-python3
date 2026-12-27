@@ -49,6 +49,7 @@ class ScriptsFolderSaveRaceTest {
     void stop() {
         repo.setSaveStepHookForTesting(null);
         repo.setWithoutHandleForTesting(false);
+        repo.setNoFileKeyForTesting(false);
         repo.close();
     }
 
@@ -67,6 +68,38 @@ class ScriptsFolderSaveRaceTest {
                 throw new UncheckedIOException(e);
             }
         });
+    }
+
+    private interface Step {
+        void run() throws IOException;
+    }
+
+    /** Runs {@code step} once, at the save's step of that name. */
+    private void on(String name, Step step) {
+        repo.setSaveStepHookForTesting(s -> {
+            if (!s.equals(name)) {
+                return;
+            }
+            repo.setSaveStepHookForTesting(null);
+            try {
+                step.run();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+    }
+
+    private static Object created(Path p) throws IOException {
+        return Files.readAttributes(p, java.nio.file.attribute.BasicFileAttributes.class,
+                java.nio.file.LinkOption.NOFOLLOW_LINKS).creationTime();
+    }
+
+    private static void deleteTree(Path root) throws IOException {
+        try (var w = Files.walk(root)) {
+            for (Path p : (Iterable<Path>) w.sorted(java.util.Comparator.reverseOrder())::iterator) {
+                Files.delete(p);
+            }
+        }
     }
 
     private static void refused(org.assertj.core.api.ThrowableAssert.ThrowingCallable save) {
@@ -113,6 +146,81 @@ class ScriptsFolderSaveRaceTest {
         assertThat(repo.loadScriptByPath("b")).as("the swapped-in folder is listed").isNotNull();
     }
 
+    /** r13 2, probe P2: as on Windows (no file key, no handle): a swap is told by the creation time, and refused. */
+    @Test
+    void withNoFileKeyASwapIsToldByTheCreationTime() throws Exception {
+        repo.setWithoutHandleForTesting(true);
+        repo.setNoFileKeyForTesting(true);
+        // a deploy makes T.new long after T; made in the same instant here, the two would share a creation time
+        while (created(next).equals(created(target))) {
+            Files.delete(next.resolve("b.py"));
+            Files.delete(next);
+            Files.createDirectory(next);
+            Files.writeString(next.resolve("b.py"), "result=2");
+        }
+        Files.writeString(next.resolve("s0.py"), "deployed");
+        at("py", true);
+        assertThatThrownBy(() -> repo.saveScript("s0", "result=1", "", "me", "", "1.0", ""))
+                .isInstanceOf(IOException.class).hasMessageContaining("could not be put back");
+        assertThat(target.resolve("s0.py")).as("the folder swapped in: its file untouched").hasContent("deployed");
+        assertThat(target.resolve("s0.meta.json")).as("nor written into").doesNotExist();
+        assertThat(old.resolve("s0.py")).as("left where it was written").hasContent("result=1");
+    }
+
+    /** r13 1, probe P1: as on Windows, a sidecar write that fails with no swap is undone: no new .py with the old sidecar. */
+    @Test
+    void withNoFileKeyAFailedSidecarWriteIsUndone() throws Exception {
+        repo.setWithoutHandleForTesting(true);
+        repo.setNoFileKeyForTesting(true);
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        on("py", () -> {
+            // the sidecar cannot be written: a folder is in its place
+            Files.delete(target.resolve("keep.meta.json"));
+            Files.createDirectories(target.resolve("keep.meta.json").resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class);
+        assertThat(target.resolve("keep.py")).as("its code put back").hasContent("result='old'");
+    }
+
+    /** r13 3, probe P4: the old copy's sidecar cannot be removed after its .py was: the new copy stays, and the message says so. */
+    @Test
+    void aMoveWhoseOldSidecarCannotBeRemovedKeepsTheNewCopy() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        on("checked", () -> {
+            Files.delete(target.resolve("From").resolve("mover.meta.json"));
+            Files.createDirectories(target.resolve("From").resolve("mover.meta.json").resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("The script was moved from 'From/mover', but the old copy's mover.meta.json could not be removed");
+        assertThat(target.resolve("To").resolve("mover.py")).as("the new copy kept").exists();
+        assertThat(target.resolve("From").resolve("mover.py")).as("the old copy's script removed").doesNotExist();
+        assertThat(repo.loadScriptByPath("To/mover")).isNotNull();
+    }
+
+    /** r13 3: the old folder cannot be removed after the move (a file made in it meanwhile): the move stands. */
+    @Test
+    void aMoveWhoseOldFolderCannotBeRemovedStands() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        on("emptying", () -> Files.writeString(target.resolve("From").resolve("late.txt"), "made meanwhile"));
+        repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover");
+        assertThat(repo.loadScriptByPath("To/mover")).as("moved").isNotNull();
+        assertThat(target.resolve("To").resolve("mover.py")).exists();
+        assertThat(target.resolve("From").resolve("late.txt")).as("the old folder left, with what was made in it").exists();
+    }
+
+    /** r13 5, probe P5: the old copy's folder removed out of band: refused as that, not as a moved scripts folder. */
+    @Test
+    void aMoveWhoseOldFolderWasRemovedSaysSo() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        on("checked", () -> deleteTree(target.resolve("From")));
+        assertThatThrownBy(() -> repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Nothing was saved: the script to move, 'From/mover', is no longer there");
+        assertThat(target.resolve("To").resolve("mover.py")).as("the new copy put back").doesNotExist();
+    }
+
     /** r11 1c, r12 2: a full swap after a move removed the old copy: refused, saying the move was done, never null. */
     @Test
     void aFullSwapAfterAMoveIsRefusedNotReturnedAsNull() throws Exception {
@@ -143,14 +251,17 @@ class ScriptsFolderSaveRaceTest {
     /** r12 5: the folder swapped in holds the script being saved: the file-key check alone refuses it. */
     @Test
     void aSwapToAFolderHoldingTheSameScriptIsRefused() throws Exception {
-        Files.writeString(next.resolve("s0.py"), "theirs");
-        Files.writeString(next.resolve("s0.meta.json"), "{\"name\": \"s0\"}");
+        Files.createDirectories(next.resolve("Sub"));
+        Files.writeString(next.resolve("Sub").resolve("s0.py"), "theirs");
+        Files.writeString(next.resolve("Sub").resolve("s0.meta.json"), "{\"name\": \"s0\"}");
         at("meta", true);
-        refused(() -> repo.saveScript("s0", "result=1", "", "me", "", "1.0", ""));
-        assertThat(old.resolve("s0.py")).as("the folder moved away as it was").doesNotExist();
-        assertThat(old.resolve("s0.meta.json")).doesNotExist();
-        assertThat(target.resolve("s0.py")).as("the folder swapped in untouched").hasContent("theirs");
-        assertThat(target.resolve("s0.meta.json")).hasContent("{\"name\": \"s0\"}");
+        assertThatThrownBy(() -> repo.saveScript("s0", "result=1", "", "me", "Sub", "1.0", ""))
+                .hasMessageContaining("Nothing was saved")
+                .hasMessageContaining("(" + target + ") was moved or removed");   // r13 6: the root, not the save's folder
+        assertThat(old.resolve("Sub").resolve("s0.py")).as("the folder moved away as it was").doesNotExist();
+        assertThat(old.resolve("Sub").resolve("s0.meta.json")).doesNotExist();
+        assertThat(target.resolve("Sub").resolve("s0.py")).as("the folder swapped in untouched").hasContent("theirs");
+        assertThat(target.resolve("Sub").resolve("s0.meta.json")).hasContent("{\"name\": \"s0\"}");
     }
 
     /**
@@ -166,7 +277,11 @@ class ScriptsFolderSaveRaceTest {
         ByteArrayOutputStream captured = new ByteArrayOutputStream();
         System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
         try {
-            refused(() -> repo.saveScript("s0", "result=1", "", "me", "", "1.0", ""));
+            // r13 4: not "Nothing was saved": what it wrote is still there, and the message says where
+            assertThatThrownBy(() -> repo.saveScript("s0", "result=1", "", "me", "", "1.0", ""))
+                    .isInstanceOf(IOException.class).hasMessageNotContaining("Nothing was saved")
+                    .hasMessageContaining("could not be put back").hasMessageContaining("[s0.py] left as written")
+                    .hasMessageContaining("at " + target + " when it wrote them");
         } finally {
             System.setErr(err);
         }

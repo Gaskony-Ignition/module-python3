@@ -316,7 +316,7 @@ public class Python3ScriptRepository {
                     moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + PY_EXT), pyFile);
                     moveCaseOnly(dir.resolve(fileBase(atDest.getName()) + META_EXT), metaFile);
                 }
-                folder = new PinnedFolder(dir, withoutHandleForTesting);
+                folder = new PinnedFolder(dir, withoutHandleForTesting, noFileKeyForTesting);
                 folder.write(pyFile.getFileName().toString(), (code == null ? "" : code).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 saveStep("py");
                 folder.write(metaFile.getFileName().toString(), GSON.toJson(meta).getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -330,10 +330,18 @@ public class Python3ScriptRepository {
                     saveStep("checked");
                     removeSource(source, dir, folder, root);
                 }
+            } catch (MovedException e) {
+                reloadFromDisk();
+                throw e;   // the old copy is already gone: the new one must stay
             } catch (IOException e) {
                 if (folder != null) {
-                    folder.restore();
+                    boolean undone = folder.restore();
                     reloadFromDisk();
+                    if (!undone) {
+                        throw new IOException("The save was refused (the scripts folder " + root + " changed while saving),"
+                            + " and what it wrote could not be put back: " + folder.written() + " left as written in the"
+                            + " folder that was at " + dir + " when it wrote them.");
+                    }
                 }
                 if (e instanceof NoSuchFileException) {
                     throw rootGoneWhileSaving(root);
@@ -377,17 +385,55 @@ public class Python3ScriptRepository {
      */
     private void removeSource(SavedScript source, Path dir, PinnedFolder written, Path root) throws IOException {
         Path oldDir = resolveFolder(normalizeFolder(source.getFolderPath()));
-        try (PinnedFolder from = new PinnedFolder(oldDir, withoutHandleForTesting)) {
+        String was = source.getFolderPath().isEmpty() ? source.getName() : source.getFolderPath() + "/" + source.getName();
+        PinnedFolder from;
+        try {
+            from = new PinnedFolder(oldDir, withoutHandleForTesting, noFileKeyForTesting);
+        } catch (NoSuchFileException e) {
+            if (written.isAt(dir)) {
+                // its folder was removed out of band, not the scripts folder
+                throw new IOException("Nothing was saved: the script to move, '" + was + "', is no longer there.");
+            }
+            throw rootGoneWhileSaving(root);
+        }
+        try (from) {
             if (!written.isAt(dir) || !from.isAt(oldDir)) {
                 throw rootGoneWhileSaving(root);
             }
             from.delete(fileBase(source.getName()) + PY_EXT);
-            from.delete(fileBase(source.getName()) + META_EXT);
+            // the old .py is gone: from here the move has happened, and nothing may undo the new copy
+            try {
+                from.delete(fileBase(source.getName()) + META_EXT);
+            } catch (IOException e) {
+                throw new MovedException("The script was moved from '" + was + "', but the old copy's "
+                    + fileBase(source.getName()) + META_EXT + " could not be removed (" + e + "): remove it by hand.");
+            }
             if (from.isAt(oldDir)) {
-                // a folder renamed or emptied by moves is not left behind as an empty directory
-                removeEmptyFolders(oldDir, dir);
+                try {
+                    // a folder renamed or emptied by moves is not left behind as an empty directory
+                    removeEmptyFolders(oldDir, dir);
+                } catch (IOException e) {
+                    logger.warn("Moved script '{}', but could not remove its old folder {}: {}", was, oldDir, e.toString());
+                }
             }
         }
+    }
+
+    /** A move that has removed the old copy's script, so its new copy is kept whatever fails after. */
+    private static final class MovedException extends IOException {
+        MovedException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * Test seam: a folder with no file key, as on Windows, so the save tells one folder from another by its creation time
+     * (on Linux the JDK reads the birth time, which a folder keeps as it is written to).
+     */
+    private volatile boolean noFileKeyForTesting;
+
+    void setNoFileKeyForTesting(boolean none) {
+        this.noFileKeyForTesting = none;
     }
 
     /** Test seam: write through paths, as where the JDK has no {@link SecureDirectoryStream} (Windows, macOS). */
@@ -400,23 +446,25 @@ public class Python3ScriptRepository {
     /**
      * One folder a save writes into, held open: on Linux a {@link SecureDirectoryStream}, so every write and every undo goes to
      * that folder even if it is renamed meanwhile. Where the JDK has none (Windows, macOS) it goes by path, checking before each
-     * write that the folder there is still the one first found (its file key), and it never undoes by path once it is not, or
-     * where there is no file key to tell (Windows): it logs where the files were left instead. It keeps each file's content
-     * from before the save, to put it back.
+     * write that the folder there is still the one first found, and it never undoes by path once it is not: it leaves the
+     * files and says where. A folder is told by its file key, or where there is none (Windows) by its creation time. It keeps
+     * each file's content from before the save, to put it back.
      */
     private static final class PinnedFolder implements java.io.Closeable {
         private final Path dir;
         private final SecureDirectoryStream<Path> sds;
+        private final boolean noFileKey;
         private final Object fileKey;
         private final Map<String, byte[]> before = new LinkedHashMap<>();
 
-        PinnedFolder(Path dir, boolean withoutHandle) throws IOException {
+        PinnedFolder(Path dir, boolean withoutHandle, boolean noFileKey) throws IOException {
             this.dir = dir;
+            this.noFileKey = noFileKey;
             DirectoryStream<Path> ds = Files.newDirectoryStream(dir);
             if (ds instanceof SecureDirectoryStream && !withoutHandle) {
                 sds = (SecureDirectoryStream<Path>) ds;
                 try {
-                    fileKey = sds.getFileAttributeView(BasicFileAttributeView.class).readAttributes().fileKey();
+                    fileKey = keyOf(sds.getFileAttributeView(BasicFileAttributeView.class).readAttributes());
                 } catch (IOException | RuntimeException e) {
                     ds.close();   // the handle is not leaked when its attributes cannot be read
                     throw e;
@@ -424,8 +472,18 @@ public class Python3ScriptRepository {
             } else {
                 ds.close();
                 sds = null;
-                fileKey = Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
+                fileKey = keyOf(Files.readAttributes(dir, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
             }
+        }
+
+        /** What tells this folder from another at the same path: its file key, or on Windows (none) its creation time. */
+        private Object keyOf(BasicFileAttributes a) {
+            Object k = noFileKey ? null : a.fileKey();
+            return k != null ? k : a.creationTime();
+        }
+
+        List<String> written() {
+            return new ArrayList<>(before.keySet());
         }
 
         /** By path only: refuses to touch the folder at the path once it is not the one first found. */
@@ -485,28 +543,28 @@ public class Python3ScriptRepository {
             }
         }
 
-        /**
-         * Whether this is still the folder at {@code expected}: the same file key. Where there is none (Windows) only that a
-         * folder is there: a swap cannot be told there.
-         */
+        /** Whether this is still the folder at {@code expected}: the same key (with none at all, only that a folder is there). */
         boolean isAt(Path expected) {
             try {
                 BasicFileAttributes a = Files.readAttributes(expected, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                return a.isDirectory() && (fileKey == null || fileKey.equals(a.fileKey()));
+                return a.isDirectory() && (fileKey == null || fileKey.equals(keyOf(a)));
             } catch (IOException e) {
                 return false;
             }
         }
 
-        /** Puts every file written back as it was: removed if it was not there, its old content if it was. */
-        void restore() {
-            if (sds == null && (fileKey == null || !isAt(dir))) {
-                // by path, the undo would change another folder's files: leave this save's where they are, and say where
+        /**
+         * Puts every file written back as it was: removed if it was not there, its old content if it was. False when it was
+         * not undone: by path, once the folder at the path is another one, the undo would change that folder's files.
+         */
+        boolean restore() {
+            if (sds == null && fileKey != null && !isAt(dir)) {
                 if (!before.isEmpty()) {
                     logger.warn("A refused save left {} as written in the folder that was at {} when it wrote them; that folder"
-                        + " is no longer there, or cannot be told from another, so they were not undone", before.keySet(), dir);
+                        + " is no longer there, so they were not undone", before.keySet(), dir);
+                    return false;
                 }
-                return;
+                return true;
             }
             List<String> names = new ArrayList<>(before.keySet());
             java.util.Collections.reverse(names);
@@ -528,6 +586,7 @@ public class Python3ScriptRepository {
                     logger.warn("Could not undo the refused save's {} in {}: {}", name, dir, e.toString());
                 }
             }
+            return true;
         }
 
         @Override
@@ -789,6 +848,7 @@ public class Python3ScriptRepository {
                     return;
                 }
             }
+            saveStep("emptying");
             Files.delete(d);
             d = d.getParent();
         }
@@ -1368,6 +1428,12 @@ public class Python3ScriptRepository {
                 }
             }
             long stamp = System.currentTimeMillis();
+            // archived first: if that fails, index.json is left and nothing else changes; if the refused entries' file
+            // fails after it, they are still in the archive, and no later start migrates again
+            Path archived = scriptsDirectory.resolve("index.json.migrated-" + stamp);
+            Files.move(legacyIndexFile, archived);
+            logger.info("Migrated {} script(s) from legacy index.json to per-file storage; old index kept at {}",
+                    migrated, archived.getFileName());
             if (!refused.isEmpty()) {
                 // kept aside, not in index.json: left in place, every start migrated again and brought back any script
                 // deleted since
@@ -1376,10 +1442,6 @@ public class Python3ScriptRepository {
                 logger.warn("{} script(s) from the legacy index.json were not migrated; they are kept in {}", refused.size(),
                     aside);
             }
-            Path archived = scriptsDirectory.resolve("index.json.migrated-" + stamp);
-            Files.move(legacyIndexFile, archived);
-            logger.info("Migrated {} script(s) from legacy index.json to per-file storage; old index kept at {}",
-                    migrated, archived.getFileName());
         } catch (Exception e) {
             logger.error("Legacy index migration failed (leaving index.json in place)", e);
         }
