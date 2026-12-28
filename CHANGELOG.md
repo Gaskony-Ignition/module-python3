@@ -106,10 +106,12 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   anything is written, and the scripts are migrated from the copy read: if the archive move fails (another program holding
   `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. Each
   entry is read on its own. One that cannot be read or migrated (empty, of the wrong JSON type, with no name, in a linked folder,
-  with the same name and folder as one already migrated in this run, in any case, or a write that fails, even part-way) is
-  recorded as it was in `index.json.refused-<time>` (logged; it is in the archive too), and a `.py` this run made for it is
-  removed; if that list cannot be written, no empty one is left. An existing `.py` is not overwritten, except one with no sidecar
-  whose code is the start of the entry's (a migration cut short between the two): that one is finished, with its metadata. No
+  with the same name and folder, in any case, as one already migrated or already there in this run, or as a `.py` already in
+  that folder in another case, or a write that fails, even part-way) is recorded as it was in `index.json.refused-<time>`
+  (logged; it is in the archive too), and a `.py` this run made for it is removed; if that list cannot be written, no empty one is
+  left. An existing `.py` is not overwritten, except one with no sidecar whose code is the start of the entry's (a migration cut
+  short between the two): that one is finished, with its metadata, through a temporary file moved into place, so a failed
+  write leaves it as it was (when its code is already whole only the sidecar is written). No
   single entry stops the migration or the repository's start (an empty entry used to throw out of the constructor, leaving
   saved scripts off for the run; one entry of the wrong type stopped the whole migration at every start). A start cut short
   during the migration (killed, power lost) leaves the entries it had not written only in the archive (`docs/KNOWN_ISSUES.md`
