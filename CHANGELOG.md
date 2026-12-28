@@ -104,13 +104,17 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   folder" is logged only when it was, not for a folder only removed or made. The legacy `index.json` migration makes folders
   the same way and refuses a script in a linked folder (it wrote outside the tree). `index.json` is now archived before
   anything is written, and the scripts are migrated from the copy read: if the archive move fails (another program holding
-  `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. An
-  entry that cannot be migrated (empty, in a linked folder, or a write that fails) leaves nothing behind (no `.py` without its
-  sidecar) and is kept in `index.json.refused-<time>` (logged; it is in the archive too); no single entry stops the migration or
-  the repository's start (an empty entry used to throw out of the constructor, leaving saved scripts off for the run). A start
-  cut short during the migration (killed, power lost) leaves the entries it had not written only in the archive
-  (`docs/KNOWN_ISSUES.md` says how to recover them). A save whose own undo fails says the save is split and which files are left
-  as written.
+  `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. Each
+  entry is read on its own. One that cannot be read or migrated (empty, of the wrong JSON type, with no name, in a linked folder,
+  with the same name and folder as one already migrated in this run, in any case, or a write that fails, even part-way) is
+  recorded as it was in `index.json.refused-<time>` (logged; it is in the archive too), and a `.py` this run made for it is
+  removed; if that list cannot be written, no empty one is left. An existing `.py` is not overwritten, except one with no sidecar
+  whose code is the start of the entry's (a migration cut short between the two): that one is finished, with its metadata. No
+  single entry stops the migration or the repository's start (an empty entry used to throw out of the constructor, leaving
+  saved scripts off for the run; one entry of the wrong type stopped the whole migration at every start). A start cut short
+  during the migration (killed, power lost) leaves the entries it had not written only in the archive (`docs/KNOWN_ISSUES.md`
+  says how to recover them). A save whose own undo fails, a write-back that finds its file's folder gone included, says the save
+  is split and which files were not put back.
   `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`, `ScriptsFolderSaveRaceTest`,
   `LegacyIndexMigrationLinkTest`.
 - **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel

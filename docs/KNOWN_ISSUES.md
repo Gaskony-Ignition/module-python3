@@ -125,6 +125,8 @@ moved to `index.json.migrated-<time>` and its scripts are then written out one b
 start is cut short (the gateway killed, power lost) part-way through, the scripts not yet written
 are only in the archive: nothing retries them. To recover, stop the gateway, rename
 `index.json.migrated-<time>` back to `index.json` in `data/python3-integration/scripts`, and
-start it: scripts already written are skipped (an existing `.py` is never overwritten), and the
-rest are migrated. Do it before deleting any migrated script, or that script comes back. Entries
-that could not be migrated are listed in `index.json.refused-<time>` beside it.
+start it: scripts already written are skipped (an existing `.py` is not overwritten), a `.py`
+the cut-short start left without its sidecar is finished (its code must be the start of the
+entry's; any other file is left alone), and the rest are migrated. Do it before deleting any
+migrated script, or that script comes back. Entries that could not be migrated are listed in
+`index.json.refused-<time>` beside it.
