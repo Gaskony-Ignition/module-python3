@@ -93,4 +93,36 @@ class MigrationCaseInsensitiveTest {
             assertThat(ScriptFiles.spellingOnDisk(root, "Gh/Deep")).isEqualTo("gh/Deep");
         }
     }
+
+    /**
+     * r21 L: a link "LK" (to a folder elsewhere) and a real folder "lk": "Lk" is spelt as the real folder, not the link, which
+     * Jimfs with Unix rules lists first by name.
+     */
+    @Test
+    void aRealFolderIsChosenOverALinkDifferingOnlyByCase() throws Exception {
+        try (FileSystem unix = Jimfs.newFileSystem(Configuration.unix())) {
+            Path root = Files.createDirectories(unix.getPath("/scripts"));
+            Path elsewhere = Files.createDirectories(unix.getPath("/elsewhere"));
+            Files.createSymbolicLink(root.resolve("LK"), elsewhere);
+            Files.createDirectory(root.resolve("lk"));
+            try (var l = Files.list(root)) {
+                assertThat(l.map(p -> p.getFileName().toString()).toList()).as("the link is listed first").startsWith("LK");
+            }
+            assertThat(ScriptFiles.spellingOnDisk(root, "Lk/Deep")).isEqualTo("lk/Deep");
+        }
+    }
+
+    /** r21 X: two real folders "AB" and "ab": "ab" keeps its exact spelling, though "AB" is listed first. */
+    @Test
+    void theExactSpellingIsChosenFirst() throws Exception {
+        try (FileSystem unix = Jimfs.newFileSystem(Configuration.unix())) {
+            Path root = Files.createDirectories(unix.getPath("/scripts"));
+            Files.createDirectory(root.resolve("AB"));
+            Files.createDirectory(root.resolve("ab"));
+            try (var l = Files.list(root)) {
+                assertThat(l.map(p -> p.getFileName().toString()).toList()).as("the other spelling is listed first").startsWith("AB");
+            }
+            assertThat(ScriptFiles.spellingOnDisk(root, "ab/Deep")).isEqualTo("ab/Deep");
+        }
+    }
 }
