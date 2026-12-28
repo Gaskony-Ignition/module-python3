@@ -94,14 +94,18 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   undone by path while the folder there is still the one written; once it is not, its files are left where they were written,
   and the caller is told which and where ("… could not be put back: … left as written in the folder that was at …"). A folder is
   told from another by its file key, or on Windows, which has none, by its creation time: two folders made within the same
-  tick of the file system's clock cannot be told apart there. A save never answers its caller with no
+  tick of the file system's clock cannot be told apart there. NTFS tunnelling does not give a folder swapped in the old
+  folder's creation time: measured on Windows 11 Pro, NTFS, on 28/12/2026, folders do not tunnel (files do, and the key reads
+  only a folder); other file systems, such as FAT or an SMB share, were not measured. A refusal that could not undo names the
+  folder that changed (the script's own, which may not be the scripts folder) and carries the error that caused it. A save never answers its caller with no
   script, nor with the script as it was: a save that is written while the scripts folder cannot be read says so ("Saved to …,
   but the scripts folder could not be read to list it"), so the REST and Designer save handlers no longer meet a null (a
   `NullPointerException`, or `success: true` on one Designer path) or an old copy. "Scripts folder … was replaced by another
   folder" is logged only when it was, not for a folder only removed or made. The legacy `index.json` migration makes folders
-  the same way and refuses a script in a linked folder (it wrote outside the tree); `index.json` is archived as before, then
-  the refused entries are kept in `index.json.refused-<time>` (logged), so a later start does not migrate again and bring back
-  a script deleted since.
+  the same way and refuses a script in a linked folder (it wrote outside the tree). `index.json` is now archived before
+  anything is written, and the scripts are migrated from the copy read: if the archive move fails (another program holding
+  `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. The
+  refused entries are kept in `index.json.refused-<time>` (logged; they are in the archive too).
   `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`, `ScriptsFolderSaveRaceTest`,
   `LegacyIndexMigrationLinkTest`.
 - **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel

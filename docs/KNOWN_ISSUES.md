@@ -109,5 +109,11 @@ Other operating systems were not run:
   refused save left … as written". macOS tells one folder from another by its file key. Windows
   has none, so a save uses the folder's creation time instead: two folders made within the same
   tick of the file system's clock cannot be told apart, and a swap between
-  such folders is not seen. The watcher does not use the creation time (see above). The
+  such folders is not seen. NTFS "tunnelling" (a file made again under a name just freed takes the
+  old file's creation time) does not affect this, as measured on Windows 11 Pro, NTFS, on
+  28/12/2026 with PowerShell's `CreationTimeUtc`: folders do not tunnel (after `T` was renamed to
+  `T.old` and `T.new` to `T`, `T` kept `T.new`'s own creation time; a folder made again as `T`
+  got a fresh one), while files do (a new `f.txt` made after `f.txt` was renamed away took the
+  old file's creation time). The key reads only a folder. Other file systems, such as FAT/exFAT
+  or an SMB share, were not measured. The watcher does not use the creation time (see above). The
   window after the save's last check (above) is the same on every system.
