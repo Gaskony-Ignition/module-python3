@@ -117,3 +117,14 @@ Other operating systems were not run:
   old file's creation time). The key reads only a folder. Other file systems, such as FAT/exFAT
   or an SMB share, were not measured. The watcher does not use the creation time (see above). The
   window after the save's last check (above) is the same on every system.
+
+### A legacy `index.json` migration cut short
+
+At the first start after an upgrade from a version before 4.5.0, the old `index.json` is
+moved to `index.json.migrated-<time>` and its scripts are then written out one by one. If that
+start is cut short (the gateway killed, power lost) part-way through, the scripts not yet written
+are only in the archive: nothing retries them. To recover, stop the gateway, rename
+`index.json.migrated-<time>` back to `index.json` in `data/python3-integration/scripts`, and
+start it: scripts already written are skipped (an existing `.py` is never overwritten), and the
+rest are migrated. Do it before deleting any migrated script, or that script comes back. Entries
+that could not be migrated are listed in `index.json.refused-<time>` beside it.

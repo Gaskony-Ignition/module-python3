@@ -104,8 +104,13 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   folder" is logged only when it was, not for a folder only removed or made. The legacy `index.json` migration makes folders
   the same way and refuses a script in a linked folder (it wrote outside the tree). `index.json` is now archived before
   anything is written, and the scripts are migrated from the copy read: if the archive move fails (another program holding
-  `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. The
-  refused entries are kept in `index.json.refused-<time>` (logged; they are in the archive too).
+  `index.json` open), nothing is migrated and the next start tries again, so no start brings back a script deleted since. An
+  entry that cannot be migrated (empty, in a linked folder, or a write that fails) leaves nothing behind (no `.py` without its
+  sidecar) and is kept in `index.json.refused-<time>` (logged; it is in the archive too); no single entry stops the migration or
+  the repository's start (an empty entry used to throw out of the constructor, leaving saved scripts off for the run). A start
+  cut short during the migration (killed, power lost) leaves the entries it had not written only in the archive
+  (`docs/KNOWN_ISSUES.md` says how to recover them). A save whose own undo fails says the save is split and which files are left
+  as written.
   `ScriptsFolderLinkTargetTest`, `ScriptsFolderLinkChainTest`, `ScriptsFolderSwapTest`, `ScriptsFolderSaveRaceTest`,
   `LegacyIndexMigrationLinkTest`.
 - **Known limit, now documented: keep the scripts folder on a local file system.** A change inside the tree that the kernel
