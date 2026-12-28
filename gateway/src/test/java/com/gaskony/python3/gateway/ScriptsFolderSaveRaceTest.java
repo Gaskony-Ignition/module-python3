@@ -146,6 +146,20 @@ class ScriptsFolderSaveRaceTest {
         assertThat(repo.loadScriptByPath("b")).as("the swapped-in folder is listed").isNotNull();
     }
 
+    /** r14 3, probe N2: only the script's own folder renamed, by path: the message names that folder, and the cause. */
+    @Test
+    void withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged() throws Exception {
+        repo.setWithoutHandleForTesting(true);
+        repo.saveScript("keep", "result='old'", "", "me", "Sub", "1.0", "");
+        on("py", () -> Files.move(target.resolve("Sub"), target.resolve("Sub2")));
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "Sub", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("(the folder " + target.resolve("Sub") + " changed while saving)")
+                .hasMessageNotContaining("scripts folder")
+                .hasCauseInstanceOf(NoSuchFileException.class);
+        assertThat(target.resolve("Sub2").resolve("keep.py")).as("left as written, where the message says").hasContent("result='new'");
+    }
+
     /** r13 2, probe P2: as on Windows (no file key, no handle): a swap is told by the creation time, and refused. */
     @Test
     void withNoFileKeyASwapIsToldByTheCreationTime() throws Exception {

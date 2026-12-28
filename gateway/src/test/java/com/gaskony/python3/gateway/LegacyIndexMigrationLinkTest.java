@@ -53,4 +53,36 @@ class LegacyIndexMigrationLinkTest {
         assertThat(repo.loadScriptByPath("ok")).as("the deleted script is not brought back").isNull();
         assertThat(elsewhere.resolve("x.py")).doesNotExist();
     }
+
+    /** r14 2, probe M1: the archive move fails (its name taken): nothing is migrated, so a later start brings nothing back. */
+    @Test
+    void aFailedArchiveMoveWritesNothing() throws Exception {
+        Path base = Files.createDirectories(dir.resolve("python3-integration"));
+        Path scripts = Files.createDirectories(base.resolve("scripts"));
+        Files.writeString(scripts.resolve("index.json"),
+            "{\"ok\": {\"id\": \"ok\", \"name\": \"ok\", \"code\": \"result=1\", \"folderPath\": \"\"}}");
+
+        repo = new Python3ScriptRepository(base, null, step -> {
+            if (step.startsWith("archive ")) {
+                try {
+                    // the archive name is taken, so the move fails, as when another program holds index.json open
+                    Files.writeString(scripts.resolve(step.substring("archive ".length())), "in the way");
+                } catch (java.io.IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+        });
+        assertThat(scripts.resolve("ok.py")).as("nothing migrated when the archive move fails").doesNotExist();
+        assertThat(scripts.resolve("index.json")).as("left, to try again").exists();
+        repo.close();
+
+        repo = new Python3ScriptRepository(base);
+        assertThat(repo.loadScriptByPath("ok")).as("migrated at the next start").isNotNull();
+        assertThat(scripts.resolve("index.json")).doesNotExist();
+        repo.deleteScript("ok");
+        repo.close();
+
+        repo = new Python3ScriptRepository(base);
+        assertThat(repo.loadScriptByPath("ok")).as("a script deleted since is not brought back").isNull();
+    }
 }

@@ -167,7 +167,14 @@ public class Python3ScriptRepository {
 
     /** As above, with the {@link #setUnreadableForTesting} seam already set for the startup scan and watcher. */
     Python3ScriptRepository(Path baseDirectory, Predicate<Path> unreadableForTesting) throws IOException {
+        this(baseDirectory, unreadableForTesting, null);
+    }
+
+    /** As above, with the {@link #setSaveStepHookForTesting} seam already set, for the legacy migration at start. */
+    Python3ScriptRepository(Path baseDirectory, Predicate<Path> unreadableForTesting,
+                            java.util.function.Consumer<String> saveStepHook) throws IOException {
         this.unreadableForTesting = unreadableForTesting;
+        this.saveStepHook = saveStepHook;
         this.scriptsPath = baseDirectory.toAbsolutePath().resolve("scripts");
         this.legacyIndexFile = scriptsPath.resolve("index.json");
 
@@ -338,9 +345,10 @@ public class Python3ScriptRepository {
                     boolean undone = folder.restore();
                     reloadFromDisk();
                     if (!undone) {
-                        throw new IOException("The save was refused (the scripts folder " + root + " changed while saving),"
-                            + " and what it wrote could not be put back: " + folder.written() + " left as written in the"
-                            + " folder that was at " + dir + " when it wrote them.");
+                        // the folder written is the one that changed: the root may not have
+                        throw new IOException("The save was refused (the folder " + dir + " changed while saving), and what"
+                            + " it wrote could not be put back: " + folder.written() + " left as written in the folder that"
+                            + " was at " + dir + " when it wrote them.", e);
                     }
                 }
                 if (e instanceof NoSuchFileException) {
@@ -1387,27 +1395,33 @@ public class Python3ScriptRepository {
         if (!Files.exists(legacyIndexFile)) {
             return;
         }
+        Map<String, SavedScript> loaded;
+        Path archived = scriptsDirectory.resolve("index.json.migrated-" + System.currentTimeMillis());
         try {
             String json = Files.readString(legacyIndexFile);
-            Map<String, SavedScript> loaded = GSON.fromJson(
-                    json, new TypeToken<Map<String, SavedScript>>() {}.getType());
-            int migrated = 0;
-            Map<String, SavedScript> refused = new LinkedHashMap<>();
-            if (loaded != null) {
-                for (Map.Entry<String, SavedScript> entry : loaded.entrySet()) {
-                    SavedScript s = entry.getValue();
+            loaded = GSON.fromJson(json, new TypeToken<Map<String, SavedScript>>() {}.getType());
+            // Archived before anything is written, and migrated from the copy read: if the move fails, nothing is written and
+            // index.json is left, so the next start tries again with nothing to bring back. Migrating first and archiving
+            // after left the scripts written and index.json in place when the move failed (a backup, sync or antivirus
+            // program holding it open), and every later start brought back each script deleted since.
+            saveStep("archive " + archived.getFileName());
+            Files.move(legacyIndexFile, archived);
+        } catch (Exception e) {
+            logger.error("Legacy index migration failed before anything was migrated (leaving index.json in place)", e);
+            return;
+        }
+        int migrated = 0;
+        Map<String, SavedScript> refused = new LinkedHashMap<>();
+        if (loaded != null) {
+            for (Map.Entry<String, SavedScript> entry : loaded.entrySet()) {
+                SavedScript s = entry.getValue();
+                try {
                     String folder = normalizeFolder(s.getFolderPath());
                     Path dir = resolveFolder(folder);
-                    try {
-                        // as a save does: never through a linked folder, nor by making the root itself again
-                        requireNoLinkedFolder(dir);
-                        createBelowRoot(dir);
-                        requireInsideTree(dir);
-                    } catch (IOException e) {
-                        logger.warn("Not migrating script '{}' from the legacy index.json: {}", s.getName(), e.getMessage());
-                        refused.put(entry.getKey(), s);
-                        continue;
-                    }
+                    // as a save does: never through a linked folder, nor by making the root itself again
+                    requireNoLinkedFolder(dir);
+                    createBelowRoot(dir);
+                    requireInsideTree(dir);
                     Path pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
                     Path metaFile = dir.resolve(fileBase(s.getName()) + META_EXT);
                     if (Files.exists(pyFile)) {
@@ -1425,25 +1439,26 @@ public class Python3ScriptRepository {
                     Files.writeString(metaFile, GSON.toJson(meta),
                             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
                     migrated++;
+                } catch (IOException | RuntimeException e) {
+                    logger.warn("Not migrating script '{}' from the legacy index.json: {}", s.getName(), e.getMessage());
+                    refused.put(entry.getKey(), s);
                 }
             }
-            long stamp = System.currentTimeMillis();
-            // archived first: if that fails, index.json is left and nothing else changes; if the refused entries' file
-            // fails after it, they are still in the archive, and no later start migrates again
-            Path archived = scriptsDirectory.resolve("index.json.migrated-" + stamp);
-            Files.move(legacyIndexFile, archived);
-            logger.info("Migrated {} script(s) from legacy index.json to per-file storage; old index kept at {}",
-                    migrated, archived.getFileName());
-            if (!refused.isEmpty()) {
-                // kept aside, not in index.json: left in place, every start migrated again and brought back any script
-                // deleted since
-                Path aside = scriptsDirectory.resolve("index.json.refused-" + stamp);
+        }
+        logger.info("Migrated {} script(s) from legacy index.json to per-file storage; old index kept at {}",
+                migrated, archived.getFileName());
+        if (!refused.isEmpty()) {
+            // kept aside, apart from the archive, which holds every entry: index.json itself is already gone, so no later
+            // start migrates again
+            Path aside = archived.resolveSibling(archived.getFileName().toString().replace(".migrated-", ".refused-"));
+            try {
                 Files.writeString(aside, GSON.toJson(refused), StandardOpenOption.CREATE_NEW);
                 logger.warn("{} script(s) from the legacy index.json were not migrated; they are kept in {}", refused.size(),
                     aside);
+            } catch (IOException e) {
+                logger.warn("{} script(s) from the legacy index.json were not migrated; they are in {} (could not write {}: {})",
+                    refused.size(), archived, aside, e.toString());
             }
-        } catch (Exception e) {
-            logger.error("Legacy index migration failed (leaving index.json in place)", e);
         }
     }
 
