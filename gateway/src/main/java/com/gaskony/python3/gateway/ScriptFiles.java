@@ -9,6 +9,7 @@ import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /** File steps of the legacy {@code index.json} migration in {@link Python3ScriptRepository}. */
 final class ScriptFiles {
@@ -22,11 +23,16 @@ final class ScriptFiles {
      * "Dup.py" and answers with the name asked for, not the one on disk.
      */
     static Path namedIgnoringCase(Path dir, String name) throws IOException {
+        return namedIgnoringCase(dir, name, p -> true);
+    }
+
+    /** As above, among the entries that are {@code kind} only (a folder, say: a file of that name in another case is not). */
+    static Path namedIgnoringCase(Path dir, String name, Predicate<Path> kind) throws IOException {
         if (!Files.isDirectory(dir)) {
             return null;
         }
         try (var l = Files.list(dir)) {
-            List<Path> same = l.filter(p -> p.getFileName().toString().equalsIgnoreCase(name)).toList();
+            List<Path> same = l.filter(p -> p.getFileName().toString().equalsIgnoreCase(name)).filter(kind).toList();
             return same.stream().filter(p -> p.getFileName().toString().equals(name)).findFirst()
                 .orElse(same.isEmpty() ? null : same.get(0));
         }
@@ -45,7 +51,9 @@ final class ScriptFiles {
 
     /**
      * {@code folder} ("A/b") spelt as its folders already are under {@code root}, segment by segment, in any case, as the
-     * listing spells them (on any file system); a segment not there yet keeps its own spelling. A folder is one folder whatever
+     * listing spells them (on any file system): of the entries there that differ only by case, the folder (not a link), the
+     * exact spelling first; a file of that name is not a folder, wherever the listing puts it. A segment with no such folder
+     * keeps its own spelling. A folder is one folder whatever
      * its case, as a save treats it: two legacy entries in "F" and "f" made two folders on a case-sensitive file system, and a
      * later save of one went into the hidden other.
      */
@@ -56,9 +64,8 @@ final class ScriptFiles {
         StringBuilder out = new StringBuilder();
         Path at = root;
         for (String seg : folder.split("/")) {
-            Path found = namedIgnoringCase(at, seg);
-            String use = found != null && Files.isDirectory(found, LinkOption.NOFOLLOW_LINKS)
-                ? found.getFileName().toString() : seg;
+            Path found = namedIgnoringCase(at, seg, p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS));
+            String use = found != null ? found.getFileName().toString() : seg;
             out.append(out.length() == 0 ? "" : "/").append(use);
             at = at.resolve(use);
         }

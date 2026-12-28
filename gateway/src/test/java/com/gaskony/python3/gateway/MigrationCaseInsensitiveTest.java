@@ -76,4 +76,21 @@ class MigrationCaseInsensitiveTest {
             assertThat(Files.readString(aside)).contains("\"id2\"");
         }
     }
+
+    /**
+     * r20 1: a file "GH" listed before a folder "gh" (Jimfs with Unix rules is case-sensitive and lists by name, so "GH"
+     * comes first): the folder's spelling is used for "Gh", not the segment's own, so one folder is not split into two.
+     */
+    @Test
+    void theFolderIsChosenOverAFileListedBeforeIt() throws Exception {
+        try (FileSystem unix = Jimfs.newFileSystem(Configuration.unix())) {
+            Path root = Files.createDirectories(unix.getPath("/scripts"));
+            Files.writeString(root.resolve("GH"), "a file");
+            Files.createDirectory(root.resolve("gh"));
+            try (var l = Files.list(root)) {
+                assertThat(l.map(p -> p.getFileName().toString()).toList()).as("the file is listed first").startsWith("GH");
+            }
+            assertThat(ScriptFiles.spellingOnDisk(root, "Gh/Deep")).isEqualTo("gh/Deep");
+        }
+    }
 }
