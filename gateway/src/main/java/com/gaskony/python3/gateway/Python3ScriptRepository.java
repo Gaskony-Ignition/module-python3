@@ -1465,7 +1465,7 @@ public class Python3ScriptRepository {
                     String code = s.getCode() == null ? "" : s.getCode();
                     // names are not case-sensitive within a folder: a .py there in any case is this entry's place
                     Path existing = ScriptFiles.namedIgnoringCase(dir, pyFile.getFileName().toString());
-                    if (existing != null && !existing.equals(pyFile)) {
+                    if (existing != null && !existing.getFileName().toString().equals(pyFile.getFileName().toString())) {
                         throw new IllegalArgumentException("'" + existing.getFileName() + "' is already in that folder, and"
                             + " names are not case-sensitive within a folder");
                     }

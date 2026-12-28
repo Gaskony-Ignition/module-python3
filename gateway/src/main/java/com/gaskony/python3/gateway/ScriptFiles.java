@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 
 /** File steps of the legacy {@code index.json} migration in {@link Python3ScriptRepository}. */
@@ -15,16 +16,19 @@ final class ScriptFiles {
     private ScriptFiles() {
     }
 
-    /** The entry of {@code dir} named {@code name}, exactly if there is one, else in any case; null if none. */
+    /**
+     * The entry of {@code dir} named {@code name} in any case, as the listing spells it (an exact match first), or null if none.
+     * From the listing, not from {@code Files.exists}: on a case-insensitive file system (NTFS, APFS) that finds "dup.py" for
+     * "Dup.py" and answers with the name asked for, not the one on disk.
+     */
     static Path namedIgnoringCase(Path dir, String name) throws IOException {
         if (!Files.isDirectory(dir)) {
             return null;
         }
-        if (Files.exists(dir.resolve(name), LinkOption.NOFOLLOW_LINKS)) {
-            return dir.resolve(name);
-        }
         try (var l = Files.list(dir)) {
-            return l.filter(p -> p.getFileName().toString().equalsIgnoreCase(name)).findFirst().orElse(null);
+            List<Path> same = l.filter(p -> p.getFileName().toString().equalsIgnoreCase(name)).toList();
+            return same.stream().filter(p -> p.getFileName().toString().equals(name)).findFirst()
+                .orElse(same.isEmpty() ? null : same.get(0));
         }
     }
 
@@ -40,9 +44,10 @@ final class ScriptFiles {
     }
 
     /**
-     * {@code folder} ("A/b") spelt as its folders already are under {@code root}, segment by segment, in any case; a segment
-     * not there yet keeps its own spelling. A folder is one folder whatever its case, as a save treats it: two legacy entries
-     * in "F" and "f" made two folders on a case-sensitive file system, and a later save of one went into the hidden other.
+     * {@code folder} ("A/b") spelt as its folders already are under {@code root}, segment by segment, in any case, as the
+     * listing spells them (on any file system); a segment not there yet keeps its own spelling. A folder is one folder whatever
+     * its case, as a save treats it: two legacy entries in "F" and "f" made two folders on a case-sensitive file system, and a
+     * later save of one went into the hidden other.
      */
     static String spellingOnDisk(Path root, String folder) throws IOException {
         if (folder.isEmpty()) {

@@ -58,6 +58,7 @@ dependencies {
     testImplementation(libs.mockito.junit.jupiter)
     testImplementation(libs.assertj.core)
     testImplementation(libs.awaitility)
+    testImplementation(libs.jimfs)
     testImplementation(libs.slf4j.simple)
 }
 
