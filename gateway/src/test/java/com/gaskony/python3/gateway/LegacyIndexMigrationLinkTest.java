@@ -120,4 +120,95 @@ class LegacyIndexMigrationLinkTest {
             assertThat(l.anyMatch(p -> p.getFileName().toString().startsWith("index.json.refused-"))).as("recorded").isTrue();
         }
     }
+
+    private Path scriptsWith(String indexJson) throws java.io.IOException {
+        Path base = Files.createDirectories(dir.resolve("python3-integration"));
+        Path scripts = Files.createDirectories(base.resolve("scripts"));
+        Files.writeString(scripts.resolve("index.json"), indexJson);
+        return scripts;
+    }
+
+    private static String refusedIn(Path scripts) throws java.io.IOException {
+        try (var l = Files.list(scripts)) {
+            Path aside = l.filter(p -> p.getFileName().toString().startsWith("index.json.refused-")).findFirst().orElseThrow();
+            return Files.readString(aside);
+        }
+    }
+
+    private static final String OK = "\"ok\": {\"id\": \"ok\", \"name\": \"ok\", \"code\": \"result=1\", \"folderPath\": \"\"}";
+
+    /** r16 1, probe P1: the .py write fails after the file is made (a full disk): the part-written .py is removed. */
+    @Test
+    void aPyWriteThatFailsPartWayLeavesNoPy() throws Exception {
+        Path scripts = scriptsWith("{" + OK + "}");
+        repo = new Python3ScriptRepository(scripts.getParent(), null, step -> {
+            if (step.equals("migrate ok.py")) {
+                throw new java.io.UncheckedIOException(new java.io.IOException("No space left on device"));
+            }
+        });
+        assertThat(scripts.resolve("ok.py")).as("no part-written .py left").doesNotExist();
+        assertThat(repo.loadScriptByPath("ok")).isNull();
+        assertThat(refusedIn(scripts)).contains("\"ok\"");
+    }
+
+    /** r16 1: the refused entries' file fails after it is made: no empty file is left where the log would point. */
+    @Test
+    void aRefusedFileThatFailsIsNotLeftEmpty() throws Exception {
+        Path scripts = scriptsWith("{\"a\": null, " + OK + "}");
+        repo = new Python3ScriptRepository(scripts.getParent(), null, step -> {
+            if (step.startsWith("refused ")) {
+                throw new java.io.UncheckedIOException(new java.io.IOException("No space left on device"));
+            }
+        });
+        assertThat(repo.loadScriptByPath("ok")).isNotNull();
+        try (var l = Files.list(scripts)) {
+            assertThat(l.map(p -> p.getFileName().toString())).noneMatch(n -> n.startsWith("index.json.refused-"));
+        }
+    }
+
+    /** r16 2: an entry of the wrong JSON type is refused on its own; the rest is migrated and the index archived. */
+    @Test
+    void anEntryOfTheWrongTypeIsRefusedOnItsOwn() throws Exception {
+        Path scripts = scriptsWith("{\"a\": 5, \"b\": {\"name\": []}, " + OK + "}");
+        repo = new Python3ScriptRepository(scripts.getParent());
+        assertThat(repo.loadScriptByPath("ok")).as("migrated despite the others").isNotNull();
+        assertThat(scripts.resolve("index.json")).as("archived").doesNotExist();
+        assertThat(refusedIn(scripts)).contains("\"a\": 5").contains("\"b\"");
+    }
+
+    /**
+     * r16 3, probe P6: a start killed between a .py and its sidecar, then the recovery: the cut-short .py is finished, with its
+     * metadata, and a .py that is someone's own is left alone.
+     */
+    @Test
+    void aCutShortPyIsFinishedAndAnotherFileLeftAlone() throws Exception {
+        Path scripts = scriptsWith("{"
+            + "\"a\": {\"name\": \"a\", \"code\": \"result=1\", \"author\": \"Ann\", \"folderPath\": \"\"},"
+            + "\"b\": {\"name\": \"b\", \"code\": \"result=2\", \"author\": \"Bo\", \"folderPath\": \"\"},"
+            + "\"c\": {\"name\": \"c\", \"code\": \"result=3\", \"author\": \"Cy\", \"folderPath\": \"\"}}");
+        Files.writeString(scripts.resolve("a.py"), "result=1");   // written, then killed before the sidecar
+        Files.writeString(scripts.resolve("b.py"), "resu");       // killed part-way through the .py
+        Files.writeString(scripts.resolve("c.py"), "mine");       // someone's own file, not this migration's
+
+        repo = new Python3ScriptRepository(scripts.getParent());
+
+        assertThat(repo.loadScriptByPath("a").getAuthor()).as("its metadata written").isEqualTo("Ann");
+        assertThat(scripts.resolve("b.py")).as("finished").hasContent("result=2");
+        assertThat(repo.loadScriptByPath("b").getAuthor()).isEqualTo("Bo");
+        assertThat(scripts.resolve("c.py")).as("left alone").hasContent("mine");
+        assertThat(scripts.resolve("c.meta.json")).doesNotExist();
+    }
+
+    /** r16 4, probe P7: a second entry with the same name and folder as one migrated in this run, in any case, is refused. */
+    @Test
+    void aSecondEntryWithTheSameNameIsRefusedAndRecorded() throws Exception {
+        Path scripts = scriptsWith("{"
+            + "\"id1\": {\"name\": \"dup\", \"code\": \"result=1\", \"folderPath\": \"\"},"
+            + "\"id2\": {\"name\": \"dup\", \"code\": \"result=2\", \"folderPath\": \"\"},"
+            + "\"id3\": {\"name\": \"Dup\", \"code\": \"result=3\", \"folderPath\": \"\"}}");
+        repo = new Python3ScriptRepository(scripts.getParent());
+        assertThat(scripts.resolve("dup.py")).hasContent("result=1");
+        assertThat(scripts.resolve("Dup.py")).as("not written beside it, to be hidden").doesNotExist();
+        assertThat(refusedIn(scripts)).contains("\"id2\"").contains("\"id3\"");
+    }
 }

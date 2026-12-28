@@ -146,6 +146,16 @@ class ScriptsFolderSaveRaceTest {
         assertThat(repo.loadScriptByPath("b")).as("the swapped-in folder is listed").isNotNull();
     }
 
+    /** r16 5: the save's folder removed part-way: the write-back finds nothing, which is not an undo, and the caller is told. */
+    @Test
+    void aWriteBackThatFindsNothingIsNotCountedAsUndone() throws Exception {
+        repo.saveScript("keep", "result='old'", "", "me", "Sub", "1.0", "");
+        on("py", () -> deleteTree(target.resolve("Sub")));
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "Sub", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("putting back what it wrote failed too: [keep.py]");
+    }
+
     /** r15 5: the save fails and its own undo fails too: the caller is told the save is split, and which file is left. */
     @Test
     void aSaveWhoseUndoFailsSaysWhichFilesAreLeft() throws Exception {

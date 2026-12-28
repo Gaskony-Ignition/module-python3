@@ -2,6 +2,7 @@ package com.gaskony.python3.gateway;
 
 import com.inductiveautomation.ignition.common.gson.Gson;
 import com.inductiveautomation.ignition.common.gson.GsonBuilder;
+import com.inductiveautomation.ignition.common.gson.JsonElement;
 import com.inductiveautomation.ignition.common.gson.JsonObject;
 import com.inductiveautomation.ignition.common.gson.JsonParser;
 import com.inductiveautomation.ignition.common.gson.reflect.TypeToken;
@@ -352,7 +353,7 @@ public class Python3ScriptRepository {
                     }
                     if (!undone) {
                         // its own undo failed: the save is split, and the caller must know which files are not as they were
-                        throw new IOException("The save failed (" + e.getMessage() + "), and putting back what it wrote failed"
+                        throw new IOException("The save failed (" + e + "), and putting back what it wrote failed"
                             + " too: " + folder.left() + " left as written in " + dir + ".", e);
                     }
                 }
@@ -589,16 +590,18 @@ public class Python3ScriptRepository {
                 byte[] was = before.get(name);
                 try {
                     if (was == null) {
-                        if (sds != null) {
-                            sds.deleteFile(rel(name));
-                        } else {
-                            Files.deleteIfExists(dir.resolve(name));
+                        try {
+                            if (sds != null) {
+                                sds.deleteFile(rel(name));
+                            } else {
+                                Files.deleteIfExists(dir.resolve(name));
+                            }
+                        } catch (NoSuchFileException e) {
+                            // already gone: that is what a delete is for
                         }
                     } else {
-                        write(name, was);
+                        write(name, was);   // a write-back that finds nothing (its folder gone) is not an undo
                     }
-                } catch (NoSuchFileException e) {
-                    // already gone
                 } catch (IOException e) {
                     logger.warn("Could not undo the refused save's {} in {}: {}", name, dir, e.toString());
                     left.add(name);
@@ -1409,19 +1412,20 @@ public class Python3ScriptRepository {
 
     /**
      * One-time migration of the legacy {@code index.json} blob to per-file storage. The old index is moved to its archive name
-     * first, and the scripts are written from the copy read; existing files are never overwritten. An entry that cannot be
-     * migrated (empty, in a linked folder, a write that fails) leaves nothing behind and is kept in
-     * {@code index.json.refused-<time>}; no single entry stops the migration or the repository's start.
+     * first, and the scripts are written from the copy read. Each entry is read on its own: one that cannot be read or
+     * migrated (empty, of the wrong type, in a linked folder, with the same name and folder as one migrated in this run, or a
+     * write that fails) is recorded as it was in {@code index.json.refused-<time>}, and the {@code .py} this run created for it
+     * is removed. An existing {@code .py} is never overwritten, except one this migration left cut short (no sidecar, and its
+     * code the start of the entry's): that one is finished. No single entry stops the migration or the repository's start.
      */
     private void migrateLegacyIndexIfPresent() {
         if (!Files.exists(legacyIndexFile)) {
             return;
         }
-        Map<String, SavedScript> loaded;
+        JsonElement parsed;
         Path archived = scriptsDirectory.resolve("index.json.migrated-" + System.currentTimeMillis());
         try {
-            String json = Files.readString(legacyIndexFile);
-            loaded = GSON.fromJson(json, new TypeToken<Map<String, SavedScript>>() {}.getType());
+            parsed = JsonParser.parseString(Files.readString(legacyIndexFile));
             // Archived before anything is written, and migrated from the copy read: if the move fails, nothing is written and
             // index.json is left, so the next start tries again with nothing to bring back. Migrating first and archiving
             // after left the scripts written and index.json in place when the move failed (a backup, sync or antivirus
@@ -1433,17 +1437,23 @@ public class Python3ScriptRepository {
             return;
         }
         int migrated = 0;
-        Map<String, SavedScript> refused = new LinkedHashMap<>();
-        if (loaded != null) {
-            for (Map.Entry<String, SavedScript> entry : loaded.entrySet()) {
-                SavedScript s = entry.getValue();
+        JsonObject refused = new JsonObject();
+        Map<String, String> migratedHere = new HashMap<>();   // index key -> entry key, for the entries migrated in this run
+        if (parsed.isJsonObject()) {
+            for (Map.Entry<String, JsonElement> entry : parsed.getAsJsonObject().entrySet()) {
                 Path pyFile = null;
-                boolean wrotePy = false;
+                boolean createdPy = false;
                 try {
-                    if (s == null) {
-                        throw new IllegalArgumentException("the entry is empty");
+                    SavedScript s = entry.getValue().isJsonNull() ? null : GSON.fromJson(entry.getValue(), SavedScript.class);
+                    if (s == null || s.getName() == null) {
+                        throw new IllegalArgumentException(s == null ? "the entry is empty" : "the entry has no name");
                     }
                     String folder = normalizeFolder(s.getFolderPath());
+                    String there = migratedHere.get(key(folder, s.getName()));
+                    if (there != null) {
+                        // names are not case-sensitive within a folder: a second one would be hidden, or skipped
+                        throw new IllegalArgumentException("the same name and folder as entry '" + there + "', migrated");
+                    }
                     Path dir = resolveFolder(folder);
                     // as a save does: never through a linked folder, nor by making the root itself again
                     requireNoLinkedFolder(dir);
@@ -1451,12 +1461,19 @@ public class Python3ScriptRepository {
                     requireInsideTree(dir);
                     pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
                     Path metaFile = dir.resolve(fileBase(s.getName()) + META_EXT);
+                    String code = s.getCode() == null ? "" : s.getCode();
                     if (Files.exists(pyFile)) {
-                        continue;  // already migrated / newer file present
+                        // a .py with no sidecar whose code is the start of this entry's is this migration's own, cut short
+                        // (a start killed part-way, then the recovery in KNOWN_ISSUES): finish it. Anything else stays.
+                        if (Files.exists(metaFile) || !code.startsWith(Files.readString(pyFile))) {
+                            continue;  // already migrated / newer file present
+                        }
+                    } else {
+                        Files.createFile(pyFile);
+                        createdPy = true;   // set before the write: a write that fails part-way leaves this run's own file
                     }
-                    Files.writeString(pyFile, s.getCode() == null ? "" : s.getCode(),
-                            StandardOpenOption.CREATE_NEW);
-                    wrotePy = true;
+                    saveStep("migrate " + pyFile.getFileName());
+                    Files.writeString(pyFile, code, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
                     JsonObject meta = new JsonObject();
                     meta.addProperty("name", s.getName());
                     meta.addProperty("description", s.getDescription() == null ? "" : s.getDescription());
@@ -1466,12 +1483,13 @@ public class Python3ScriptRepository {
                     meta.addProperty("version", s.getVersion() == null ? "1.0" : s.getVersion());
                     Files.writeString(metaFile, GSON.toJson(meta),
                             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                    migratedHere.put(key(folder, s.getName()), entry.getKey());
                     migrated++;
                 } catch (IOException | RuntimeException e) {
-                    // by its key: the entry itself may be empty
+                    // by its key: the entry itself may be empty or not an entry at all
                     logger.warn("Not migrating entry '{}' from the legacy index.json: {}", entry.getKey(), e.toString());
-                    refused.put(entry.getKey(), s);
-                    if (wrotePy) {
+                    refused.add(entry.getKey(), entry.getValue());
+                    if (createdPy) {
                         try {
                             Files.deleteIfExists(pyFile);   // a refused entry leaves nothing behind (a .py alone would be listed)
                         } catch (IOException e2) {
@@ -1481,20 +1499,33 @@ public class Python3ScriptRepository {
                     }
                 }
             }
+        } else if (!parsed.isJsonNull()) {
+            logger.warn("The legacy index.json holds no entries (not a JSON object); nothing migrated, kept in {}", archived);
         }
         logger.info("Migrated {} script(s) from legacy index.json to per-file storage; old index kept at {}",
                 migrated, archived.getFileName());
-        if (!refused.isEmpty()) {
+        if (refused.size() > 0) {
             // kept aside, apart from the archive, which holds every entry: index.json itself is already gone, so no later
             // start migrates again
             Path aside = archived.resolveSibling(archived.getFileName().toString().replace(".migrated-", ".refused-"));
+            boolean created = false;
             try {
+                Files.createFile(aside);
+                created = true;
+                saveStep("refused " + aside.getFileName());
                 // nulls kept: an empty entry is recorded as one, not dropped
                 Files.writeString(aside, new GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(refused),
-                    StandardOpenOption.CREATE_NEW);
+                    StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
                 logger.warn("{} script(s) from the legacy index.json were not migrated; they are kept in {}", refused.size(),
                     aside);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
+                if (created) {
+                    try {
+                        Files.deleteIfExists(aside);   // not an empty or part-written list where the log points
+                    } catch (IOException e2) {
+                        logger.debug("Could not remove {}: {}", aside, e2.toString());
+                    }
+                }
                 logger.warn("{} script(s) from the legacy index.json were not migrated; they are in {} (could not write {}: {})",
                     refused.size(), archived, aside, e.toString());
             }
