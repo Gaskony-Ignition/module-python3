@@ -1449,7 +1449,7 @@ public class Python3ScriptRepository {
                     if (s == null || s.getName() == null) {
                         throw new IllegalArgumentException(s == null ? "the entry is empty" : "the entry has no name");
                     }
-                    String folder = normalizeFolder(s.getFolderPath());
+                    String folder = ScriptFiles.spellingOnDisk(scriptsDirectory, normalizeFolder(s.getFolderPath()));
                     String there = migratedHere.get(key(folder, s.getName()));
                     if (there != null) {
                         // names are not case-sensitive within a folder: a second one would be hidden, or skipped

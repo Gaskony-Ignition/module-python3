@@ -245,7 +245,17 @@ class LegacyIndexMigrationLinkTest {
     void aPyAlreadyThereInAnotherCaseRefusesTheEntry() throws Exception {
         Path scripts = scriptsWith("{\"id2\": {\"name\": \"Dup\", \"code\": \"result=2\", \"folderPath\": \"\"}}");
         Files.writeString(scripts.resolve("dup.py"), "mine");
-        repo = new Python3ScriptRepository(scripts.getParent());
+        java.io.PrintStream err = System.err;
+        java.io.ByteArrayOutputStream captured = new java.io.ByteArrayOutputStream();
+        System.setErr(new java.io.PrintStream(captured, true, java.nio.charset.StandardCharsets.UTF_8));
+        try {
+            repo = new Python3ScriptRepository(scripts.getParent());
+        } finally {
+            System.setErr(err);
+        }
+        // r18 2: refused for that reason, not for another failure that happens to refuse it too
+        assertThat(captured.toString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("Not migrating entry 'id2'").contains("'dup.py' is already in that folder");
         assertThat(scripts.resolve("Dup.py")).as("not written beside it").doesNotExist();
         assertThat(scripts.resolve("dup.py")).hasContent("mine");
         assertThat(refusedIn(scripts)).contains("\"id2\"");
@@ -270,5 +280,30 @@ class LegacyIndexMigrationLinkTest {
         try (var l = Files.list(scripts)) {
             assertThat(l.map(p -> p.getFileName().toString())).as("no temporary file left").noneMatch(n -> n.contains(".migrating-"));
         }
+    }
+
+    /**
+     * r18 1: legacy entries in "F" and "f", and one in "g" with "G" already there: each goes into the folder already spelt
+     * that way, so no second folder is made and a later save of F/x is not lost in a hidden copy.
+     */
+    @Test
+    void aFolderIsOneFolderWhateverItsCase() throws Exception {
+        Path scripts = scriptsWith("{"
+            + "\"a\": {\"name\": \"x\", \"code\": \"result=1\", \"folderPath\": \"F\"},"
+            + "\"b\": {\"name\": \"y\", \"code\": \"result=2\", \"folderPath\": \"f\"},"
+            + "\"c\": {\"name\": \"z\", \"code\": \"result=3\", \"folderPath\": \"g/Deep\"}}");
+        Files.createDirectories(scripts.resolve("G"));
+        Files.writeString(scripts.resolve("G").resolve("old.py"), "result=0");
+
+        repo = new Python3ScriptRepository(scripts.getParent());
+
+        assertThat(scripts.resolve("F").resolve("y.py")).as("in the folder made earlier in the run").exists();
+        assertThat(scripts.resolve("G").resolve("Deep").resolve("z.py")).as("in the folder already on disk").exists();
+        try (var l = Files.list(scripts)) {
+            assertThat(l.map(p -> p.getFileName().toString())).as("no second folder").doesNotContain("f", "g");
+        }
+        repo.saveScript("x", "result='edited'", "", "me", "F", "2.0", "");
+        assertThat(repo.loadScriptByPath("F/x").getCode()).as("the save is the listed copy").isEqualTo("result='edited'");
+        assertThat(repo.loadScriptByPath("F/y")).isNotNull();
     }
 }
