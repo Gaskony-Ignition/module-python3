@@ -111,7 +111,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   (logged; it is in the archive too), and a `.py` this run made for it is removed; if that list cannot be written, no empty one is
   left. An existing `.py` is not overwritten, except one with no sidecar whose code is the start of the entry's (a migration cut
   short between the two): that one is finished, with its metadata, through a temporary file moved into place, so a failed
-  write leaves it as it was (when its code is already whole only the sidecar is written). No
+  write leaves it as it was (when its code is already whole only the sidecar is written). Each entry's folder takes the spelling
+  already on disk, in any case, as a save does: entries in `F` and `f` used to make two folders on a case-sensitive file system,
+  and a later save of `F/x` went into the hidden copy while reporting success. No
   single entry stops the migration or the repository's start (an empty entry used to throw out of the constructor, leaving
   saved scripts off for the run; one entry of the wrong type stopped the whole migration at every start). A start cut short
   during the migration (killed, power lost) leaves the entries it had not written only in the archive (`docs/KNOWN_ISSUES.md`
