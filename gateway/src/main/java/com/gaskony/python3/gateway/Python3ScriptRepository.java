@@ -1415,7 +1415,9 @@ public class Python3ScriptRepository {
      * migrated (empty, of the wrong type, in a linked folder, with the same name and folder as one migrated in this run, or a
      * write that fails) is recorded as it was in {@code index.json.refused-<time>}, and the {@code .py} this run created for it
      * is removed. An existing {@code .py} is never overwritten, except one this migration left cut short (no sidecar, and its
-     * code the start of the entry's): that one is finished. No single entry stops the migration or the repository's start.
+     * code the start of the entry's): that one is finished, through a temporary file moved into place (only its sidecar is
+     * written when its code is already whole). A {@code .py} there in another case is refused, as a save refuses one. No
+     * single entry stops the migration or the repository's start.
      */
     private void migrateLegacyIndexIfPresent() {
         if (!Files.exists(legacyIndexFile)) {
@@ -1451,7 +1453,7 @@ public class Python3ScriptRepository {
                     String there = migratedHere.get(key(folder, s.getName()));
                     if (there != null) {
                         // names are not case-sensitive within a folder: a second one would be hidden, or skipped
-                        throw new IllegalArgumentException("the same name and folder as entry '" + there + "', migrated");
+                        throw new IllegalArgumentException("the same name and folder as entry '" + there + "', already there");
                     }
                     Path dir = resolveFolder(folder);
                     // as a save does: never through a linked folder, nor by making the root itself again
@@ -1461,18 +1463,41 @@ public class Python3ScriptRepository {
                     pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
                     Path metaFile = dir.resolve(fileBase(s.getName()) + META_EXT);
                     String code = s.getCode() == null ? "" : s.getCode();
-                    if (Files.exists(pyFile)) {
+                    // names are not case-sensitive within a folder: a .py there in any case is this entry's place
+                    Path existing = ScriptFiles.namedIgnoringCase(dir, pyFile.getFileName().toString());
+                    if (existing != null && !existing.equals(pyFile)) {
+                        throw new IllegalArgumentException("'" + existing.getFileName() + "' is already in that folder, and"
+                            + " names are not case-sensitive within a folder");
+                    }
+                    if (existing != null) {
+                        // taken, so a later entry differing only by case is refused, not written beside it
+                        migratedHere.put(key(folder, s.getName()), entry.getKey());
                         // a .py with no sidecar whose code is the start of this entry's is this migration's own, cut short
                         // (a start killed part-way, then the recovery in KNOWN_ISSUES): finish it. Anything else stays.
-                        if (Files.exists(metaFile) || !code.startsWith(Files.readString(pyFile))) {
+                        String was = Files.exists(metaFile) ? null : Files.readString(pyFile);
+                        if (was == null || !code.startsWith(was)) {
                             continue;  // already migrated / newer file present
+                        }
+                        if (!was.equals(code)) {
+                            // into a temporary file, then moved into place: a write that fails leaves the .py as it was
+                            Path tmp = pyFile.resolveSibling(pyFile.getFileName() + ".migrating-" + System.nanoTime());
+                            try {
+                                ScriptFiles.write(tmp, code, () -> saveStep("writing " + tmp.getFileName()),
+                                    StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                                Files.move(tmp, pyFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                    java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                            } finally {
+                                Files.deleteIfExists(tmp);
+                            }
                         }
                     } else {
                         Files.createFile(pyFile);
                         createdPy = true;   // set before the write: a write that fails part-way leaves this run's own file
+                        saveStep("migrate " + pyFile.getFileName());
+                        Path py = pyFile;
+                        ScriptFiles.write(py, code, () -> saveStep("writing " + py.getFileName()),
+                            StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
                     }
-                    saveStep("migrate " + pyFile.getFileName());
-                    Files.writeString(pyFile, code, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
                     JsonObject meta = new JsonObject();
                     meta.addProperty("name", s.getName());
                     meta.addProperty("description", s.getDescription() == null ? "" : s.getDescription());

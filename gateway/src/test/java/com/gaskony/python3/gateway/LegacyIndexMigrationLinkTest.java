@@ -211,4 +211,64 @@ class LegacyIndexMigrationLinkTest {
         assertThat(scripts.resolve("Dup.py")).as("not written beside it, to be hidden").doesNotExist();
         assertThat(refusedIn(scripts)).contains("\"id2\"").contains("\"id3\"");
     }
+
+    /** r17 1, probe Q2: the recovery re-run skips dup (already there) and still refuses Dup, rather than writing it beside. */
+    @Test
+    void theRecoveryReRunStillRefusesACaseCollision() throws Exception {
+        Path scripts = scriptsWith("{"
+            + "\"id1\": {\"name\": \"dup\", \"code\": \"result=1\", \"folderPath\": \"\"},"
+            + "\"id2\": {\"name\": \"Dup\", \"code\": \"result=2\", \"folderPath\": \"\"},"
+            + "\"id3\": {\"name\": \"dup\", \"code\": \"result=3\", \"folderPath\": \"\"}}");
+        repo = new Python3ScriptRepository(scripts.getParent());
+        repo.close();
+        Path archive;
+        try (var l = Files.list(scripts)) {
+            archive = l.filter(p -> p.getFileName().toString().startsWith("index.json.migrated-")).findFirst().orElseThrow();
+        }
+        try (var l = Files.list(scripts)) {
+            for (Path p : l.filter(p -> p.getFileName().toString().startsWith("index.json.refused-")).toList()) {
+                Files.delete(p);   // the first start's list, so only the re-run's is read below
+            }
+        }
+        Files.move(archive, scripts.resolve("index.json"));   // the recovery in KNOWN_ISSUES
+
+        repo = new Python3ScriptRepository(scripts.getParent());
+
+        assertThat(scripts.resolve("Dup.py")).as("not written beside dup.py").doesNotExist();
+        assertThat(scripts.resolve("dup.py")).hasContent("result=1");
+        // id3 lands on dup.py itself, which the re-run skips: only the key recorded for id1 refuses it
+        assertThat(refusedIn(scripts)).as("refused and recorded again").contains("\"id2\"").contains("\"id3\"");
+    }
+
+    /** r17 1: a .py already in the folder in another case (not an entry's) refuses the entry, as a save would. */
+    @Test
+    void aPyAlreadyThereInAnotherCaseRefusesTheEntry() throws Exception {
+        Path scripts = scriptsWith("{\"id2\": {\"name\": \"Dup\", \"code\": \"result=2\", \"folderPath\": \"\"}}");
+        Files.writeString(scripts.resolve("dup.py"), "mine");
+        repo = new Python3ScriptRepository(scripts.getParent());
+        assertThat(scripts.resolve("Dup.py")).as("not written beside it").doesNotExist();
+        assertThat(scripts.resolve("dup.py")).hasContent("mine");
+        assertThat(refusedIn(scripts)).contains("\"id2\"");
+    }
+
+    /** r17 2: finishing a cut-short .py whose write fails leaves it as it was; a whole one only gets its sidecar. */
+    @Test
+    void finishingACutShortPyNeverTruncatesIt() throws Exception {
+        Path scripts = scriptsWith("{"
+            + "\"a\": {\"name\": \"a\", \"code\": \"result=1\", \"author\": \"Ann\", \"folderPath\": \"\"},"
+            + "\"b\": {\"name\": \"b\", \"code\": \"result=2\", \"author\": \"Bo\", \"folderPath\": \"\"}}");
+        Files.writeString(scripts.resolve("a.py"), "result=1");   // whole, killed before its sidecar
+        Files.writeString(scripts.resolve("b.py"), "resu");       // cut short
+        repo = new Python3ScriptRepository(scripts.getParent(), null, step -> {
+            if (step.startsWith("writing ")) {
+                throw new java.io.UncheckedIOException(new java.io.IOException("No space left on device"));
+            }
+        });
+        assertThat(scripts.resolve("a.py")).as("a whole .py is not rewritten").hasContent("result=1");
+        assertThat(repo.loadScriptByPath("a").getAuthor()).as("only its sidecar written").isEqualTo("Ann");
+        assertThat(scripts.resolve("b.py")).as("a failed finish leaves it as it was").hasContent("resu");
+        try (var l = Files.list(scripts)) {
+            assertThat(l.map(p -> p.getFileName().toString())).as("no temporary file left").noneMatch(n -> n.contains(".migrating-"));
+        }
+    }
 }
