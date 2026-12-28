@@ -146,6 +146,23 @@ class ScriptsFolderSaveRaceTest {
         assertThat(repo.loadScriptByPath("b")).as("the swapped-in folder is listed").isNotNull();
     }
 
+    /** r15 5: the save fails and its own undo fails too: the caller is told the save is split, and which file is left. */
+    @Test
+    void aSaveWhoseUndoFailsSaysWhichFilesAreLeft() throws Exception {
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        on("py", () -> {
+            // the sidecar cannot be written, and the .py cannot be put back: folders are in their places
+            Files.delete(target.resolve("keep.meta.json"));
+            Files.createDirectories(target.resolve("keep.meta.json").resolve("in-the-way"));
+            Files.delete(target.resolve("keep.py"));
+            Files.createDirectories(target.resolve("keep.py").resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("putting back what it wrote failed too: [keep.py] left as written in " + target)
+                .hasCauseInstanceOf(IOException.class);
+    }
+
     /** r14 3, probe N2: only the script's own folder renamed, by path: the message names that folder, and the cause. */
     @Test
     void withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged() throws Exception {

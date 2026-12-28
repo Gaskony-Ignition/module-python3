@@ -85,4 +85,39 @@ class LegacyIndexMigrationLinkTest {
         repo = new Python3ScriptRepository(base);
         assertThat(repo.loadScriptByPath("ok")).as("a script deleted since is not brought back").isNull();
     }
+
+    /** r15 1, probe Q2: an empty entry is refused and recorded, and neither stops the migration nor the repository's start. */
+    @Test
+    void anEmptyEntryIsRefusedAndTheRestMigrated() throws Exception {
+        Path base = Files.createDirectories(dir.resolve("python3-integration"));
+        Path scripts = Files.createDirectories(base.resolve("scripts"));
+        Files.writeString(scripts.resolve("index.json"),
+            "{\"a\": null, \"ok\": {\"id\": \"ok\", \"name\": \"ok\", \"code\": \"result=1\", \"folderPath\": \"\"}}");
+
+        repo = new Python3ScriptRepository(base);
+
+        assertThat(repo.loadScriptByPath("ok")).as("the entry after the empty one is migrated").isNotNull();
+        try (var l = Files.list(scripts)) {
+            Path aside = l.filter(p -> p.getFileName().toString().startsWith("index.json.refused-")).findFirst().orElseThrow();
+            assertThat(Files.readString(aside)).as("the empty entry recorded").contains("\"a\": null");
+        }
+    }
+
+    /** r15 2, probe Q4: an entry whose sidecar cannot be written is refused and leaves no .py behind to be listed. */
+    @Test
+    void anEntryWhoseSidecarFailsLeavesNothing() throws Exception {
+        Path base = Files.createDirectories(dir.resolve("python3-integration"));
+        Path scripts = Files.createDirectories(base.resolve("scripts"));
+        Files.createDirectories(scripts.resolve("ok.meta.json").resolve("in-the-way"));   // the sidecar cannot be written
+        Files.writeString(scripts.resolve("index.json"),
+            "{\"ok\": {\"id\": \"ok\", \"name\": \"ok\", \"code\": \"result=1\", \"folderPath\": \"\"}}");
+
+        repo = new Python3ScriptRepository(base);
+
+        assertThat(scripts.resolve("ok.py")).as("the .py written for it removed").doesNotExist();
+        assertThat(repo.loadScriptByPath("ok")).as("not listed").isNull();
+        try (var l = Files.list(scripts)) {
+            assertThat(l.anyMatch(p -> p.getFileName().toString().startsWith("index.json.refused-"))).as("recorded").isTrue();
+        }
+    }
 }

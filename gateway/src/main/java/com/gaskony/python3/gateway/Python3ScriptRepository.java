@@ -344,11 +344,16 @@ public class Python3ScriptRepository {
                 if (folder != null) {
                     boolean undone = folder.restore();
                     reloadFromDisk();
-                    if (!undone) {
+                    if (!undone && folder.swapped()) {
                         // the folder written is the one that changed: the root may not have
                         throw new IOException("The save was refused (the folder " + dir + " changed while saving), and what"
-                            + " it wrote could not be put back: " + folder.written() + " left as written in the folder that"
+                            + " it wrote could not be put back: " + folder.left() + " left as written in the folder that"
                             + " was at " + dir + " when it wrote them.", e);
+                    }
+                    if (!undone) {
+                        // its own undo failed: the save is split, and the caller must know which files are not as they were
+                        throw new IOException("The save failed (" + e.getMessage() + "), and putting back what it wrote failed"
+                            + " too: " + folder.left() + " left as written in " + dir + ".", e);
                     }
                 }
                 if (e instanceof NoSuchFileException) {
@@ -464,6 +469,8 @@ public class Python3ScriptRepository {
         private final boolean noFileKey;
         private final Object fileKey;
         private final Map<String, byte[]> before = new LinkedHashMap<>();
+        private final List<String> left = new ArrayList<>();
+        private boolean swapped;
 
         PinnedFolder(Path dir, boolean withoutHandle, boolean noFileKey) throws IOException {
             this.dir = dir;
@@ -570,6 +577,8 @@ public class Python3ScriptRepository {
                 if (!before.isEmpty()) {
                     logger.warn("A refused save left {} as written in the folder that was at {} when it wrote them; that folder"
                         + " is no longer there, so they were not undone", before.keySet(), dir);
+                    swapped = true;
+                    left.addAll(before.keySet());
                     return false;
                 }
                 return true;
@@ -592,9 +601,20 @@ public class Python3ScriptRepository {
                     // already gone
                 } catch (IOException e) {
                     logger.warn("Could not undo the refused save's {} in {}: {}", name, dir, e.toString());
+                    left.add(name);
                 }
             }
-            return true;
+            return left.isEmpty();
+        }
+
+        /** Whether the undo was skipped because the folder at the path is no longer the one written. */
+        boolean swapped() {
+            return swapped;
+        }
+
+        /** The files restore() did not put back. */
+        List<String> left() {
+            return new ArrayList<>(left);
         }
 
         @Override
@@ -1388,8 +1408,10 @@ public class Python3ScriptRepository {
     }
 
     /**
-     * One-time migration of the legacy {@code index.json} blob to per-file storage.
-     * Existing files are never overwritten; the old index is renamed aside afterwards.
+     * One-time migration of the legacy {@code index.json} blob to per-file storage. The old index is moved to its archive name
+     * first, and the scripts are written from the copy read; existing files are never overwritten. An entry that cannot be
+     * migrated (empty, in a linked folder, a write that fails) leaves nothing behind and is kept in
+     * {@code index.json.refused-<time>}; no single entry stops the migration or the repository's start.
      */
     private void migrateLegacyIndexIfPresent() {
         if (!Files.exists(legacyIndexFile)) {
@@ -1415,20 +1437,26 @@ public class Python3ScriptRepository {
         if (loaded != null) {
             for (Map.Entry<String, SavedScript> entry : loaded.entrySet()) {
                 SavedScript s = entry.getValue();
+                Path pyFile = null;
+                boolean wrotePy = false;
                 try {
+                    if (s == null) {
+                        throw new IllegalArgumentException("the entry is empty");
+                    }
                     String folder = normalizeFolder(s.getFolderPath());
                     Path dir = resolveFolder(folder);
                     // as a save does: never through a linked folder, nor by making the root itself again
                     requireNoLinkedFolder(dir);
                     createBelowRoot(dir);
                     requireInsideTree(dir);
-                    Path pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
+                    pyFile = dir.resolve(fileBase(s.getName()) + PY_EXT);
                     Path metaFile = dir.resolve(fileBase(s.getName()) + META_EXT);
                     if (Files.exists(pyFile)) {
                         continue;  // already migrated / newer file present
                     }
                     Files.writeString(pyFile, s.getCode() == null ? "" : s.getCode(),
-                            StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+                            StandardOpenOption.CREATE_NEW);
+                    wrotePy = true;
                     JsonObject meta = new JsonObject();
                     meta.addProperty("name", s.getName());
                     meta.addProperty("description", s.getDescription() == null ? "" : s.getDescription());
@@ -1440,8 +1468,17 @@ public class Python3ScriptRepository {
                             StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
                     migrated++;
                 } catch (IOException | RuntimeException e) {
-                    logger.warn("Not migrating script '{}' from the legacy index.json: {}", s.getName(), e.getMessage());
+                    // by its key: the entry itself may be empty
+                    logger.warn("Not migrating entry '{}' from the legacy index.json: {}", entry.getKey(), e.toString());
                     refused.put(entry.getKey(), s);
+                    if (wrotePy) {
+                        try {
+                            Files.deleteIfExists(pyFile);   // a refused entry leaves nothing behind (a .py alone would be listed)
+                        } catch (IOException e2) {
+                            logger.warn("Could not remove {}, written for the refused entry '{}': {}", pyFile, entry.getKey(),
+                                e2.toString());
+                        }
+                    }
                 }
             }
         }
@@ -1452,7 +1489,9 @@ public class Python3ScriptRepository {
             // start migrates again
             Path aside = archived.resolveSibling(archived.getFileName().toString().replace(".migrated-", ".refused-"));
             try {
-                Files.writeString(aside, GSON.toJson(refused), StandardOpenOption.CREATE_NEW);
+                // nulls kept: an empty entry is recorded as one, not dropped
+                Files.writeString(aside, new GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(refused),
+                    StandardOpenOption.CREATE_NEW);
                 logger.warn("{} script(s) from the legacy index.json were not migrated; they are kept in {}", refused.size(),
                     aside);
             } catch (IOException e) {
