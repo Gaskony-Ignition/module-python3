@@ -56,7 +56,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 96 tests (main gateway 91, offline 3, download 2). Unit 715, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 106 tests (main gateway 98, offline 3, download 5; the ten on the scripts folder and the legacy migration have not been run yet). Unit 715, none skipped as root or as an ordinary user (see CODE_COVERAGE.md). Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -68,7 +68,8 @@ cannot reach it**; set `PY3_RIG_NETWORK=1` when containers have direct internet.
 
 Case-insensitive file system: when the host running the rig has `ciopfs` and `/dev/fuse` (run as root, or with
 `user_allow_other` in `/etc/fuse.conf`), the main gateway gets `scripts/CaseFold` on a case-insensitive, case-preserving mount,
-as a Windows or macOS gateway's disk is, and a REST test renames a folder there by case only. Without them that test is
+as a Windows or macOS gateway's disk is; a REST test renames a folder there by case only, and `zz-casefold-migration.test.js`
+migrates a legacy `index.json` into it (it restarts the gateway, so it runs last). Without them those two tests are
 skipped and reported.
 
 **A run that skips tests is not a pass, and is not a release run.** `node tests/run.js` ends with a `NOT A RELEASE RUN:` list of every skipped test and exits
@@ -128,67 +129,67 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-182 actions, one row each: 177 covered by a live test, 5 (scripts folder links, swaps and saves during them) by unit tests
-only. A covered row names the test file.
+182 actions, one row each, all with a live test named. The five rows on scripts folder links, swaps and saves also name
+unit tests, for the parts only an injected step reaches (each row says which). A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
-| POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403); `tests/suites/web-scripts.test.js` (a page opened after the run limit is reached still gets its token and renames a script) | Live |
-| Run limit: the 101st run in a user's minute is 429 with Retry-After; another user at the same address still runs | Gateway REST | `tests/suites/run-limit.test.js` (two users from one address); `RunLimitTest.java` (Retry-After value, per-address fallback) | Live |
-| Web page: one session-token request when the page opens, shared by every view that needs a token | Web page | `tests/suites/run-limit.test.js` (counts POST /auth/session while the page opens); `web-ui/src/utils/api.test.ts` | Live |
-| POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` (exact result text: an int is `42`, not `42.0`; a dict reads as JSON); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a real bridge: ints come back as Integer / Long / BigInteger, floats as Double) | Live |
-| POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/call-script | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live |
-| POST /api/v1/check-syntax | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/completions | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/example | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/version | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/pool-stats | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/pool-size | Gateway REST | `tests/suites/rest.test.js` (resize, out of range); `tests/suites/permissions.test.js` (role) | Live |
-| GET /api/v1/health | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/status | Gateway REST | `tests/suites/rest.test.js`; `tests/suites-offline/offline-status.test.js` (failed state with reason and fix) | Live |
-| GET /api/v1/versions | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/diagnostics | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/gateway-impact | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/metrics/script-metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/monitoring/metrics | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/logs | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/scripts/save | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live |
-| GET /api/v1/scripts/load/{name} | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/scripts/list | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/scripts/delete/{name} | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` | Live |
-| GET /api/v1/scripts/available | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/packages/status | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels) | Live |
-| POST /api/v1/packages/uninstall/:name | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/packages/verify | Gateway REST | `tests/suites/rest.test.js` | Live |
-| GET /api/v1/packages/search-pypi | Gateway REST | `tests/suites/rest.test.js` (real pypi.org, needs network) | Live |
-| GET /api/v1/packages/pypi-info/{name} | Gateway REST | `tests/suites/rest.test.js` (needs network) | Live |
-| GET /api/v1/distributions | Gateway REST | `tests/suites/rest.test.js` | Live |
-| POST /api/v1/distributions/install | Gateway REST | `tests/suites/rest.test.js` (3.12 over the network); `tests/suites-download/restart.test.js` | Live |
-| POST /api/v1/distributions/uninstall | Gateway REST | `tests/suites/rest.test.js` | Live |
-| Removed routes (prometheus, circuit-breaker, alerts, historical) answer 404; admin key and X-Python3-Admin-Key open nothing; standalone.html is gone | Gateway REST | `tests/suites/rest.test.js` | Live |
-| Every route refuses a caller with no credentials | Gateway REST | `tests/suites/rest.test.js` | Live |
-| system.python3.exec() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Exec, ExecVars, ExecError) | Live |
-| system.python3.eval() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Eval, EvalVars) | Live |
-| system.python3.callModule() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallModule) | Live |
-| system.python3.callScript() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallScript, CallScriptKw, CallScriptVersion, CallScriptBadVersion, CallScriptMissing; also from a gateway timer and a tag-change script) | Live |
-| system.python3.getVersion() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetVersion) | Live |
-| system.python3.getPoolStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetPoolStats) | Live |
-| system.python3.isAvailable() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): IsAvailable) | Live |
-| system.python3.example() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Example) | Live |
-| system.python3.getDistributionInfo() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetDistributionInfo) | Live |
-| system.python3.getAvailableScripts() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetAvailableScripts) | Live |
-| system.python3.getExecutionStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetExecutionStats) | Live |
-| system.python3.resizePool() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.checkSyntax() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.getCompletions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
+| POST /auth/session (issue session token) | Gateway REST | `tests/suites/rest.test.js` (issues a token); `tests/suites/permissions.test.js` (refuses a user without a role, 403); `tests/suites/web-scripts.test.js` (a page opened after the run limit is reached still gets its token and renames a script) | Live, Live2027 |
+| Run limit: the 101st run in a user's minute is 429 with Retry-After; another user at the same address still runs | Gateway REST | `tests/suites/run-limit.test.js` (two users from one address); `RunLimitTest.java` (Retry-After value, per-address fallback) | Live, Live2027 |
+| Web page: one session-token request when the page opens, shared by every view that needs a token | Web page | `tests/suites/run-limit.test.js` (counts POST /auth/session while the page opens); `web-ui/src/utils/api.test.ts` | Live, Live2027 |
+| POST /api/v1/exec | Gateway REST | `tests/suites/rest.test.js` (exact result text: an int is `42`, not `42.0`; a dict reads as JSON); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a real bridge: ints come back as Integer / Long / BigInteger, floats as Double) | Live, Live2027 |
+| POST /api/v1/eval | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/call-module | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/call-script | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live, Live2027 |
+| POST /api/v1/check-syntax | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/completions | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/example | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/version | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/pool-stats | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/pool-size | Gateway REST | `tests/suites/rest.test.js` (resize, out of range); `tests/suites/permissions.test.js` (role) | Live, Live2027 |
+| GET /api/v1/health | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/status | Gateway REST | `tests/suites/rest.test.js`; `tests/suites-offline/offline-status.test.js` (failed state with reason and fix) | Live, Live2027 |
+| GET /api/v1/versions | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/diagnostics | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/metrics | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/gateway-impact | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/metrics/script-metrics | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/monitoring/metrics | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/logs | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/scripts/save | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` (role) | Live, Live2027 |
+| GET /api/v1/scripts/load/{name} | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/scripts/list | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/scripts/delete/{name} | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` | Live, Live2027 |
+| GET /api/v1/scripts/available | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/packages/status | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels) | Live, Live2027 |
+| POST /api/v1/packages/uninstall/:name | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/packages/verify | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/packages/search-pypi | Gateway REST | `tests/suites/rest.test.js` (real pypi.org, needs network) | Live, Live2027 |
+| GET /api/v1/packages/pypi-info/{name} | Gateway REST | `tests/suites/rest.test.js` (needs network) | Live, Live2027 |
+| GET /api/v1/distributions | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| POST /api/v1/distributions/install | Gateway REST | `tests/suites/rest.test.js` (3.12 over the network); `tests/suites-download/restart.test.js` | Live, Live2027 |
+| POST /api/v1/distributions/uninstall | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| Removed routes (prometheus, circuit-breaker, alerts, historical) answer 404; admin key and X-Python3-Admin-Key open nothing; standalone.html is gone | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| Every route refuses a caller with no credentials | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| system.python3.exec() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Exec, ExecVars, ExecError) | Live, Live2027 |
+| system.python3.eval() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Eval, EvalVars) | Live, Live2027 |
+| system.python3.callModule() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallModule) | Live, Live2027 |
+| system.python3.callScript() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): CallScript, CallScriptKw, CallScriptVersion, CallScriptBadVersion, CallScriptMissing; also from a gateway timer and a tag-change script) | Live, Live2027 |
+| system.python3.getVersion() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetVersion) | Live, Live2027 |
+| system.python3.getPoolStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetPoolStats) | Live, Live2027 |
+| system.python3.isAvailable() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): IsAvailable) | Live, Live2027 |
+| system.python3.example() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): Example) | Live, Live2027 |
+| system.python3.getDistributionInfo() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetDistributionInfo) | Live, Live2027 |
+| system.python3.getAvailableScripts() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetAvailableScripts) | Live, Live2027 |
+| system.python3.getExecutionStats() | Script function | `tests/suites/project-scripts.test.js` (Perspective button(s): GetExecutionStats) | Live, Live2027 |
+| system.python3.resizePool() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| system.python3.checkSyntax() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| system.python3.getCompletions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live, Live2027 |
 | system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript; ints print as `42`, a float as `42.0`) | Designer, Designer2027 |
 | system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls"; "a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can" (the client's own RPC, `tests/vision-rpc/VisionRpc.java`) | Vision, Vision2027 |
 | Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer, Designer2027 |
@@ -210,79 +211,79 @@ only. A covered row names the test file.
 | Python3Rpc.createScript | RPC | `tests/designer.js` "Script Console: Save As" (from the real Designer's session) | Designer, Designer2027 |
 | Python3Rpc.saveLoadedScript | RPC | `tests/designer.js` "Script Console: Save" (from the real Designer's session) | Designer, Designer2027 |
 | Python3Rpc.scriptingCall | RPC | `tests/designer.js` "Ignition Script Console" (from the real Designer's session) | Designer, Designer2027 |
-| Dashboard: Python status card (found / not found, where, why, fix) | Web page | `tests/suites/web-ui.test.js`; `tests/suites-offline/offline-status.test.js` | Live |
-| Sidebar: open Dashboard | Web page | `tests/suites/web-ui.test.js` (the page opens on it) | Live |
-| Sidebar: open IDE | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: open Scripts | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: open Python Versions | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: open Packages | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: open Diagnostics | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: open Logs | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: unsaved-changes marker on IDE | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: edit code | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: Run (button and Ctrl+Enter) | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: Save | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: Save As (dialog with name, folder, description; a name already there is refused) | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: Ctrl+S | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: Clear (asks first) | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: open saved script menu / load script | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: unsaved marker in the editor bar | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: code kept when switching views | Web page | `tests/suites/web-ui.test.js` | Live |
-| IDE: autocomplete (Ctrl+Space) | Web page | `tests/suites/web-ui.test.js` | Live |
-| Scripts tree: delete script | Web page | `tests/suites/web-ui.test.js` | Live |
-| Python Versions: Install a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
-| Python Versions: Uninstall a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
-| Packages: Install a catalog package | Web page | `tests/suites/web-ui.test.js` | Live |
-| Packages: Uninstall a package | Web page | `tests/suites/web-ui.test.js` | Live |
-| Packages: PyPI search box | Web page | `tests/suites/web-ui.test.js` (needs network) | Live |
-| Role banner: signed in but refused a token | Web page | `tests/suites-offline/offline-status.test.js` | Live |
-| Diagnostics: open (live module log) | Web page | `tests/suites/web-ui.test.js` | Live |
-| Logs view: open | Web page | `tests/suites/web-ui.test.js` | Live |
-| Sidebar: collapse / expand | Web page | `tests/suites/web-pages.test.js` | Live |
-| Dashboard: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
-| Dashboard: Open IDE | Web page | `tests/suites/web-pages.test.js` | Live |
-| Dashboard: Manage Packages | Web page | `tests/suites/web-pages.test.js` | Live |
-| IDE: choose Python version | Web page | `tests/suites/web-pages.test.js` | Live |
-| IDE: toggle split layout | Web page | `tests/suites/web-pages.test.js` | Live |
-| IDE: Output / Errors tabs | Web page | `tests/suites/web-pages.test.js` | Live |
-| IDE: clear output | Web page | `tests/suites/web-pages.test.js` | Live |
-| Scripts: Refresh | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts: Import .py (modal): import, taken name refused, Replace | Web page | `tests/suites/web-ui.test.js` | Live |
-| Scripts: New Folder | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts: New Script (a new name creates the file; an existing name is refused and the script is untouched) | Web page | `tests/suites/web-ui.test.js` | Live |
-| Scripts tree: select script | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts tree: filter | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts tree: refresh | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts tree: expand / collapse folder | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts tree: rename script | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Scripts tree: move script to folder | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Script detail: Copy | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Script detail: Export | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Script detail: Edit | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Script detail: Cancel edit | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Script detail: Save | Web page | `tests/suites/web-scripts.test.js` | Live |
-| Python Versions: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: Verify all | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: Install package (modal: name, version constraint, Use latest, Install, Cancel) | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: Installed / Search tabs (Search tab is used by the PyPI test) | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: filter installed list | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: PyPI result expand, pick version | Web page | `tests/suites/web-pages.test.js` | Live |
-| Packages: PyPI Install | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: Refresh | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: Raw Diagnostics popup (opens from the header; closes on its X and on Escape) | Web page | `tests/suites/web-pages.test.js`; `web-ui/src/components/DiagnosticsView.test.tsx` | Live |
-| Dashboard: the page fits 1366x640 (the four cards on one row, the Python banner and both Quick Actions inside the viewport; neither the page nor the Dashboard scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Dashboard shows its four cards on one row" and "layout at 1366x640: Dashboard has no page scroll" | Live |
-| Every Web UI page fits 1366x640 (Dashboard, IDE, Scripts, Python Versions, Packages, Diagnostics, Logs: no page scroll, no stray scroll bar, nothing beyond the window or the frame, nothing clipped by a panel that hides its overflow; the pages checked are exactly the sidebar's) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: &lt;page&gt; has no page scroll" (one per page) and "the fit checks cover every view in the sidebar" | Live |
-| Audit log: a multi-line script's record keeps its line break visible as `\n`, one line (GET /logs, Logs view, Diagnostics page log) | Gateway REST + Web page | `tests/suites/web-pages.test.js` "Audit log"; `Python3RestEndpointsUtilTest` (the escape) | Live |
-| Diagnostics: the page fits 1366x640 (all six metric cards, Max Latency and Error Rate included, inside the viewport; neither the page nor the Diagnostics body scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Diagnostics shows every metric card" and "layout at 1366x640: Diagnostics has no page scroll" | Live |
-| Diagnostics: log level filter | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: pause log | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: auto-scroll log | Web page | `tests/suites/web-pages.test.js` | Live |
-| Diagnostics: edit pool size | Web page | `tests/suites/web-pages.test.js` | Live |
-| Logs view: level, filter, pause, auto-scroll, refresh, load more | Web page | `tests/suites/web-pages.test.js` | Live |
-| Toast: close | Web page | `tests/suites/web-pages.test.js` | Live |
-| Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live |
-| Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live |
+| Dashboard: Python status card (found / not found, where, why, fix) | Web page | `tests/suites/web-ui.test.js`; `tests/suites-offline/offline-status.test.js` | Live, Live2027 |
+| Sidebar: open Dashboard | Web page | `tests/suites/web-ui.test.js` (the page opens on it) | Live, Live2027 |
+| Sidebar: open IDE | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: open Scripts | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: open Python Versions | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: open Packages | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: open Diagnostics | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: open Logs | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: unsaved-changes marker on IDE | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: edit code | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: Run (button and Ctrl+Enter) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: Save | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: Save As (dialog with name, folder, description; a name already there is refused) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: Ctrl+S | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: Clear (asks first) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: open saved script menu / load script | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: unsaved marker in the editor bar | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: code kept when switching views | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| IDE: autocomplete (Ctrl+Space) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Scripts tree: delete script | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Python Versions: Install a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live, Live2027 |
+| Python Versions: Uninstall a version | Web page | `tests/suites/web-ui.test.js` (needs network) | Live, Live2027 |
+| Packages: Install a catalog package | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Packages: Uninstall a package | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Packages: PyPI search box | Web page | `tests/suites/web-ui.test.js` (needs network) | Live, Live2027 |
+| Role banner: signed in but refused a token | Web page | `tests/suites-offline/offline-status.test.js` | Live, Live2027 |
+| Diagnostics: open (live module log) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Logs view: open | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Sidebar: collapse / expand | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Dashboard: Refresh | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Dashboard: Open IDE | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Dashboard: Manage Packages | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| IDE: choose Python version | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| IDE: toggle split layout | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| IDE: Output / Errors tabs | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| IDE: clear output | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Scripts: Refresh | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts: Import .py (modal): import, taken name refused, Replace | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Scripts: New Folder | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts: New Script (a new name creates the file; an existing name is refused and the script is untouched) | Web page | `tests/suites/web-ui.test.js` | Live, Live2027 |
+| Scripts tree: select script | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts tree: filter | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts tree: refresh | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts tree: expand / collapse folder | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts tree: rename script | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Scripts tree: move script to folder | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Script detail: Copy | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Script detail: Export | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Script detail: Edit | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Script detail: Cancel edit | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Script detail: Save | Web page | `tests/suites/web-scripts.test.js` | Live, Live2027 |
+| Python Versions: Refresh | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: Verify all | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: Install package (modal: name, version constraint, Use latest, Install, Cancel) | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: Refresh | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: Installed / Search tabs (Search tab is used by the PyPI test) | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: filter installed list | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: PyPI result expand, pick version | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Packages: PyPI Install | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Diagnostics: Refresh | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Diagnostics: Raw Diagnostics popup (opens from the header; closes on its X and on Escape) | Web page | `tests/suites/web-pages.test.js`; `web-ui/src/components/DiagnosticsView.test.tsx` | Live, Live2027 |
+| Dashboard: the page fits 1366x640 (the four cards on one row, the Python banner and both Quick Actions inside the viewport; neither the page nor the Dashboard scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Dashboard shows its four cards on one row" and "layout at 1366x640: Dashboard has no page scroll" | Live, Live2027 |
+| Every Web UI page fits 1366x640 (Dashboard, IDE, Scripts, Python Versions, Packages, Diagnostics, Logs: no page scroll, no stray scroll bar, nothing beyond the window or the frame, nothing clipped by a panel that hides its overflow; the pages checked are exactly the sidebar's) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: &lt;page&gt; has no page scroll" (one per page) and "the fit checks cover every view in the sidebar" | Live, Live2027 |
+| Audit log: a multi-line script's record keeps its line break visible as `\n`, one line (GET /logs, Logs view, Diagnostics page log) | Gateway REST + Web page | `tests/suites/web-pages.test.js` "Audit log"; `Python3RestEndpointsUtilTest` (the escape) | Live, Live2027 |
+| Diagnostics: the page fits 1366x640 (all six metric cards, Max Latency and Error Rate included, inside the viewport; neither the page nor the Diagnostics body scrolls) | Web page | `tests/suites/web-ui.test.js` "layout at 1366x640: Diagnostics shows every metric card" and "layout at 1366x640: Diagnostics has no page scroll" | Live, Live2027 |
+| Diagnostics: log level filter | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Diagnostics: pause log | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Diagnostics: auto-scroll log | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Diagnostics: edit pool size | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Logs view: level, filter, pause, auto-scroll, refresh, load more | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Toast: close | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
+| Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live, Live2027 |
 | Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer, Designer2027 |
 | Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" (an int prints as `42`, not `42.0`); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a dict prints as JSON) | Designer, Designer2027 |
 | Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer, Designer2027 |
@@ -302,19 +303,19 @@ only. A covered row names the test file.
 | Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer, Designer2027 |
 | Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer, Designer2027 |
 | Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer, Designer2027 |
-| Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live |
-| Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
-| Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called); `ScriptWatcherMoveTest`, `ScriptWatcherChurnTest`, `ScriptWatcherPassTest`, `ScriptScanUnreadableTest` | Live, Unit |
-| Scripts folder that is a symbolic link (listed at start, scripts added later seen, saves land in the target, followed when the folder is made again or replaced by a link while running) | Background job | `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkTest.java` | Unit |
-| Scripts link whose target changes (target removed and made again is listed, watched and saved into; a save just after a re-point lands in the new target; a dangling or looping link at start or while running keeps the repository, refuses a save clearly, and is picked up once it leads to a folder) and a save into a folder of the tree that is a link (refused, nothing written) | Background job, Script save | `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkTargetTest.java` | Unit |
-| Scripts link chains no watch reports (the target's parent removed and made again; a link in the middle of the target's path re-pointed), a folder link pointing inside the tree (refused, message says only that it is a link), a scripts link to a file (one warning, a save refused clearly, picked up once it is a folder) | Background job, Script save | `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkChainTest.java` | Unit |
-| Scripts folder changes that keep its real path or only the tick sees (a linked target swapped in by two renames; an empty target removed and made again; the tick under steady events beside the scripts folder; a plain scripts folder replaced by a file, a save refused clearly; a tick's pass seen by the pass hook; a save during a two-rename swap refused, no stray target made; a missing plain scripts folder made by a save; the "replaced by another folder" log line only for another folder) | Background job, Script save | `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSwapTest.java` | Unit |
-| A save while the scripts link's target is renamed away or swapped, at each step of its writes (refused with the "Nothing was saved" message, no split or half-written save, an existing script's files put back, never a null result; a folder swapped in that holds the same script; a move's old copy removed only in the tree written, and a late refusal saying the move was done; writes by path without a directory handle, as on macOS, neither written into nor undone in the folder swapped in, and the caller told where they were left; with no file key, as on Windows, a swap told by the creation time and a failed sidecar write undone; a move whose old sidecar or old folder cannot be removed keeps its new copy; a move whose old folder was removed says so); a save written while the tree cannot be read says so, new or existing; the legacy `index.json` migration refuses a linked folder, keeps it aside and does not migrate again, and writes nothing when its archive move fails, refuses an empty entry, one whose sidecar or .py write fails (part-way included), one of the wrong JSON type and a second with the same name, with nothing left behind and no empty refused list, and finishes a .py a cut-short start left without ever truncating it; on the recovery re-run, and against a .py already there, refuses an entry differing only by case; puts entries in folders differing only by case into one folder; the same case checks on a case-insensitive file system (Jimfs, Windows rules); a folder chosen over a file, or a real folder over a link, differing only by case and listed before it, and the exact spelling first; a refusal that could not undo names the folder that changed; a save whose undo fails, a write-back finding its folder gone included, names the files left | Script save | `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSaveRaceTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/ScriptScanUnreadableTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/LegacyIndexMigrationLinkTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/MigrationCaseInsensitiveTest.java` | Unit |
-| Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live |
-| Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live |
-| Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live |
-| CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live |
-| Executor timeout watchdog (a run past `ignition.python3.exec.timeout.seconds` is stopped and the pool recovers) | Background job | `tests/suites/exec-timeout.test.js` | Live |
+| Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live, Live2027 |
+| Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live, Live2027 |
+| Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called); `ScriptWatcherMoveTest`, `ScriptWatcherChurnTest`, `ScriptWatcherPassTest`, `ScriptScanUnreadableTest` | Live, Live2027, Unit |
+| Scripts folder that is a symbolic link (listed at start, scripts added later seen, saves land in the target, followed when the folder is made again or replaced by a link while running) | Background job | `tests/suites/scripts-folder.test.js` "scripts folder link"; `tests/suites-download/scripts-restart.test.js` "a scripts folder that is a link"; `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkTest.java` | Live, Live2027, Unit |
+| Scripts link whose target changes (target removed and made again is listed, watched and saved into; a save just after a re-point lands in the new target; a dangling or looping link at start or while running keeps the repository, refuses a save clearly, and is picked up once it leads to a folder) and a save into a folder of the tree that is a link (refused, nothing written) | Background job, Script save | `tests/suites/scripts-folder.test.js` "scripts link re-pointed", "dangling or looping scripts link", "a save into a folder of the tree that is a link"; `tests/suites-download/scripts-restart.test.js` "a dangling scripts link" (looping at start: unit only); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkTargetTest.java` | Live, Live2027, Unit |
+| Scripts link chains no watch reports (the target's parent removed and made again; a link in the middle of the target's path re-pointed), a folder link pointing inside the tree (refused, message says only that it is a link), a scripts link to a file (one warning, a save refused clearly, picked up once it is a folder) | Background job, Script save | `tests/suites/scripts-folder.test.js` "scripts link chains", "a save into a folder of the tree that is a link" (the one warning in the log: unit only); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkChainTest.java` | Live, Live2027, Unit |
+| Scripts folder changes that keep its real path or only the tick sees (a linked target swapped in by two renames; an empty target removed and made again; the tick under steady events beside the scripts folder; a plain scripts folder replaced by a file, a save refused clearly; a tick's pass seen by the pass hook; a save during a two-rename swap refused, no stray target made; a missing plain scripts folder made by a save; the "replaced by another folder" log line only for another folder) | Background job, Script save | `tests/suites/scripts-folder.test.js` "scripts folder swapped or replaced" (unit only: steady events, the pass hook, the log line, and a save during a swap, which needs a step injected mid-write); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSwapTest.java` | Live, Live2027, Unit |
+| A save while the scripts link's target is renamed away or swapped, at each step of its writes (refused with the "Nothing was saved" message, no split or half-written save, an existing script's files put back, never a null result; a folder swapped in that holds the same script; a move's old copy removed only in the tree written, and a late refusal saying the move was done; writes by path without a directory handle, as on macOS, neither written into nor undone in the folder swapped in, and the caller told where they were left; with no file key, as on Windows, a swap told by the creation time and a failed sidecar write undone; a move whose old sidecar or old folder cannot be removed keeps its new copy; a move whose old folder was removed says so); a save written while the tree cannot be read says so, new or existing; the legacy `index.json` migration refuses a linked folder, keeps it aside and does not migrate again, and writes nothing when its archive move fails, refuses an empty entry, one whose sidecar or .py write fails (part-way included), one of the wrong JSON type and a second with the same name, with nothing left behind and no empty refused list, and finishes a .py a cut-short start left without ever truncating it; on the recovery re-run, and against a .py already there, refuses an entry differing only by case; puts entries in folders differing only by case into one folder; the same case checks on a case-insensitive file system (Jimfs, Windows rules); a folder chosen over a file, or a real folder over a link, differing only by case and listed before it, and the exact spelling first; a refusal that could not undo names the folder that changed; a save whose undo fails, a write-back finding its folder gone included, names the files left | Script save | `tests/suites-download/scripts-restart.test.js` "a legacy index.json is migrated" and `tests/suites/zz-casefold-migration.test.js` (live: the migration, the linked folder, the clashing and cut-short entries, the case-insensitive folder; unit only: every case that injects a failure or a change at a step of a write, the failed archive move, no directory handle or file key, unreadable trees, the recovery re-run); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSaveRaceTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/ScriptScanUnreadableTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/LegacyIndexMigrationLinkTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/MigrationCaseInsensitiveTest.java` | Live, Live2027, Unit |
+| Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live, Live2027 |
+| Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live, Live2027 |
+| Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live, Live2027 |
+| CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live, Live2027 |
+| Executor timeout watchdog (a run past `ignition.python3.exec.timeout.seconds` is stopped and the pool recovers) | Background job | `tests/suites/exec-timeout.test.js` | Live, Live2027 |
 
 ## The Designer suite
 
