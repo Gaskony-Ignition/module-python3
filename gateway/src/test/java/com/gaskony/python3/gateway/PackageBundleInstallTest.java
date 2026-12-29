@@ -275,6 +275,82 @@ class PackageBundleInstallTest {
                 .doesNotContain("conflict:");
     }
 
+    /** A manager whose pip takes {@code seconds} for every install and uninstall, and records the limit each was given. */
+    private Python3PackageManager slow(long seconds, List<Long> limits) throws IOException {
+        return new Python3PackageManager(tmp.resolve("data"), fakePython("py311", "linux-x86_64 cp311-cp311").toString()) {
+            @Override
+            PipResult executeProcess(List<String> command, long timeoutSeconds) {
+                if (command.contains("check")) {
+                    return new PipResult(true, "OK");
+                }
+                limits.add(timeoutSeconds);
+                return timeoutSeconds < seconds ? PipResult.notRun("Timed out") : new PipResult(true, "OK");
+            }
+        };
+    }
+
+    @Test
+    void aPipRunOfMinutesIsNotCutShort() throws Exception {
+        List<Long> limits = new ArrayList<>();
+        var manager = slow(300, limits);
+        assertThat(manager.installPackage("web").success).as("a bundle").isTrue();
+        assertThat(manager.pipInstallFromPyPI("zbig").success).as("one package from PyPI").isTrue();
+        assertThat(manager.pipUninstall("zbig")).as("an uninstall").isTrue();
+        assertThat(limits).hasSize(3).containsOnly(600L);
+    }
+
+    @Test
+    void theTimeLimitCanBeSet() throws Exception {
+        List<Long> limits = new ArrayList<>();
+        System.setProperty("ignition.python3.pip.timeout.seconds", "1800");
+        try {
+            assertThat(slow(1500, limits).pipInstallFromPyPI("zbig").success).isTrue();
+        } finally {
+            System.clearProperty("ignition.python3.pip.timeout.seconds");
+        }
+        assertThat(limits).containsExactly(1800L);
+    }
+
+    /** A manager whose {@code pip check} fails saying {@code before}, then {@code after}, and whose installs work. */
+    private Python3PackageManager checking(String before, String after) throws IOException {
+        java.util.Deque<String> said = new java.util.ArrayDeque<>(List.of(before, after));
+        return new Python3PackageManager(tmp.resolve("data"), fakePython("py311", "linux-x86_64 cp311-cp311").toString()) {
+            @Override
+            PipResult executeProcess(List<String> command, long timeoutSeconds) {
+                if (!command.contains("check")) {
+                    return new PipResult(true, "OK");
+                }
+                String output = said.remove();
+                return output.isEmpty() ? new PipResult(true, "OK") : new PipResult(false, output);
+            }
+        };
+    }
+
+    @Test
+    void aConflictWhoseInstalledVersionsMovedIsNotNew() throws Exception {
+        var result = checking("old 1.0 has requirement dep<2, but you have dep 2.0.\nnee 1.0 requires gone, which is not installed.",
+                "old 1.1 has requirement dep<2, but you have dep 3.0.\nnee 2.0 requires gone, which is not installed.")
+                .installPackage("web");
+        assertThat(result.success).as(result.message).isTrue();
+        assertThat(result.message).contains("already reported this before");
+    }
+
+    @Test
+    void whatPipPrintsThatIsNotAConflictDoesNotFailTheInstall() throws Exception {
+        var result = checking("", "WARNING: Ignoring invalid distribution ~ip\nTraceback (most recent call last):\nValueError: x")
+                .installPackage("web");
+        assertThat(result.success).as(result.message).isTrue();
+        assertThat(result.message).contains("conflicts were not checked").contains("ValueError");
+    }
+
+    @Test
+    void aWarningBesideARealConflictIsNotPartOfIt() throws Exception {
+        var result = checking("", "WARNING: Ignoring invalid distribution ~ip\nold 1.0 requires gone, which is not installed.")
+                .installPackage("web");
+        assertThat(result.success).isFalse();
+        assertThat(result.message).contains("old 1.0 requires gone").doesNotContain("invalid distribution");
+    }
+
     /** The timeout runs while the process does, and everything it printed is kept for the comparison. */
     @Test
     void aProcessThatHangsIsStoppedAtItsTimeout() {

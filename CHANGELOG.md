@@ -31,7 +31,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **A bundle no longer downgrades what one of its own packages needs, or upgrades what is already installed.** Bundled and
   PyPI packages are resolved in one pip run. `pip check` runs before and after: a new conflict fails the install with its
   output, and one already there is a warning.
-- **A pip that hangs is now stopped at its time limit.**
+- **A pip that hangs is now stopped at its time limit.** The limit is 600 seconds for each install, uninstall and check;
+  `-Dignition.python3.pip.timeout.seconds=<seconds>` in `ignition.conf` changes it.
 - **A bundle that fails to install says what happened on each Python.** A second Python it could not be installed into is
   named. Packages left installed by a failed `pip check` are listed, and uninstalling the bundle removes them from the list.
 - **Deleting a script succeeds once its `.py` is gone.** A folder that could not be tidied up afterwards reported the delete
@@ -40,8 +41,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   killed part-way keeps the old content. A file that can be written but not replaced (a read-only folder, a file mounted
   on its own, a group the gateway cannot give the new file) is still written in place. A replaced file keeps its group and
   permissions; **its owner becomes the gateway's user, and ACLs and other hard links of the old file do not follow it.**
-  What a killed save leaves beside a file is removed at a start more than an hour later.
-- **A save refused because the folder was swapped no longer writes through a linked script file into the new folder.**
+  What a killed save leaves beside a file is removed at a start more than an hour later.- **A save refused because the folder was swapped no longer writes through a linked script file into the new folder.**
 - **A case-only rename of a script now renames its files on Windows.**
 - **A case-only rename that cannot be fully undone names the file as it was left**, and an unexpected error in the undo no
   longer stops the other names being renamed back.

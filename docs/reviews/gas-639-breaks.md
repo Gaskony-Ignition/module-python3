@@ -85,26 +85,32 @@ bare number is a line of `gateway/src/main/java/com/gaskony/python3/gateway/Pyth
 | `GatewayHookStopPoolsTest.aPoolFinishedAfterTheStopIsShutDownAndNotUsed` | Hook 466: delete the line | not run |
 | `GatewayHookStopPoolsTest.aStopDuringStartUpIsNotLoggedAsAFailure` | Hook 242-243: `throw new IllegalStateException("stopped");` | red: nigel-VM, JUnit launcher |
 | `GatewayHookStopPoolsTest.aStartUpBrokenByTheStopIsNotLoggedAsAFailure` | Hook 314: `if (false)` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.theCatalogueSizesAreThoseOfTheBundledWheels` | Packages 204: pass `java.util.List.of()` for `entry.getValue().pipPackages` | not run |
-| `Python3PackageManagerTest.aBundleWhoseSizeCannotBeReadStaysInTheCatalogueWithNone` | Packages 205: `catch (IOException e)` | not run |
-| `Python3PackageManagerTest.theSizeOfAResourceInAJarIsItsOwn` | Packages 632: `return 0;` | not run |
-| `Python3PackageManagerTest.onlyAnX64PythonOfTheSameSystemTakesTheCompiledWheels` | Packages 563: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.aCompiledWheelNeedsItsOwnPythonVersionAndAbi` | Packages 563: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.aRealPythonSaysWhatItWasBuiltFor` | Packages 575: an undefined name for `abi` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.theBundledVersionInstallsFromItsWheelsAloneInOnePipCall` | Packages 563: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.anotherPythonVersionIsOfferedOnlyThePureWheelsAndAllOfPyPI` | Packages 563: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.eachPythonIsOfferedTheWheelsItCanUse` | Packages 317: `pythonBuild()` for `askBuild(python)` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aSecondPythonThatFailsIsNamedAndTheBundleStillInstalled` | Packages 320: delete the line | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.anInstallThatNeedsPyPIWithNoNetworkSaysWhyAndRecordsNothing` | Packages 743: `result.error = true ?` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aBundledWheelNeverDowngradesWhatAPackageFromPyPINeeds` | after Packages 748: `pip install --no-index --no-deps` each extracted wheel | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aConflictPipCheckFindsFailsTheInstall` | Packages 749: delete the line | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.uninstallingABundleDropsWhatAFailedAttemptRecorded` | Packages 500: delete the line | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 772: delete the line | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 770 and 772: compare `message`, not `output` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aPackageAlreadyThereIsLeftAlone` | Packages 815: add `"--upgrade"` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aProcessThatHangsIsStoppedAtItsTimeout` | Packages 891: `.start();` then read the pipe to its end | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aPipCheckThatCannotBeRunIsNotCalledAConflict` | Packages 762: `if (after.ran && !after.ran) {` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aStartRemovesWhatAKilledInstallLeft` | Packages 142: delete the line | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.theCatalogueSizesAreThoseOfTheBundledWheels` | Packages 207: pass `java.util.List.of()` for `entry.getValue().pipPackages` | not run |
+| `Python3PackageManagerTest.aBundleWhoseSizeCannotBeReadStaysInTheCatalogueWithNone` | Packages 208: `catch (IOException e)` | not run |
+| `Python3PackageManagerTest.theSizeOfAResourceInAJarIsItsOwn` | Packages 635: `return 0;` | not run |
+| `Python3PackageManagerTest.onlyAnX64PythonOfTheSameSystemTakesTheCompiledWheels` | Packages 566: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.aCompiledWheelNeedsItsOwnPythonVersionAndAbi` | Packages 566: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.aRealPythonSaysWhatItWasBuiltFor` | Packages 578: an undefined name for `abi` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.theBundledVersionInstallsFromItsWheelsAloneInOnePipCall` | Packages 566: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.anotherPythonVersionIsOfferedOnlyThePureWheelsAndAllOfPyPI` | Packages 566: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.eachPythonIsOfferedTheWheelsItCanUse` | Packages 320: `pythonBuild()` for `askBuild(python)` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aSecondPythonThatFailsIsNamedAndTheBundleStillInstalled` | Packages 323: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.anInstallThatNeedsPyPIWithNoNetworkSaysWhyAndRecordsNothing` | Packages 746: `result.error = true ?` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aBundledWheelNeverDowngradesWhatAPackageFromPyPINeeds` | after Packages 751: `pip install --no-index --no-deps` each extracted wheel | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictPipCheckFindsFailsTheInstall` | Packages 752: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.uninstallingABundleDropsWhatAFailedAttemptRecorded` | Packages 503: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 776: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 768 and 776: compare `message`, not `output` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aPackageAlreadyThereIsLeftAlone` | Packages 832: add `"--upgrade"` | not run |
+| `PackageBundleInstallTest.aProcessThatHangsIsStoppedAtItsTimeout` | Packages 908: `.start();` then read the pipe to its end | not run |
+| `PackageBundleInstallTest.aPipCheckThatCannotBeRunIsNotCalledAConflict` | Packages 765: `if (after.ran && !after.ran) {` | not run |
+| `PackageBundleInstallTest.aStartRemovesWhatAKilledInstallLeft` | Packages 145: delete the line | not run |
+| `PackageBundleInstallTest.aPipRunOfMinutesIsNotCutShort` | Packages 102: a default of `120` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aPipRunOfMinutesIsNotCutShort` | Packages 890: `30` for `pipSeconds` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.theTimeLimitCanBeSet` | Packages 102: `600;`, the property not read | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictWhoseInstalledVersionsMovedIsNotNew` | Packages 798: the whole line as the key | not run |
+| `PackageBundleInstallTest.whatPipPrintsThatIsNotAConflictDoesNotFailTheInstall` | Packages 795: every line is a conflict | not run |
+| `PackageBundleInstallTest.aWarningBesideARealConflictIsNotPartOfIt` | Packages 795: every line is a conflict | not run |
 | `aLinkedFileInASwappedInFolderIsNeverWritten`, `theUndoOfALinkedFileDoesNotWriteIntoASwappedInFolder` (the handle route; by path the earlier folder check already refuses) | Pinned 243: `if (found == null) {` | red: nigel-VM, JUnit launcher |
 | `aScriptInAReadOnlyFolderIsStillSaved` (as an ordinary user), `PinnedFolderTest.aFileThatCannotBeReplacedIsWrittenInPlace` | Pinned 212: always `throw e` | red: nigel-VM, JUnit launcher |
 | `PinnedFolderTest.aTemporaryThatCannotBeWrittenLeavesTheFileAlone` | Pinned 212: `if (there == null) {` | red: nigel-VM, JUnit launcher |
@@ -148,8 +154,8 @@ The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 
 | Test | Break | Result |
 | --- | --- | --- |
-| data science bundle and `pip check` | Packages 738: delete the line | not run |
-| `web` into a 3.12 default and a second 3.11 | Packages 316: `pythons.subList(pythons.size(), pythons.size())` | not run |
+| data science bundle and `pip check` | Packages 741: delete the line | not run |
+| `web` into a 3.12 default and a second 3.11 | Packages 319: `pythons.subList(pythons.size(), pythons.size())` | not run |
 
 ## Live, the other scripts suites
 

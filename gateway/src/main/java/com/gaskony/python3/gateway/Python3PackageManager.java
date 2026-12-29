@@ -98,6 +98,9 @@ public class Python3PackageManager {
     private Map<String, PackageInfo> packageCatalog;
     private Set<String> installedPackages;
 
+    /** How long one pip run may take: a large package from PyPI on a slow link is minutes. */
+    private final long pipSeconds = Long.getLong("ignition.python3.pip.timeout.seconds", 600);
+
     /**
      * Creates a new package manager that only ever targets a single Python executable.
      *
@@ -430,7 +433,7 @@ public class Python3PackageManager {
                 "--",                // end-of-options marker; pip won't parse safeSpec as a flag
                 safeSpec
         );
-        return executeProcess(command, 120);
+        return executeProcess(command, pipSeconds);
     }
 
     /**
@@ -731,11 +734,11 @@ public class Python3PackageManager {
             PipResult before = pipCheck(python);
             PipResult pip = null;
             if (notBundled.isEmpty()) {
-                pip = executeProcess(bundleInstall(python, links, pipPackages, "--no-index"), 120);
+                pip = executeProcess(bundleInstall(python, links, pipPackages, "--no-index"), pipSeconds);
                 result.what = wheels;
             }
             if (pip == null || !pip.success) {
-                pip = executeProcess(bundleInstall(python, links, pipPackages), 600);
+                pip = executeProcess(bundleInstall(python, links, pipPackages), pipSeconds);
                 result.what = pipPackages;
             }
             if (!pip.success) {
@@ -754,7 +757,7 @@ public class Python3PackageManager {
     }
 
     private PipResult pipCheck(String python) {
-        return executeProcess(List.of(python, "-m", "pip", "check", "--disable-pip-version-check"), 60);
+        return executeProcess(List.of(python, "-m", "pip", "check", "--disable-pip-version-check"), pipSeconds);
     }
 
     /** Fails {@code result} for what {@code pip check} says now and did not say before; the rest is a warning. */
@@ -762,26 +765,40 @@ public class Python3PackageManager {
         if (!after.ran) {
             result.warning = "pip check could not be run, so conflicts were not checked: " + after.message;
         } else if (!after.success) {
-            if (!before.ran) {
+            Map<String, String> found = conflicts(after.output);
+            if (found.isEmpty()) {
+                result.warning = "pip check failed without naming a conflict, so conflicts were not checked: " + after.message;
+            } else if (!before.ran || !before.success && conflicts(before.output).isEmpty()) {
                 result.warning = "pip check reports conflicts, and whether they were there before is not known (it could not"
-                        + " be run first: " + before.message + "): " + String.join(" ", lines(after.output));
-                return;
-            }
-            Set<String> found = lines(after.output);
-            if (!before.success) {
-                found.removeAll(lines(before.output));
-            }
-            if (!found.isEmpty()) {
-                result.error = "The packages were installed, but pip check reports a conflict: " + String.join(" ", found);
+                        + " be run first: " + before.message + "): " + String.join(" ", found.values());
             } else {
-                result.warning = "pip check already reported this before the install: " + String.join(" ", lines(after.output));
+                String all = String.join(" ", found.values());
+                found.keySet().removeAll(before.success ? Set.of() : conflicts(before.output).keySet());
+                if (!found.isEmpty()) {
+                    result.error = "The packages were installed, but pip check reports a conflict: "
+                            + String.join(" ", found.values());
+                } else {
+                    result.warning = "pip check already reported this before the install: " + all;
+                }
             }
         }
     }
 
-    private static Set<String> lines(String output) {
-        return output.lines().map(String::trim).filter(line -> !line.isEmpty())
-                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+    /** The lines of {@code pip check} that name a conflict; the installed versions, which may move, are not captured. */
+    private static final Pattern CONFLICT = Pattern.compile("(\\S+) \\S+ (?:(requires) (.+), which is not installed"
+            + "|(has requirement) (.+), but you have .+|(is not supported) on this platform)\\.?");
+
+    /** Each conflict line in {@code output}, by package and requirement. Anything else pip printed is not a conflict. */
+    private static Map<String, String> conflicts(String output) {
+        Map<String, String> found = new java.util.LinkedHashMap<>();
+        output.lines().map(String::trim).forEach(line -> {
+            java.util.regex.Matcher m = CONFLICT.matcher(line);
+            if (m.matches()) {
+                String wanted = m.group(3) != null ? m.group(3) : m.group(5) != null ? m.group(5) : "this platform";
+                found.put(m.group(1) + " " + wanted, line);
+            }
+        });
+        return found;
     }
 
     private static void removeLinks(Path links) throws IOException {
@@ -870,7 +887,7 @@ public class Python3PackageManager {
                 "--",  // end-of-options marker; pip won't parse safeName as a flag
                 safeName
         );
-        return executeProcess(command, 30);
+        return executeProcess(command, pipSeconds);
     }
 
     /**
