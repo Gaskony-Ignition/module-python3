@@ -375,10 +375,10 @@ class PackageBundleInstallTest {
         assertThat(hung.ran).isFalse();
         assertThat(hung.message).isEqualTo("Timed out after 1 seconds");
 
-        var long_ = manager.executeProcess(List.of("sh", "-c", "yes line | head -n 400; exit 1"), 10);
-        assertThat(long_.ran).isTrue();
-        assertThat(long_.output.lines()).hasSize(400);
-        assertThat(long_.message).hasSizeLessThanOrEqualTo(500);
+        var longRun = manager.executeProcess(List.of("sh", "-c", "yes line | head -n 400; exit 1"), 10);
+        assertThat(longRun.ran).isTrue();
+        assertThat(longRun.output.lines()).hasSize(400);
+        assertThat(longRun.message).hasSizeLessThanOrEqualTo(500);
     }
 
     @Test
