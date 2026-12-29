@@ -456,6 +456,86 @@ class ScriptsFolderSaveRaceTest {
         assertThat(target.resolve("From").resolve("late.txt")).as("the old folder left, with what was made in it").exists();
     }
 
+    /** GAS-639: a runtime throw once the old .py is gone (a listing's read error) never undoes the new copy. */
+    @Test
+    void aRuntimeThrowWhileRemovingTheOldFolderKeepsTheNewCopy() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        on("emptying", () -> {
+            throw new UncheckedIOException(new IOException("injected read error"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("The script was moved from 'From/mover', but tidying up the old copy failed")
+                .hasMessageContaining("injected read error");
+        assertThat(target.resolve("To").resolve("mover.py")).as("the new copy kept").hasContent("result=1");
+        assertThat(target.resolve("From").resolve("mover.py")).doesNotExist();
+        assertThat(repo.loadScriptByPath("To/mover")).isNotNull();
+    }
+
+    /** GAS-639: the same at the last step of a move, after the old copy is removed. */
+    @Test
+    void aRuntimeThrowAfterAMoveSaysItMoved() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("moved")) {
+                repo.setSaveStepHookForTesting(null);
+                throw new IllegalStateException("injected after the move");
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("The script was moved from 'From/mover'").hasMessageContaining("injected after the move");
+        assertThat(target.resolve("To").resolve("mover.py")).as("the new copy kept").hasContent("result=1");
+        assertThat(target.resolve("From")).doesNotExist();
+    }
+
+    /** GAS-639: a runtime throw whose undo fails still tells the caller which file is left. */
+    @Test
+    void aRuntimeThrowWhoseUndoFailsSaysWhichFilesAreLeft() throws Exception {
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("py")) {
+                repo.setSaveStepHookForTesting(null);
+                try {
+                    Files.delete(target.resolve("keep.py"));
+                    Files.createDirectories(target.resolve("keep.py").resolve("in-the-way"));
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                throw new IllegalStateException("injected");
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("injected")
+                .hasMessageContaining("putting back what it wrote failed too: keep.py in an unknown state (in " + target + ")")
+                .hasCauseInstanceOf(IllegalStateException.class);
+    }
+
+    /** GAS-639: an entry a partial merge cannot move back keeps its name, so the message names both folders. */
+    @Test
+    void anEntryThatCannotBeMovedBackIsNamedWithItsFolders() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        Files.writeString(Files.createDirectories(target.resolve("Alpha")).resolve("notes.txt"), "kept");
+        String[] moved = new String[1];
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("merging")) {
+                repo.setSaveStepHookForTesting(null);
+                try {
+                    moved[0] = entries(target.resolve("Alpha")).stream().filter(n -> n.startsWith("report")).findFirst().get();
+                    Files.writeString(target.resolve("alpha").resolve(moved[0]), "someone else's");   // takes the old place
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+                throw new ScriptConflictException("injected partway");
+            }
+        });
+        Throwable refused = org.assertj.core.api.Assertions.catchThrowable(
+                () -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"));
+        assertThat(refused).isInstanceOf(ScriptConflictException.class).hasMessageEndingWith(
+                "The case change was not all undone: Alpha/" + moved[0] + " was not moved back to alpha/" + moved[0] + ".");
+    }
+
     /** r13 5, probe P5: the old copy's folder removed out of band: refused as that, not as a moved scripts folder. */
     @Test
     void aMoveWhoseOldFolderWasRemovedSaysSo() throws Exception {

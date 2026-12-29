@@ -167,7 +167,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
     /** Why the pool could not start; shown on the Dashboard instead of only in the log. */
     private volatile Throwable initFailure;
 
-    private void runDeferredInit() {
+    void runDeferredInit() {
         long start = System.nanoTime();
         try {
             // Load configured Python versions (v3.1.0)
@@ -235,7 +235,9 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             // Publish in correct order: assign fields, then complete future, so any consumer
             // observing readinessFuture.isDone() also sees a non-null poolManager/processPool.
             if (!publishPools(localPoolManager)) {
-                throw new IllegalStateException("Module shutdown before init completed");
+                // a normal stop, not a failure; shutdown() has already woken anything waiting on readinessFuture
+                logger.info("Module stopped before Python start-up finished: the new pools were shut down");
+                return;
             }
 
             // v3.1.0: pool/dist managers register with REST endpoints once available

@@ -4,6 +4,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Collections;
 
@@ -56,6 +59,30 @@ class GatewayHookStopPoolsTest {
         } finally {
             pool.shutdown();
         }
+    }
+
+    /** The start-up thread itself, finishing its pools after the stop. */
+    @Test
+    void aStopDuringStartUpIsNotLoggedAsAFailure() throws Exception {
+        GatewayHook hook = new GatewayHook();
+        java.lang.reflect.Field distributions = GatewayHook.class.getDeclaredField("distributionManager");
+        distributions.setAccessible(true);
+        distributions.set(hook, new PythonDistributionManager(dir.resolve("data"), false));
+        System.setProperty("ignition.python3.versions", "3");
+        System.setProperty("ignition.python3.path.3", "python3");
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        try {
+            hook.stopPools();
+            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            hook.runDeferredInit();
+        } finally {
+            System.setErr(err);
+            System.clearProperty("ignition.python3.versions");
+            System.clearProperty("ignition.python3.path.3");
+        }
+        assertThat(captured.toString(StandardCharsets.UTF_8)).contains("stopped before Python start-up finished")
+                .doesNotContain("ERROR");
     }
 
     private static PoolManager managerOf(Python3ProcessPool pool) {

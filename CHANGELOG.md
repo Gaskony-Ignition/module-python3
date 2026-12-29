@@ -23,8 +23,15 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   could read a file another had only half written, and a half-written file then failed every completion that needed it
   (`EOFError: Ran out of input`). Cache files are now written whole or not at all, each process has its own cache folder in the
   module's data folder, which the process replacing it takes over, and a damaged file is removed and written again.
-- **ARM gateways are no longer given x86-64 compiled wheels.** A package bundle installed on ARM takes its pure Python wheels
-  from the module and the compiled ones from PyPI.
+- **ARM and macOS gateways are no longer given x86-64 compiled wheels.** A package bundle installed there takes its pure
+  Python wheels from the module and the compiled ones from PyPI, so **they need internet for a bundle with compiled wheels**
+  (web, data science). The choice follows the Python that is installed, so Windows on ARM running the x64 Python keeps the
+  x64 wheels.
+- **A bundle that fails to install no longer leaves packages nobody is told about.** The PyPI packages are installed first,
+  so with no internet nothing is installed. After any other failure the message names what did install, and it is listed.
+- **A move is never undone once the old copy is gone.** An unexpected error while tidying up the old folder says the script
+  was moved. A save that fails with an unexpected error and cannot be undone says which files are left.
+- **Code completion with another version of parso** uses parso's own cache handling instead of failing every completion.
 - **The package catalogue names the wheels that are bundled.** Its wheel lists gave older versions (jedi 0.19.2 and parso
   0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles). Each bundle's size is now that
   of the wheels carried for the gateway's platform, read from the files.

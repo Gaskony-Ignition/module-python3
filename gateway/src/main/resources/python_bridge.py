@@ -16,6 +16,7 @@ import glob
 import pickle
 import shutil
 import tempfile
+import time
 from typing import Any, Dict
 
 # Resource limits (configured via environment variables)
@@ -49,7 +50,12 @@ def arm_cpu_limit():
 JEDI_CACHE_DIR = os.environ.get('PYTHON3_JEDI_CACHE')
 
 
-def use_whole_cache_files():
+# What loading a damaged cache file raises: a cut-short pickle gives the first two, one with its tail zeroed (a power
+# cut) can also give the third. Anything else (MemoryError) says nothing about the file, which is kept.
+DAMAGED_CACHE_ERRORS = (EOFError, pickle.UnpicklingError, UnicodeDecodeError)
+
+
+def use_whole_cache_files(shared_folder=None):
     """Make parso save a cache file in one step, and drop only the file that will not load.
 
     parso writes a cache file in place, so a process killed while writing (its CPU time, a restart) left a cut-short file
@@ -57,6 +63,13 @@ def use_whole_cache_files():
     """
     import parso.cache
     if getattr(parso.cache, '_gaskony_whole_files', False):
+        return
+    private = ('_get_hashed_path', '_load_from_file_system', '_save_to_file_system')
+    missing = [name for name in private if not hasattr(parso.cache, name)]
+    if missing:
+        # another parso (pip can install one) with these named differently: its own cache handling is used
+        parso.cache._gaskony_whole_files = True
+        print(f"Jedi cache: this parso has no {', '.join(missing)}, so its own cache handling is used", file=sys.stderr)
         return
     load = parso.cache._load_from_file_system
 
@@ -74,7 +87,7 @@ def use_whole_cache_files():
     def load_or_drop(hashed_grammar, path, p_time, cache_path=None):
         try:
             return load(hashed_grammar, path, p_time, cache_path=cache_path)
-        except Exception as e:
+        except DAMAGED_CACHE_ERRORS as e:
             damaged = parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
             try:
                 os.remove(damaged)
@@ -86,13 +99,20 @@ def use_whole_cache_files():
     parso.cache._save_to_file_system = save
     parso.cache._load_from_file_system = load_or_drop
     parso.cache._gaskony_whole_files = True
+    if shared_folder:
+        # Jedi's own folder, used when no slot folder could be made: other processes may be writing there now
+        remove_unfinished_cache_files(shared_folder, older_than=3600)
 
 
-def remove_unfinished_cache_files(folder):
-    """What a process killed while saving left in this slot's folder: no other process writes there."""
+def remove_unfinished_cache_files(folder, older_than=None):
+    """
+    What a process killed while saving left. In a slot's folder no other process writes, so every .tmp goes; in a shared
+    one only those older than older_than seconds.
+    """
     for left in glob.glob(os.path.join(glob.escape(folder), '*', '*.tmp')):
         try:
-            os.remove(left)
+            if older_than is None or time.time() - os.path.getmtime(left) > older_than:
+                os.remove(left)
         except OSError:
             pass
 
@@ -475,10 +495,10 @@ class PythonBridge:
 
             if JEDI_CACHE_DIR:
                 jedi.settings.cache_directory = JEDI_CACHE_DIR
-            use_whole_cache_files()
+            use_whole_cache_files(None if JEDI_CACHE_DIR else str(jedi.settings.cache_directory))
             try:
                 completion_list = self._complete(jedi, code, line, column)
-            except (EOFError, pickle.UnpicklingError) as e:
+            except DAMAGED_CACHE_ERRORS as e:
                 # the last resort, for a damaged file that could not be removed by itself: drop the cache, parse again, once
                 print(f"Jedi cache cleared, a cache file would not load ({type(e).__name__}: {e})", file=sys.stderr)
                 clear_parser_cache(jedi)
@@ -549,7 +569,7 @@ class PythonBridge:
 
                 completion_list.append(completion_item)
 
-            except (EOFError, pickle.UnpicklingError):
+            except DAMAGED_CACHE_ERRORS:
                 raise  # a cut-short cache file: the caller clears the cache
             except Exception:
                 # Skip this completion if there's an error

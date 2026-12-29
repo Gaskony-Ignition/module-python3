@@ -290,6 +290,7 @@ public class Python3PackageManager {
         }
 
         List<String> installedWheels = new ArrayList<>();
+        List<String> installedNames = new ArrayList<>();
 
         try {
             // v4.3.5 (workflow-8 defect): resolve against what is ACTUALLY bundled
@@ -305,34 +306,40 @@ public class Python3PackageManager {
             List<String> bundled = usableWheels(platform);
             logger.debug("Bundled wheels for {}: {}", platform, bundled);
 
+            // PyPI first: it is what fails on a gateway with no internet, and then nothing has been installed
             List<String> fromPyPI = new ArrayList<>();
             for (String pipName : packageInfo.pipPackages) {
-                String wheelName = findBundledWheel(bundled, pipName);
-                if (wheelName == null) {
+                if (findBundledWheel(bundled, pipName) == null) {
                     fromPyPI.add(pipName);
-                    continue;
                 }
-                Path wheelPath = extractWheel("/python-packages/" + platform + "/" + wheelName);
-                if (wheelPath == null) {
-                    return new InstallResult(false,
-                            "Wheel not found in resources: " + wheelName, installedWheels);
-                }
-                if (!installWheel(wheelPath)) {
-                    return new InstallResult(false,
-                            "Failed to install wheel: " + wheelName, installedWheels);
-                }
-                installedWheels.add(wheelName);
             }
-
             for (String pipName : fromPyPI) {
                 logger.info("No bundled {} wheel for {}; installing from PyPI", pipName, platform);
                 InstallResult pypi = pipInstallFromPyPI(pipName);
                 if (!pypi.success) {
-                    return new InstallResult(false,
-                            "'" + pipName + "' is not bundled for platform '" + platform
-                            + "' and PyPI install failed: " + pypi.message, installedWheels);
+                    return failedPartWay(packageName, "'" + pipName + "' is not bundled for platform '" + platform
+                            + "' and PyPI install failed: " + pypi.message, installedWheels, installedNames);
                 }
                 installedWheels.add(pipName + " (PyPI)");
+                installedNames.add(pipName);
+            }
+
+            for (String pipName : packageInfo.pipPackages) {
+                String wheelName = findBundledWheel(bundled, pipName);
+                if (wheelName == null) {
+                    continue;
+                }
+                Path wheelPath = extractWheel("/python-packages/" + platform + "/" + wheelName);
+                if (wheelPath == null) {
+                    return failedPartWay(packageName, "Wheel not found in resources: " + wheelName,
+                            installedWheels, installedNames);
+                }
+                if (!installWheel(wheelPath)) {
+                    return failedPartWay(packageName, "Failed to install wheel: " + wheelName,
+                            installedWheels, installedNames);
+                }
+                installedWheels.add(wheelName);
+                installedNames.add(pipName);
             }
 
             // Mark as installed
@@ -347,8 +354,20 @@ public class Python3PackageManager {
 
         } catch (Exception e) {
             logger.error("Failed to install package: {}", packageName, e);
-            return new InstallResult(false, "Installation failed: " + e.getMessage(), installedWheels);
+            return failedPartWay(packageName, "Installation failed: " + e.getMessage(), installedWheels, installedNames);
         }
+    }
+
+    /** A bundle that failed: what did install is recorded under its own name, so it is listed and can be removed. */
+    private InstallResult failedPartWay(String bundle, String why, List<String> installedWheels, List<String> names) {
+        if (names.isEmpty()) {
+            return new InstallResult(false, why, installedWheels);
+        }
+        // not a package named as its bundle is (jedi): that record would say the whole bundle is installed
+        names.stream().filter(name -> !name.equals(bundle)).forEach(installedPackages::add);
+        saveInstalledPackages();
+        return new InstallResult(false, why + " Already installed by this attempt: " + String.join(", ", names) + ".",
+                installedWheels);
     }
 
     /**
@@ -543,19 +562,48 @@ public class Python3PackageManager {
     }
 
     /**
-     * The bundled wheels this machine can use: what the installer picks from, and what a bundle's size counts. The bundled
-     * compiled wheels are built for x86-64, so on ARM only the pure Python ones are used and the rest come from PyPI.
+     * The bundled wheels the module's Python can use: what the installer picks from, and what a bundle's size counts. The
+     * bundled compiled wheels are built for x86-64 Windows and Linux, so any other Python (ARM, macOS) gets only the pure
+     * Python ones, and the rest come from PyPI.
      */
     private List<String> usableWheels(String platform) {
-        return forArchitecture(listBundledWheels(platform), System.getProperty("os.arch", ""));
+        return forInterpreter(listBundledWheels(platform), platform, pythonPlatform());
     }
 
-    static List<String> forArchitecture(List<String> wheels, String arch) {
-        String a = arch.toLowerCase();
-        if (!a.startsWith("aarch64") && !a.startsWith("arm")) {
+    static List<String> forInterpreter(List<String> wheels, String folder, String pythonPlatform) {
+        if (pythonPlatform.equals(folder.startsWith("windows") ? "win-amd64" : "linux-x86_64")) {
             return wheels;
         }
         return wheels.stream().filter(w -> w.endsWith("-any.whl")).collect(java.util.stream.Collectors.toList());
+    }
+
+    private String pythonPlatform;
+
+    /**
+     * What the Python itself says it was built for, not the JVM's architecture: Windows on ARM runs an x64 Python, which
+     * takes the x64 wheels. Empty when it cannot be asked.
+     */
+    private synchronized String pythonPlatform() {
+        if (pythonPlatform != null) {
+            return pythonPlatform;
+        }
+        try {
+            Process process = new ProcessBuilder(pythonExecutable, "-c", "import sysconfig; print(sysconfig.get_platform())")
+                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+            } else if (process.exitValue() == 0) {
+                pythonPlatform = new String(process.getInputStream().readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8).trim();
+                return pythonPlatform;
+            }
+            logger.warn("Could not ask {} its platform: only the pure Python wheels are used", pythonExecutable);
+        } catch (IOException e) {
+            logger.warn("Could not ask {} its platform, only the pure Python wheels are used: {}", pythonExecutable, e.toString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        return "";
     }
 
     /** Where a bundled wheel is read from. */
