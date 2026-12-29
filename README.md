@@ -69,14 +69,14 @@ entries, filterable by level, so there is no need to leave the Designer to see w
 
 | Feature | What it gives you |
 | ------- | ------------------ |
-| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers) and from the Designer's own Script Console, via `exec`, `eval`, `callScript`, `callModule`. Vision client scripts call them too; the Designer and Vision client suites run them in the real Designer and a real Vision client on 8.3.10 and 2027.2.0-beta4 ([TESTING.md](docs/TESTING.md)) |
+| `system.python3.*` scripting functions | Call Python 3 from gateway Jython (Perspective events, tag-change scripts, timers) and from the Designer's own Script Console, via `exec`, `eval`, `callScript`, `callModule`. Vision client scripts call them too; both are tested in the real Designer and Vision client ([TESTING.md](docs/TESTING.md)) |
 | Gateway Web UI IDE | Browser-based editor with syntax highlighting, script folders, autocomplete from Jedi on the gateway (Ctrl+Space), Save As with a folder, unsaved-change markers, and inline output — no Designer needed |
 | Designer Script Console + Project Browser | A native Designer editor plus a "Python 3 Scripts" node in the project tree, for developers who live in the Designer |
 | Process pool of warm subprocesses | 3–20 pre-warmed Python interpreters (configurable) so `exec` calls skip process-start cost; health-checked every 30 s and self-recovers from a crashed worker |
 | Multiple installable Python versions | 3.11–3.14 installed side by side; installing one starts it at once; a script runs on the version saved with it, or the one you pass to `callScript` |
 | Package management | Search PyPI and install packages from the gateway UI into every installed Python (a Python added later needs them installed again) |
 | REST API | 35 routes under `/data/python3integration/api/v1/` for the web page (a gateway login is required; there is no API key). Listed in [docs/REST_API.md](docs/REST_API.md) |
-| File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob. Keep the scripts folder on a local file system: edits on a network share or a Docker Desktop bind mount edited from the host are not seen until a save or restart ([known issues](docs/KNOWN_ISSUES.md#keep-the-scripts-folder-on-a-local-file-system)). A save writes the file in place: if the gateway JVM is killed during it, that script's content can be lost ([known issues](docs/KNOWN_ISSUES.md#a-gateway-killed-during-a-save-can-lose-that-script)) |
+| File-backed script library | Scripts are real `.py` files on disk (gateway-global, hot-reloaded on external edit), not an opaque blob. Keep the scripts folder on a local file system: edits on a network share or a Docker Desktop bind mount edited from the host are not seen until a save or restart ([known issues](docs/KNOWN_ISSUES.md#keep-the-scripts-folder-on-a-local-file-system)). A gateway JVM killed during a save can lose that script's content ([known issues](docs/KNOWN_ISSUES.md#a-gateway-killed-during-a-save-can-lose-that-script)) |
 | Live diagnostics | Pool utilisation, execution metrics and an auditable log of every call, in one view |
 
 The Gateway Web UI meets WCAG 2.1 AA end to end (this module has no Perspective components of its own).
