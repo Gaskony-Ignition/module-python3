@@ -311,6 +311,20 @@ class PackageBundleInstallTest {
         assertThat(limits).containsExactly(1800L);
     }
 
+    @Test
+    void aTimeLimitBelowOneSecondIsTheDefault() throws Exception {
+        List<Long> limits = new ArrayList<>();
+        try {
+            for (String set : new String[] {"0", "-5"}) {
+                System.setProperty("ignition.python3.pip.timeout.seconds", set);
+                assertThat(slow(300, limits).pipInstallFromPyPI("zbig").success).as(set).isTrue();
+            }
+        } finally {
+            System.clearProperty("ignition.python3.pip.timeout.seconds");
+        }
+        assertThat(limits).containsExactly(600L, 600L);
+    }
+
     /** A manager whose {@code pip check} fails saying {@code before}, then {@code after}, and whose installs work. */
     private Python3PackageManager checking(String before, String after) throws IOException {
         java.util.Deque<String> said = new java.util.ArrayDeque<>(List.of(before, after));

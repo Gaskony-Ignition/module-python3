@@ -99,7 +99,11 @@ public class Python3PackageManager {
     private Set<String> installedPackages;
 
     /** How long one pip run may take: a large package from PyPI on a slow link is minutes. */
-    private final long pipSeconds = Long.getLong("ignition.python3.pip.timeout.seconds", 600);
+    private final long pipSeconds = pipLimit(Long.getLong("ignition.python3.pip.timeout.seconds", 600));
+
+    private static long pipLimit(long set) {
+        return set < 1 ? 600 : set;   // nothing or less would stop every pip run at once
+    }
 
     /**
      * Creates a new package manager that only ever targets a single Python executable.

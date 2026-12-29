@@ -17,7 +17,7 @@ These are unit-test numbers only. The live suites (a real gateway and browser) a
 
 The build fails below 50% instruction coverage (`jacocoTestCoverageVerification`).
 
-**Unit tests:** 785, counted from the sources: 751 gateway (64 test classes), 34 designer (9 classes), 0 common, 0 client.
+**Unit tests:** 788, counted from the sources: 754 gateway (64 test classes), 34 designer (9 classes), 0 common, 0 client.
 `ScriptScanUnreadableTest` takes a folder's permission away for real as an ordinary user, and as root (which reads every
 folder) makes the same path unreadable through a test seam. The coverage table above does not include the tests added
 since it was generated.

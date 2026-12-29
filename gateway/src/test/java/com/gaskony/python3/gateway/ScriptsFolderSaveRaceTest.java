@@ -536,6 +536,39 @@ class ScriptsFolderSaveRaceTest {
         }
     }
 
+    /** GAS-639: a .py link whose target is missing is not saved through: the save says so and makes nothing. */
+    @Test
+    void aSaveThroughALinkToAMissingFileIsRefused() throws Exception {
+        for (boolean withoutHandle : new boolean[] {false, true}) {
+            repo.setWithoutHandleForTesting(withoutHandle);
+            String name = "broken" + withoutHandle;
+            Path missing = dir.resolve("missing" + withoutHandle + ".py");
+            Path link = Files.createSymbolicLink(target.resolve(name + ".py"), missing);
+            assertThatThrownBy(() -> repo.saveScript(name, "result=1", "", "me", "", "1.0", ""))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining(name + ".py is a link to a missing file: repair or remove it")
+                    .hasMessageContaining(name + ".py was never written");
+            assertThat(link).isSymbolicLink();
+            assertThat(missing).doesNotExist();
+            assertThat(target.resolve(name + ".meta.json")).doesNotExist();
+        }
+    }
+
+    /** GAS-639: a writable script in a read-only folder is still saved. As root, which the folder does not stop, too. */
+    @Test
+    void aScriptInAReadOnlyFolderIsStillSaved() throws Exception {
+        repo.saveScript("kept", "result='old'", "", "me", "Locked", "1.0", "");
+        Path folder = target.resolve("Locked");
+        assertThat(folder.toFile().setWritable(false)).isTrue();
+        try {
+            repo.saveScript("kept", "result='new'", "", "me", "Locked", "2.0", "");
+        } finally {
+            folder.toFile().setWritable(true);
+        }
+        assertThat(folder.resolve("kept.py")).hasContent("result='new'");
+        assertThat(entries(folder)).containsExactlyInAnyOrder("kept.py", "kept.meta.json");
+    }
+
     /** A listing that fails after a delete neither fails it nor replaces what it had to say. */
     @Test
     void aFailedReloadDoesNotFailADelete() throws Exception {

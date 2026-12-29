@@ -48,6 +48,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **The package catalogue names the wheels that are bundled.** Its wheel lists gave older versions (jedi 0.19.2 and parso
   0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles). Each bundle's size is now that
   of the wheels carried for the gateway's platform, read from the files.
+- **Saving through a broken link is refused.** A script file that is a link to a missing file was written through, which
+  made the target; a failed save then removed the link and left that file. The save now says to repair or remove the link.
 
 ### Known limits
 - **If the gateway JVM is killed while a script is being saved, that script's content can be lost**, the same as in 5.0.1.

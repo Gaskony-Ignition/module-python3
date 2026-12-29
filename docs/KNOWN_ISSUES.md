@@ -6,6 +6,11 @@ A save writes the script's files in place. If the gateway JVM is killed while it
 is writing, that script's content can be lost or cut short. Other scripts are
 not touched. Keep the scripts folder in a backup or in version control.
 
+### A linked script file and a folder swapped during a save
+
+A script file that is an absolute link into the same scripts folder can hold its old content in the new folder if the
+folder is swapped mid-save. Use relative links, or link outside the folder.
+
 ### Scripts written for pandas 2
 
 The `datascience` bundle installs pandas 3 (3.1.1 since 4.6.5; Linux gateways

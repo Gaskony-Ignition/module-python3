@@ -162,6 +162,10 @@ final class PinnedFolder implements java.io.Closeable {
         if (!before.containsKey(name)) {
             before.put(name, read(name));
         }
+        // opening it would make the missing target, which the undo (it removes the link) would leave behind
+        if (before.get(name) == null && isLink(name)) {
+            throw new IOException(name + " is a link to a missing file: repair or remove it");
+        }
         if (sds == null && Files.isSymbolicLink(dir.resolve(name))) {
             linkedTo.put(name, dir.resolve(Files.readSymbolicLink(dir.resolve(name))));
         }
@@ -173,6 +177,17 @@ final class PinnedFolder implements java.io.Closeable {
             while (buf.hasRemaining()) {
                 ch.write(buf);
             }
+        }
+    }
+
+    private boolean isLink(String name) throws IOException {
+        try {
+            return (sds != null
+                    ? sds.getFileAttributeView(rel(name), BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes()
+                    : Files.readAttributes(dir.resolve(name), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
+                    .isSymbolicLink();
+        } catch (NoSuchFileException e) {
+            return false;
         }
     }
 
