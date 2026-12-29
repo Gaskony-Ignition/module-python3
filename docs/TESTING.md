@@ -15,8 +15,10 @@ response body).
 | Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
 | Designer | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/designer.js` |
 | Vision | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/vision.js` |
+| Designer2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/designer.js` |
+| Vision2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/vision.js` |
 
-Live, Designer and Vision install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; each command names the one signed file for the version in `build.gradle.kts` (`Python3-<version>.modl`; Live2027 `Python3-<version>-ignition2027.modl`), so an older version's file, the 2027 file and the `.unsigned.modl` twin left in `build/` are never picked, and `test -f` makes the command exit non-zero before anything runs when that file is not there. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
+Live, Designer and Vision, and their 2027 rows, install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; each command names the one signed file for the version in `build.gradle.kts` (`Python3-<version>.modl`; Live2027, Designer2027 and Vision2027 `Python3-<version>-ignition2027.modl`), so an older version's file, the 2027 file and the `.unsigned.modl` twin left in `build/` are never picked, and `test -f` makes the command exit non-zero before anything runs when that file is not there. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
 
 Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed and a real browser (Playwright, 1366x640); needs Docker and Node 22.
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests. `SourceEncodingTest` reads the compiled
@@ -35,7 +37,13 @@ version: `./gradlew assemble` makes `Python3-<version>.modl` (requires 8.3.0) an
 2027 image gets the 2027 file, any other the 8.3 file. Before a container starts the rig reads `requiredIgnitionVersion` from the file
 it is about to install (`PY3_MODL` too) and stops if it is not the image's major version; after the install it reads the module's row
 on the gateway's Modules page (`/app/platform/system/modules` on both) and stops unless it says `ACTIVE`. Every action below marked
-Live runs in Live2027 as well, except the Designer suite's, which has not been run on 2027.
+Live runs in Live2027 as well.
+
+Designer2027 and Vision2027 are `tests/designer.js` and `tests/vision.js`, the same checks, on 2027.2.0-beta4 with the 2027
+file: the Designer and Vision client container is built from the image `IGNITION_IMAGE` names (`py3-designer:<tag>`), so its
+launch client and Java runtime are that gateway's. Vision2027 needs a JDK 25 or later on the PATH (the gateway's jars, which
+`tests/vision-rpc` is built against, are Java 25 class files). **Neither has been run yet**, so no 2027 file up to 5.0.1 has
+had a Designer or Vision client check.
 
 `node tests/refusal.js` installs the 2027 file on 8.3.10, and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/refusal.js`
 the 8.3 file on 2027 (`PY3_MODL` for a signed file, which must be the other version's). Each passes (exit 0) only if the module is not
@@ -120,7 +128,8 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-177 actions, one row each, all 177 covered by a live test. A covered row names the test file.
+182 actions, one row each: 177 covered by a live test, 5 (scripts folder links, swaps and saves during them) by unit tests
+only. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
@@ -180,27 +189,27 @@ for a caller that means it (an author role). Every button and menu item that cou
 | system.python3.getAvailableVersions() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.getDefaultVersion() (public method, not in the .properties docs) | Script function | `tests/suites/project-scripts.test.js` | Live |
 | system.python3.callScript() writes an audit event | Script function | `tests/suites/project-scripts.test.js` | Live |
-| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript; ints print as `42`, a float as `42.0`) | Designer |
-| system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls"; "a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can" (the client's own RPC, `tests/vision-rpc/VisionRpc.java`) | Vision |
-| Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer |
-| Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer |
-| Python3Rpc.saveScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
-| Python3Rpc.deleteScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer |
-| Python3Rpc.exec | RPC | `tests/designer.js` "Script Console: Run" (from the real Designer's session) | Designer |
-| Python3Rpc.getVersion | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
-| Python3Rpc.getPoolStats | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
-| Python3Rpc.health | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer |
-| Python3Rpc.getDiagnostics | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
-| Python3Rpc.getModuleLogs | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
-| Python3Rpc.getGatewayImpact | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
-| Python3Rpc.getVersions | RPC | `tests/designer.js` "Script Console: the Python version selector" (from the real Designer's session) | Designer |
-| Python3Rpc.getDistributions | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
-| Python3Rpc.getPackageCatalog | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer |
-| Python3Rpc.checkSyntax | RPC | `tests/designer.js` "Script Console: the syntax check" (from the real Designer's session) | Designer |
-| Python3Rpc.getCompletions | RPC | `tests/designer.js` "Script Console: Autocomplete" (from the real Designer's session) | Designer |
-| Python3Rpc.createScript | RPC | `tests/designer.js` "Script Console: Save As" (from the real Designer's session) | Designer |
-| Python3Rpc.saveLoadedScript | RPC | `tests/designer.js` "Script Console: Save" (from the real Designer's session) | Designer |
-| Python3Rpc.scriptingCall | RPC | `tests/designer.js` "Ignition Script Console" (from the real Designer's session) | Designer |
+| system.python3.* from the Designer's own Script Console (Python3ClientFunctions, DesignerHook.initializeScriptManager, Python3Rpc.scriptingCall) | Designer | `tests/designer.js` "Ignition Script Console" (exec, eval, callModule, callScript; ints print as `42`, a float as `42.0`) | Designer, Designer2027 |
+| system.python3.* from Vision client scripts (ClientHook, Python3Rpc.scriptingCall from a client session) | Vision client | `tests/vision.js` "Vision client startup script" (exec, eval, callModule, callScript, with their errors, in a real Vision client); "the gateway audit log records the Vision client's calls"; "a Vision client that has not signed in cannot call system.python3.callScript; a signed-in Vision user can" (the client's own RPC, `tests/vision-rpc/VisionRpc.java`) | Vision, Vision2027 |
+| Python3Rpc.listScripts | RPC | `tests/designer.js` "Project Browser: Python 3 Scripts lists" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.loadScript | RPC | `tests/designer.js` "Script Console: Load" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.saveScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.deleteScript | RPC | `tests/designer.js` "Project Browser: script node" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.exec | RPC | `tests/designer.js` "Script Console: Run" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getVersion | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getPoolStats | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.health | RPC | `tests/designer.js` "Tools menu" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getDiagnostics | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getModuleLogs | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getGatewayImpact | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getVersions | RPC | `tests/designer.js` "Script Console: the Python version selector" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getDistributions | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getPackageCatalog | RPC | `tests/designer.js` "Diagnostics dialog" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.checkSyntax | RPC | `tests/designer.js` "Script Console: the syntax check" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.getCompletions | RPC | `tests/designer.js` "Script Console: Autocomplete" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.createScript | RPC | `tests/designer.js` "Script Console: Save As" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.saveLoadedScript | RPC | `tests/designer.js` "Script Console: Save" (from the real Designer's session) | Designer, Designer2027 |
+| Python3Rpc.scriptingCall | RPC | `tests/designer.js` "Ignition Script Console" (from the real Designer's session) | Designer, Designer2027 |
 | Dashboard: Python status card (found / not found, where, why, fix) | Web page | `tests/suites/web-ui.test.js`; `tests/suites-offline/offline-status.test.js` | Live |
 | Sidebar: open Dashboard | Web page | `tests/suites/web-ui.test.js` (the page opens on it) | Live |
 | Sidebar: open IDE | Web page | `tests/suites/web-ui.test.js` | Live |
@@ -274,25 +283,25 @@ for a caller that means it (an author role). Every button and menu item that cou
 | Toast: close | Web page | `tests/suites/web-pages.test.js` | Live |
 | Error boundary: reset | Web page | `tests/suites/web-pages.test.js` | Live |
 | Login prompt when the gateway rejects the session | Web page | `tests/suites/web-pages.test.js` | Live |
-| Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer |
-| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" (an int prints as `42`, not `42.0`); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a dict prints as JSON) | Designer |
-| Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer |
-| Script Console: Load (Ctrl+O) | Designer | `tests/designer.js` "Script Console: Load" | Designer |
-| Script Console: Save (Ctrl+S) | Designer | `tests/designer.js` "Script Console: Save (Ctrl+S)" and "Script Console: Save over a script someone else changed" | Designer |
-| Script Console: Save As | Designer | `tests/designer.js` "Script Console: Save As" | Designer |
-| Script Console: Clear (Ctrl+L) | Designer | `tests/designer.js` "Script Console: Clear" | Designer |
-| Script Console: Diagnostics | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
-| Script Console: Split | Designer | `tests/designer.js` "Script Console: Split" | Designer |
-| Script Console: Help | Designer | `tests/designer.js` "Script Console: Help" | Designer |
-| Script Console: Theme toggle | Designer | `tests/designer.js` "Script Console: Theme" | Designer |
-| Script Console: Find / Replace (Ctrl+F) | Designer | `tests/designer.js` "Script Console: Find / Replace" | Designer |
-| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" (an entry starts with the whole name); `designer/src/test/java/com/gaskony/python3/designer/CompletionPopupTest.java` (list text through the library's renderer, the inserted name, list width, description pane HTML) | Designer |
-| Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer |
-| Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer |
-| Diagnostics dialog: the log's Time and Level columns show their header and every value whole; a two-line script's audit row shows its line break as `\n` | Designer | `tests/designer.js` "Diagnostics dialog" (the probe's per-column needed width; the row's drawn text after a Console syntax check); `DiagnosticsLogColumnsTest` | Designer |
-| Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer |
-| Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer |
-| Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer |
+| Tools menu: open Python 3 Script Console | Designer | `tests/designer.js` "Tools menu" | Designer, Designer2027 |
+| Script Console: Run (button, Ctrl+Enter) | Designer | `tests/designer.js` "Script Console: Run" (an int prints as `42`, not `42.0`); `gateway/src/test/java/com/gaskony/python3/gateway/BridgeNumberTypesTest.java` (a dict prints as JSON) | Designer, Designer2027 |
+| Script Console: Python version selector | Designer | `tests/designer.js` "Script Console: the Python version selector" | Designer, Designer2027 |
+| Script Console: Load (Ctrl+O) | Designer | `tests/designer.js` "Script Console: Load" | Designer, Designer2027 |
+| Script Console: Save (Ctrl+S) | Designer | `tests/designer.js` "Script Console: Save (Ctrl+S)" and "Script Console: Save over a script someone else changed" | Designer, Designer2027 |
+| Script Console: Save As | Designer | `tests/designer.js` "Script Console: Save As" | Designer, Designer2027 |
+| Script Console: Clear (Ctrl+L) | Designer | `tests/designer.js` "Script Console: Clear" | Designer, Designer2027 |
+| Script Console: Diagnostics | Designer | `tests/designer.js` "Diagnostics dialog" | Designer, Designer2027 |
+| Script Console: Split | Designer | `tests/designer.js` "Script Console: Split" | Designer, Designer2027 |
+| Script Console: Help | Designer | `tests/designer.js` "Script Console: Help" | Designer, Designer2027 |
+| Script Console: Theme toggle | Designer | `tests/designer.js` "Script Console: Theme" | Designer, Designer2027 |
+| Script Console: Find / Replace (Ctrl+F) | Designer | `tests/designer.js` "Script Console: Find / Replace" | Designer, Designer2027 |
+| Script Console: Autocomplete (Ctrl+Space) | Designer | `tests/designer.js` "Script Console: Autocomplete" (an entry starts with the whole name); `designer/src/test/java/com/gaskony/python3/designer/CompletionPopupTest.java` (list text through the library's renderer, the inserted name, list width, description pane HTML) | Designer, Designer2027 |
+| Script Console: Syntax check while typing | Designer | `tests/designer.js` "Script Console: the syntax check" | Designer, Designer2027 |
+| Diagnostics dialog: Diagnostics and Environment tabs, log filters, refresh | Designer | `tests/designer.js` "Diagnostics dialog" | Designer, Designer2027 |
+| Diagnostics dialog: the log's Time and Level columns show their header and every value whole; a two-line script's audit row shows its line break as `\n` | Designer | `tests/designer.js` "Diagnostics dialog" (the probe's per-column needed width; the row's drawn text after a Console syntax check); `DiagnosticsLogColumnsTest` | Designer, Designer2027 |
+| Project Browser: Python 3 Scripts node (New Script, New Folder, Refresh, Open Script Console, load tree) | Designer | `tests/designer.js` "Project Browser: Python 3 Scripts lists", "Project Browser: New Script and New Folder", "Project Browser: Open Script Console" | Designer, Designer2027 |
+| Project Browser: folder node (New Script, New Folder, Rename, Delete) | Designer | `tests/designer.js` "Project Browser: folder node" | Designer, Designer2027 |
+| Project Browser: script node (Open, Rename, Delete, Export, Copy Name) | Designer | `tests/designer.js` "Project Browser: script node" | Designer, Designer2027 |
 | Process pool health check (every 30 s, replaces dead executors) | Background job | `tests/suites/rest.test.js` (an execution killed by the CPU limit is replaced and the pool serves again) | Live |
 | Per-execution CPU limit | Background job | `tests/suites/rest.test.js` | Live |
 | Script repository file watcher (hot-reload of dropped .py files) | Background job | `tests/suites/project-scripts.test.js` (scripts dropped into the folder are called); `ScriptWatcherMoveTest`, `ScriptWatcherChurnTest`, `ScriptWatcherPassTest`, `ScriptScanUnreadableTest` | Live, Unit |
@@ -310,6 +319,7 @@ for a caller that means it (an author role). Every button and menu item that cou
 ## The Designer suite
 
 `node tests/designer.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway
+(2027 with `IGNITION_IMAGE`, as in the Designer2027 row)
 with `tests/rig.js` (the Py3Fixture project and scripts, and Python 3.12 installed beside the 3.11 the module downloads, so the
 version selector has a choice), then the real Designer:
 
@@ -336,7 +346,8 @@ The Designer suite does not cover:
 
 ## The Vision client suite
 
-`node tests/vision.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway with
+`node tests/vision.js` (after `./gradlew assemble`; `PY3_MODL` as for the release run) starts a throwaway 8.3.10 gateway
+(2027 with `IGNITION_IMAGE`, as in the Vision2027 row) with
 `tests/rig.js` and the Py3Fixture project, then a real Vision client of that project:
 
 - **The client** runs in the Designer suite's container (`tests/designer-image`). `launch.sh` with `SCOPE=C` starts it the way

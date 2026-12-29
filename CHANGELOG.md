@@ -7,6 +7,13 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ---
 
+## [Unreleased]
+### Changed
+- **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their
+  client container from the gateway image under test, and `docs/TESTING.md` lists both on 2027.2.0-beta4 with the signed
+  2027 file, so the release gate asks for them. Neither has been run yet. The inventory's count is corrected to 182 actions,
+  5 of them covered by unit tests only.
+
 ## [5.0.1] - 25/12/2026
 ### Added
 - **A file for the Ignition 2027 beta (GAS-470).** The same code builds two files: `./gradlew build` makes

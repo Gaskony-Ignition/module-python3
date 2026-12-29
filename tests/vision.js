@@ -1,4 +1,4 @@
-// The Vision client suite: a real Ignition 8.3.10 Vision client of the Py3Fixture project, in the same container as the
+// The Vision client suite: a real Ignition (8.3.10, or 2027 when IGNITION_IMAGE names it) Vision client of the Py3Fixture project, in the same container as the
 // Designer suite (tests/designer-image), signed in to a throwaway gateway with this module installed. The project's Vision
 // client startup script calls every system.python3 function a Vision client has; the client writes what each returned
 // to /tmp/py3-proof on the client's own disk, and this suite reads those files out of the client container.
@@ -6,7 +6,8 @@
 //   node tests/vision.js                         # the unsigned build in build/ (./gradlew assemble)
 //   PY3_MODL=/abs/Python3-x.y.z.modl node tests/vision.js   # the signed release file (see tests/rig.js)
 //
-// Where it runs: as tests/designer.js (Docker, Xvfb, xdotool, xclip, wmctrl, openbox, a JDK 17+). The client is started
+// Where it runs: as tests/designer.js (Docker, Xvfb, xdotool, xclip, wmctrl, openbox, a JDK 17+; on 2027 a JDK 25+, to
+// build tests/vision-rpc against the gateway's Java 25 jars). The client is started
 // by tests/designer-image/launch.sh with SCOPE=C: the gateway image's own launch client downloads the Vision client from
 // the gateway, as legacyClient.sh and the native Vision Client Launcher do, and the client runs with the probe agent
 // (tests/designer-probe/Probe.java), which only reads. Sign-in is typed with xdotool into the client's login window.

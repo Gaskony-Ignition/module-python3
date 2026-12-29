@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# The Ignition 8.3.10 Designer in a container: the gateway image already ships the Designer's launch client
-# (lib/core/launch/launchclient.jar) and a Linux Java 17 runtime (lib/runtime/jre-nix); this adds the X client
+# The Ignition Designer in a container: the gateway image (IGNITION_IMAGE) already ships the Designer's launch client
+# (lib/core/launch/launchclient.jar) and a Linux Java runtime (lib/runtime/jre-nix; 17 on 8.3, 25 on 2027); this adds the X client
 # libraries and fonts a Swing window needs. The display (Xvfb) and the input (xdotool) are on the host running
 # tests/designer.js; the X socket is mounted in.
 #

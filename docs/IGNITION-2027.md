@@ -2,8 +2,8 @@
 
 Findings for Python 3 Integration 5.0.1 on Inductive Automation's Ignition 2027 beta (GAS-470). Ignition 2027 is a pre-release;
 everything here was checked on `inductiveautomation/ignition:2027.2.0-beta4` (build b2026121423, Java 25.0.4.1), the newest 2027
-beta image on Docker Hub when 5.0.1 was built, with 8.3.10 (Java 17.0.20.1) as the control. The runs used the unsigned files; a
-signed file on 2027 (certificate quarantine and trust) is not covered here.
+beta image on Docker Hub when 5.0.1 was built, with 8.3.10 (Java 17.0.20.1) as the control. The first runs used the unsigned
+files; the 5.0.1 release run then passed Live2027 on the signed 2027 file (cloud session, 28/12/2026).
 
 ## Two files
 
@@ -15,7 +15,7 @@ The same code and jars build one file per Ignition version. They differ only in 
 | `Python3-<version>-ignition2027.modl` | `./gradlew build -Ptarget2027` (after the 8.3 build, without `clean`) | 2027.2.0 | Ignition 2027 |
 
 Suite commands pick their file by its exact name, built from `version = "..."` in `build.gradle.kts`: the 8.3 rows
-`build/Python3-<version>.modl`, the Live2027 row `build/Python3-<version>-ignition2027.modl`. Older versions' files and the
+`build/Python3-<version>.modl`, the 2027 rows (Live2027, Designer2027, Vision2027) `build/Python3-<version>-ignition2027.modl`. Older versions' files and the
 `.unsigned.modl` twins in `build/` are never picked, and the command exits non-zero (`test -f`) when its file is missing.
 
 ## What was checked
@@ -46,7 +46,8 @@ Suite commands pick their file by its exact name, built from `version = "..."` i
 
 ## Not checked on 2027
 
-- The Designer and Vision suites (`tests/designer.js`, `tests/vision.js`): not run on 2027.
-- A signed 2027 file: install through Quarantined Modules and certificate trust
-  (`docs/modules-cloud-signing-and-2027-install.md` in the workspace says how).
+- The Designer and Vision suites (`tests/designer.js`, `tests/vision.js`): listed as Designer2027 and Vision2027 in
+  `docs/TESTING.md`, not yet run.
+- Trusting the signed 2027 file by hand, through Quarantined Modules: the rig writes `certFingerprint` into `modules.json`
+  instead (`docs/modules-cloud-signing-and-2027-install.md` in the workspace says how to do it by hand).
 - ARM, Windows, and any 2027 beta after beta4. The final 2027 release may need a rebuild.

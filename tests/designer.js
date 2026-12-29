@@ -1,4 +1,4 @@
-// The Designer suite: the real Ignition 8.3.10 Designer (Swing), in a container, signed in to a throwaway gateway with
+// The Designer suite: the real Ignition Designer (8.3.10, or 2027 when IGNITION_IMAGE names it; Swing), in a container, signed in to a throwaway gateway with
 // this module installed. Every step is real X input (xdotool) into the Designer, and every check reads the outcome where
 // it lands: the script files on the gateway, the Swing text the Designer shows, a file the Designer wrote, the clipboard.
 //
@@ -6,7 +6,7 @@
 //   PY3_MODL=/abs/Python3-x.y.z.modl node tests/designer.js   # the signed release file (see tests/rig.js)
 //
 // Where it runs (all on this machine; it needs Docker, Xvfb, xdotool, xclip, openbox and a JDK 17+ for javac/jar):
-//   - the gateway comes from tests/rig.js (the same throwaway 8.3.10 gateway as `node tests/run.js`, with the Py3Fixture
+//   - the gateway comes from tests/rig.js (the same throwaway gateway as `node tests/run.js`, with the Py3Fixture
 //     project), and is removed when the run ends, pass or fail. PY3_RIG_PROXY/PY3_RIG_CA work as they do there.
 //   - the Designer is the image built from tests/designer-image (the gateway image's own launch client and Linux runtime,
 //     plus X libraries), started with --network host. The launch client downloads the Designer from the gateway, as the
@@ -25,11 +25,12 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { withGateway, tmp } = require('./rig');
+const { withGateway, tmp, IMAGE: GATEWAY_IMAGE } = require('./rig');
 const fixture = require('./fixtures/project');
 
 const E = process.env;
-const IMAGE = 'py3-designer:8.3.10';
+// Built on the gateway's own image, so the launch client and Java runtime are the ones that gateway version ships
+const IMAGE = `py3-designer:${GATEWAY_IMAGE.split(':')[1]}`;
 const C = 'py3-designer';
 const GW = 'py3-designer-gw';
 const PROBE_PORT = 47997;
@@ -152,7 +153,7 @@ function startDisplay() {
 }
 
 function buildImage() {
-  const args = ['build', '-q', '-t', IMAGE, path.join(__dirname, 'designer-image')];
+  const args = ['build', '-q', '--build-arg', `IGNITION_IMAGE=${GATEWAY_IMAGE}`, '-t', IMAGE, path.join(__dirname, 'designer-image')];
   if (E.PY3_RIG_PROXY) args.splice(1, 0, '--network', 'host', '--build-arg', `https_proxy=${E.PY3_RIG_PROXY}`, '--secret', `id=proxy_ca,src=${E.PY3_RIG_CA}`);
   run('docker', args, { timeout: 30 * 60 * 1000 });
 }
