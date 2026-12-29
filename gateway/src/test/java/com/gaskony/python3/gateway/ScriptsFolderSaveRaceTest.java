@@ -208,6 +208,67 @@ class ScriptsFolderSaveRaceTest {
                         + "); keep.meta.json was never written.");
     }
 
+    /** A sidecar that cannot even be read was never written either: it is named, not left out. */
+    @Test
+    void aSidecarThatCannotBeReadIsSaidToBeNeverWritten() throws Exception {
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        on("py", () -> {
+            Files.delete(target.resolve("keep.meta.json"));
+            // write-only in sysfs: the kernel refuses a read, root's included
+            Files.createSymbolicLink(target.resolve("keep.meta.json"), Path.of("/sys/bus/platform/drivers_probe"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("keep.meta.json was never written, and keep.py was put back.");
+        assertThat(target.resolve("keep.py")).hasContent("result='old'");
+    }
+
+    /** A new script's undo removes its file: the message says removed, not put back. */
+    @Test
+    void aNewScriptsUndoIsSaidToRemoveItAgain() throws Exception {
+        on("py", () -> Files.createDirectories(target.resolve("fresh.meta.json").resolve("in-the-way")));
+        assertThatThrownBy(() -> repo.saveScript("fresh", "result=1", "", "me", "", "1.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("fresh.meta.json was never written, and fresh.py was removed again.");
+        assertThat(target.resolve("fresh.py")).doesNotExist();
+    }
+
+    /** The undo cannot write a file that already holds its old content again. */
+    @Test
+    void aFileTheUndoCannotWriteThatHoldsItsOldContentIsSaidToBeAsItWas() throws Exception {
+        String old = Files.readString(UNWRITABLE);   // so the file the undo cannot open reads as it did before the save
+        repo.saveScript("keep", old, "", "me", "", "1.0", "");
+        on("py", () -> {
+            replaceWithUnwritable("keep.meta.json");
+            replaceWithUnwritable("keep.py");
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("putting back what it wrote failed too: keep.py as it was before (in " + target + ")");
+    }
+
+    /** A case-only rename whose write fails gives the script and its folder their old spellings back. */
+    @Test
+    void aFailedCaseOnlyRenameKeepsTheOldSpellings() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        on("py", () -> {
+            Path meta = target.resolve("Alpha").resolve("Report.meta.json");
+            Files.delete(meta);
+            Files.createDirectories(meta.resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("Report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class);
+        assertThat(entries(target)).containsExactly("alpha");
+        assertThat(entries(target.resolve("alpha"))).containsExactly("report.meta.json", "report.py");
+        assertThat(target.resolve("alpha").resolve("report.py")).hasContent("result='old'");
+    }
+
+    private static java.util.List<String> entries(Path folder) throws IOException {
+        try (var list = Files.list(folder)) {
+            return list.map(p -> p.getFileName().toString()).sorted().collect(java.util.stream.Collectors.toList());
+        }
+    }
+
     /** r14 3, probe N2: only the script's own folder renamed, by path: the message names that folder, and the cause. */
     @Test
     void withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged() throws Exception {

@@ -3,13 +3,13 @@ package com.gaskony.python3.gateway;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadInfo;
 import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +20,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * it waits, then sees what the first wrote and is refused; without it, it finishes inside the first one's window and both
  * succeed.
  */
-@Timeout(60)
 class ScriptSaveCollisionTest {
 
     @TempDir Path dir;
@@ -57,7 +56,10 @@ class ScriptSaveCollisionTest {
         void run() throws Exception;
     }
 
-    /** Starts {@code save} on another thread, and returns once it waits for the repository's lock or has finished. */
+    /**
+     * Starts {@code save} on another thread, and returns once it has finished or waits for the repository's lock while this
+     * thread, the first save's, holds it.
+     */
     private void startSecond(Save save) {
         second = new Thread(() -> {
             try {
@@ -66,16 +68,21 @@ class ScriptSaveCollisionTest {
                 secondFailed.set(t);
             }
         });
+        long first = Thread.currentThread().getId();
         second.start();
-        while (second.getState() != Thread.State.TERMINATED && !waitsForTheRepository(second)) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (second.getState() != Thread.State.TERMINATED && !waitsFor(second, first)) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("the second call neither finished nor waited for the first one's lock");
+            }
             Thread.onSpinWait();
         }
     }
 
-    private boolean waitsForTheRepository(Thread t) {
+    private boolean waitsFor(Thread t, long owner) {
         ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(t.getId());
         return info != null && info.getThreadState() == Thread.State.BLOCKED && info.getLockInfo() != null
-                && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(repo);
+                && info.getLockInfo().getIdentityHashCode() == System.identityHashCode(repo) && info.getLockOwnerId() == owner;
     }
 
     private Throwable secondOutcome() throws InterruptedException {
@@ -103,6 +110,25 @@ class ScriptSaveCollisionTest {
 
         assertThat(secondOutcome()).isInstanceOf(ScriptConflictException.class).hasMessageContaining("changed by someone else");
         assertThat(repo.loadScriptByPath("F/shared").getCode()).as("the winner's code").isEqualTo("result=1");
+    }
+
+    /** A delete that empties its folder, and a save into that folder at the same moment. */
+    @Test
+    void aSaveIntoTheFolderADeleteIsEmptyingWaitsForTheDelete() throws Exception {
+        repo.saveScript("gone", "result=1", "", "me", "F", "1.0", "");
+        repo.setSaveStepHookForTesting(step -> {
+            if (!step.equals("emptying")) {
+                return;   // "emptying": the delete has removed the files and is about to remove the folder
+            }
+            repo.setSaveStepHookForTesting(null);
+            startSecond(() -> repo.saveScript("kept", "result=2", "", "me", "F", "1.0", ""));
+        });
+
+        assertThat(repo.deleteScript("F/gone")).isTrue();
+
+        assertThat(secondOutcome()).isNull();
+        assertThat(repo.loadScriptByPath("F/kept")).isNotNull();
+        assertThat(repo.loadScriptByPath("F/gone")).isNull();
     }
 
     @Test

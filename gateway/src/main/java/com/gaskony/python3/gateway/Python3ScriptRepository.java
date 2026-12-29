@@ -35,6 +35,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -290,11 +291,12 @@ public class Python3ScriptRepository {
 
         Path dir = resolveFolder(cleanFolder);
         requireNoLinkedFolder(dir);
+        boolean folderRenamed = false;
         if (caseRename) {
             // A folder is one folder whatever its case, so a case-only change of the folder renames the folder itself, with
             // everything in it (other scripts, files that are not scripts), through a temporary name so it also happens on a
             // case-insensitive file system. Done before the new spelling is created, so a refused rename leaves no folder.
-            renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
+            folderRenamed = renameFolderCase(normalizeFolder(atDest.getFolderPath()), cleanFolder);
         }
         createBelowRoot(dir);
         saveStep("folders");
@@ -341,9 +343,16 @@ public class Python3ScriptRepository {
                 reloadFromDisk();
                 throw e;   // the old copy is already gone: the new one must stay
             } catch (IOException e) {
+                boolean undone = folder == null || folder.restore();
+                // a case-only rename is part of the save: once the content is back, so are the old spellings (never in a
+                // folder swapped in at this path)
+                if (caseRename && undone && (folder == null ? Files.isDirectory(dir) : folder.isAt(dir))) {
+                    undoCaseRename(atDest, dir, pyFile, metaFile, folderRenamed ? cleanFolder : null);
+                }
+                if (folder != null || caseRename) {
+                    reloadFromDisk();   // the index shows what is on disk now
+                }
                 if (folder != null) {
-                    boolean undone = folder.restore();
-                    reloadFromDisk();
                     if (!undone && folder.swapped()) {
                         // the folder written is the one that changed: the root may not have
                         throw new IOException("The save was refused (the folder " + dir + " changed while saving), and what"
@@ -360,8 +369,9 @@ public class Python3ScriptRepository {
                     }
                     if (!unwritten.isEmpty() && !(e instanceof NoSuchFileException)) {
                         // a file the save could not open for writing: say so, so nobody goes looking for half of it
-                        throw new IOException("The save failed (" + e + "): " + unwritten + (folder.written().isEmpty()
-                            ? "." : ", and " + String.join(", ", folder.written()) + " was put back."), e);
+                        String undoneFiles = folder.undoneText();
+                        throw new IOException("The save failed (" + e + "): " + unwritten
+                            + (undoneFiles.isEmpty() ? "." : ", and " + undoneFiles + "."), e);
                     }
                 }
                 if (e instanceof NoSuchFileException) {
@@ -479,6 +489,8 @@ public class Python3ScriptRepository {
         private final Map<String, byte[]> before = new LinkedHashMap<>();
         /** What the save meant each file it opened for writing to hold; a file not here was never written. */
         private final Map<String, byte[]> wrote = new LinkedHashMap<>();
+        /** Every name the save went to write, noted before the file is read: one that cannot be read is here too. */
+        private final Set<String> attempted = new LinkedHashSet<>();
         private final List<String> left = new ArrayList<>();
         private boolean swapped;
 
@@ -512,11 +524,18 @@ public class Python3ScriptRepository {
             return new ArrayList<>(wrote.keySet());
         }
 
-        /** The files the save went to write and could not open. */
+        /** The files the save went to write and could not read or open. */
         List<String> neverWritten() {
-            List<String> names = new ArrayList<>(before.keySet());
+            List<String> names = new ArrayList<>(attempted);
             names.removeAll(wrote.keySet());
             return names;
+        }
+
+        /** What an undo that worked did with each file written: a new one removed, an existing one put back. */
+        String undoneText() {
+            return wrote.keySet().stream()
+                    .map(name -> name + (before.get(name) == null ? " was removed again" : " was put back"))
+                    .collect(Collectors.joining(", "));
         }
 
         /** What a file the undo could not put back holds now, as far as reading it tells. */
@@ -580,6 +599,7 @@ public class Python3ScriptRepository {
 
         void write(String name, byte[] data) throws IOException {
             requireStillHere();
+            attempted.add(name);
             if (!before.containsKey(name)) {
                 before.put(name, read(name));
             }
@@ -666,7 +686,7 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** Test seam: runs on the saving thread at each step of a save's writes ("folders", "py", "meta", and "moved" for a move). */
+    /** Test seam: runs on the saving thread at each step of a save's writes ("folders", "py", "meta"; for a move "checked" and "moved"; "emptying" before a move or a delete removes an emptied folder). */
     private volatile java.util.function.Consumer<String> saveStepHook;
 
     void setSaveStepHookForTesting(java.util.function.Consumer<String> hook) {
@@ -807,10 +827,11 @@ public class Python3ScriptRepository {
      * file system holding both), the old one's entries are moved in, and anything that would clash is refused before
      * anything moves.
      */
-    private void renameFolderCase(String oldFolder, String newFolder) throws IOException {
+    private boolean renameFolderCase(String oldFolder, String newFolder) throws IOException {
         if (oldFolder.equals(newFolder) || oldFolder.isEmpty()) {
-            return;
+            return false;
         }
+        boolean merged = false;
         String[] o = oldFolder.split("/");
         String[] n = newFolder.split("/");
         checkFolderCaseRename(o, n);
@@ -826,9 +847,27 @@ public class Python3ScriptRepository {
                     Files.move(tmp, to);
                 } else {
                     mergeInto(from, to);
+                    merged = true;
                 }
             }
             parent = to;
+        }
+        return !merged;   // two folders made into one cannot be told apart again, so that is not renamed back
+    }
+
+    /**
+     * Gives a refused case-only rename its old spellings back: the script's two files, then ({@code renamedFolder} not null)
+     * the folder. What cannot be renamed back is logged, and the save's own refusal is what the caller sees.
+     */
+    private void undoCaseRename(SavedScript was, Path dir, Path pyFile, Path metaFile, String renamedFolder) {
+        try {
+            moveCaseOnly(pyFile, dir.resolve(fileBase(was.getName()) + PY_EXT));
+            moveCaseOnly(metaFile, dir.resolve(fileBase(was.getName()) + META_EXT));
+            if (renamedFolder != null) {
+                renameFolderCase(renamedFolder, normalizeFolder(was.getFolderPath()));
+            }
+        } catch (IOException | ScriptConflictException e) {
+            logger.warn("A refused save could not give '{}' its old spelling back: {}", was.getName(), e.toString());
         }
     }
 

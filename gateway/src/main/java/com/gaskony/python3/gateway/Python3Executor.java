@@ -103,6 +103,43 @@ public class Python3Executor {
     private volatile boolean draining = false;
 
     /**
+     * Where each process gets a Jedi cache folder of its own; null uses the system's temporary folder. Processes must not
+     * share one: parso writes a cache file in place, and another process could read it half written.
+     */
+    private static volatile Path cacheRoot;
+
+    /** This process's Jedi cache folder, removed with the process. */
+    private Path cacheDir;
+
+    /** Set by the gateway to a folder in the module's data area. What an earlier run left there is removed. */
+    static void setCacheRoot(Path root) {
+        if (root != null) {
+            deleteTree(root);
+        }
+        cacheRoot = root;
+    }
+
+    private static Path newCacheDir() throws IOException {
+        Path root = cacheRoot;
+        return root == null ? Files.createTempDirectory("python3-jedi-")
+                : Files.createTempDirectory(Files.createDirectories(root), "p-");
+    }
+
+    private static void deleteTree(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (var walk = Files.walk(root)) {
+            var deepestFirst = walk.sorted(java.util.Comparator.reverseOrder()).iterator();
+            while (deepestFirst.hasNext()) {
+                Files.deleteIfExists(deepestFirst.next());
+            }
+        } catch (IOException | java.io.UncheckedIOException e) {
+            logger.debug("Could not remove {}: {}", root, e.toString());
+        }
+    }
+
+    /**
      * Create a new Python3Executor.
      *
      * <p>v4.1.0: dropped the {@code (resourceLimits, inputValidator, auditLogger)} overload.
@@ -152,6 +189,8 @@ public class Python3Executor {
 
         // Set environment
         pb.environment().put("PYTHONIOENCODING", "utf-8");
+        cacheDir = newCacheDir();
+        pb.environment().put("PYTHON3_JEDI_CACHE", cacheDir.toString());
 
         // Pass virtual environment path if configured
         // This tells Python to use the venv's site-packages
@@ -571,6 +610,7 @@ public class Python3Executor {
                 stderrDrainThread.interrupt();
             }
             closeStreams();
+            deleteTree(cacheDir);
         }
 
         logger.info("Python 3 process shutdown complete");

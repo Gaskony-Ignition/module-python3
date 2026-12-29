@@ -12,19 +12,26 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 ## [5.0.2] - 29/12/2026
 ### Fixed
 - **A failed save says what happened to each file (GAS-639).** A file the save could not open was reported as "left as
-  written". It is now said to be never written, and no undo of it is attempted. When an undo does fail, each file is given as
-  left as written, as it was before, or in an unknown state.
+  written". A file the save could not read or open is now said to be never written, and no undo of it is attempted; a new
+  script's file is said to be removed again, an existing one's put back. When an undo does fail, each file is given as left as
+  written, as it was before, or in an unknown state.
+- **A refused case-only rename keeps the old spellings.** When a write failed after `report` had been renamed to `Report` (or
+  its folder's case changed), the old content came back under the new name. The names come back too.
+- **Code completion no longer stops working after a damaged cache file.** All the Python processes shared one cache, so one
+  could read a file another had only half written, and a half-written file then failed every completion that needed it
+  (`EOFError: Ran out of input`). Each process now has its own cache folder in the module's data folder, and a damaged cache
+  is cleared and rebuilt.
 
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their
   client container from the gateway image under test, and `docs/TESTING.md` lists both on 2027.2.0-beta4 with the signed
-  2027 file, so the release gate asks for them. Neither has been run yet. The inventory's count is corrected.
+  2027 file, so the release gate asks for them. The inventory's count is corrected.
 - **Test suites only: live tests for the scripts folder (GAS-639).** Links, swaps, replacements and the legacy `index.json`
-  migration, which only unit tests covered, now have live tests too (not yet run). `Live2027` is named on every `Live` row, so
+  migration, which only unit tests covered, now have live tests too. `Live2027` is named on every `Live` row, so
   the release gate requires it. Unreadable folders, failed saves and moves that cannot clear the
-  old copy have live tests too (not yet run). Two saves at once, and a save against the folder swap, are listed as properties
+  old copy have live tests too. Two saves at once, and a save against the folder swap, are listed as properties
   proved by unit tests, and the two-saves tests force the collision every time. So is a folder inside the tree
-  changed by something else while a save is writing. The inventory has 185 actions, all with a live test named.
+  changed by something else while a save is writing. The inventory has 186 actions, all with a live test named.
 
 ## [5.0.1] - 25/12/2026
 ### Added

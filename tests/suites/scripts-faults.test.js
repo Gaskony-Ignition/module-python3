@@ -20,9 +20,12 @@ const mine = async () => (await s.listing()).filter((n) => n.startsWith('Faults/
 const save = (folderPath, name, code, more = {}) => s.saved({ name, code, folderPath, ...more });
 test.before(async () => { s = await session(); });
 test.after(async () => {
-  root(`rm -rf ${F}`);
-  await env.waitFor(async () => (await mine()).length === 0, 'the Faults scripts gone from the list');
-  await s.browser.close();
+  try {
+    root(`rm -rf ${F}`);
+    await env.waitFor(async () => (await mine()).length === 0, 'the Faults scripts gone from the list');
+  } finally {
+    await s.browser.close();
+  }
 });
 
 test('a folder the gateway cannot read is left out, the rest is kept and saved, and its scripts are back once it can be read', async () => {
@@ -66,7 +69,8 @@ test('a scripts folder the gateway cannot list: a save says it cannot be listed,
 test('a save whose second file cannot be written is undone, and no new script is left', async () => {
   await save('Faults/Undo', 'other', 'result = 1');
   sh(`mkdir -p ${F}/Undo/blocked.meta.json/in-the-way`);   // a folder where the sidecar goes
-  await s.refused({ name: 'blocked', code: 'result = 2', folderPath: 'Faults/Undo' }, /Is a directory/);
+  await s.refused({ name: 'blocked', code: 'result = 2', folderPath: 'Faults/Undo' },
+    /Is a directory\): blocked\.meta\.json was never written, and blocked\.py was removed again\./);
   assert.equal(env.readFile(`${F}/Undo/blocked.py`), null, 'the .py written before the failure was left');
   assert.ok(!(await mine()).includes('Faults/Undo/blocked'));
 });
@@ -98,7 +102,7 @@ test('a save whose undo fails too says the file it could not put back is left as
     sh(`touch ${dir}/probe`);
     fails(`rm ${dir}/probe`);
     await s.refused({ name: 'stuck', code: 'result = 2', folderPath: 'Faults/Split' },
-      /putting back what it wrote failed too: stuck\.py left as written \(in \S*Faults\/Split\)/);
+      /putting back what it wrote failed too: stuck\.py left as written \(in \S*Faults\/Split\); stuck\.meta\.json was never written\./);
     assert.equal(env.readFile(`${dir}/stuck.py`), 'result = 2', 'the file the message names does not hold what was saved');
   } finally {
     attr('-a');

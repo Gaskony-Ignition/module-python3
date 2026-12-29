@@ -92,6 +92,10 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         // Load configuration
         loadConfiguration();
 
+        // Each Python process keeps its Jedi cache in a folder of its own here, not in the gateway user's home
+        Python3Executor.setCacheRoot(
+                context.getSystemManager().getDataDir().toPath().resolve("python3-integration").resolve("jedi-cache"));
+
         // Initialize distribution manager
         distributionManager = new PythonDistributionManager(
                 context.getSystemManager().getDataDir().toPath().resolve("python3-integration"),

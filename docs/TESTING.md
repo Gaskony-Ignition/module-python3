@@ -42,8 +42,7 @@ Live runs in Live2027 as well.
 Designer2027 and Vision2027 are `tests/designer.js` and `tests/vision.js`, the same checks, on 2027.2.0-beta4 with the 2027
 file: the Designer and Vision client container is built from the image `IGNITION_IMAGE` names (`py3-designer:<tag>`), so its
 launch client and Java runtime are that gateway's. Vision2027 needs a JDK 25 or later on the PATH (the gateway's jars, which
-`tests/vision-rpc` is built against, are Java 25 class files). **Neither has been run yet**, so no 2027 file up to 5.0.1 has
-had a Designer or Vision client check.
+`tests/vision-rpc` is built against, are Java 25 class files).
 
 `node tests/refusal.js` installs the 2027 file on 8.3.10, and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/refusal.js`
 the 8.3 file on 2027 (`PY3_MODL` for a signed file, which must be the other version's). Each passes (exit 0) only if the module is not
@@ -56,7 +55,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 113 tests (main gateway 105, offline 3, download 5; the seventeen on the scripts folder, its faults and the legacy migration have not been run yet). Unit 719 (715 measured, none skipped as root or as an ordinary user, see CODE_COVERAGE.md; the four more are two in `ScriptSaveCollisionTest` and two in `ScriptsFolderSaveRaceTest`, not run yet). Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 114 tests (main gateway 106, offline 3, download 5). Unit 726. Web 53. Rig 8. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -129,9 +128,9 @@ for a caller that means it (an author role). Every button and menu item that cou
 
 ## Action inventory
 
-185 actions, one row each, all with a live test named. Nine rows also name unit tests:
+186 actions, one row each, all with a live test named. Ten rows also name unit tests:
 the file watcher, the four on scripts folder links and swaps, the three on unreadable folders, failed saves and moves,
-and the legacy `index.json` migration. A covered row names the test file.
+the legacy `index.json` migration and the completion cache. A covered row names the test file.
 
 | Action | Surface | Test | Suite |
 | --- | --- | --- | --- |
@@ -312,10 +311,11 @@ and the legacy `index.json` migration. A covered row names the test file.
 | Scripts link chains no watch reports (the target's parent removed and made again; a link in the middle of the target's path re-pointed), a folder link pointing inside the tree (refused, message says only that it is a link), a scripts link to a file (one warning, a save refused clearly, picked up once it is a folder) | Background job, Script save | `tests/suites/scripts-folder.test.js` "scripts link chains", "a save into a folder of the tree that is a link" (the one warning in the log: unit only); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderLinkChainTest.java` | Live, Live2027, Unit |
 | Scripts folder changes that keep its real path or only the tick sees (a linked target swapped in by two renames; an empty target removed and made again; the tick under steady events beside the scripts folder; a plain scripts folder replaced by a file, a save refused clearly; a tick's pass seen by the pass hook; a missing plain scripts folder made by a save; the "replaced by another folder" log line only for another folder) | Background job, Script save | `tests/suites/scripts-folder.test.js` "scripts folder swapped or replaced" (unit only: steady events, the pass hook, the log line); `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSwapTest.java` | Live, Live2027, Unit |
 | A scripts folder or a folder in it that the gateway cannot read (a subfolder is left out and the rest listed and saved, its scripts back once readable; with the scripts folder unlistable, a save, new or existing, is written and says it cannot be listed, and the scripts already listed stay) | Script save, Background job | `tests/suites/scripts-faults.test.js` "cannot read" and "cannot list"; `gateway/src/test/java/com/gaskony/python3/gateway/ScriptScanUnreadableTest.java` | Live, Live2027, Unit |
-| A save that fails part-way (a new script's `.py` removed again; an existing one's put back, and a file that could not be opened said to be never written; when the undo fails too, the message names each file not put back and whether it is left as written or in an unknown state) | Script save | `tests/suites/scripts-faults.test.js` "second file cannot be written", "cannot be opened" and "undo fails too"; `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSaveRaceTest.java` (unit only: the unknown state, and with no file key, as on Windows) | Live, Live2027, Unit |
+| A save that fails part-way (a new script's `.py` removed again; an existing one's put back, and a file that could not be read or opened said to be never written; when the undo fails too, the message names each file not put back and whether it is left as written, as it was before or in an unknown state; a case-only rename keeps the old spellings) | Script save | `tests/suites/scripts-faults.test.js` "second file cannot be written", "cannot be opened" and "undo fails too"; `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSaveRaceTest.java` (unit only: an unreadable sidecar, the as-it-was and unknown states, the case-only rename, and with no file key, as on Windows) | Live, Live2027, Unit |
 | A move whose old copy cannot be cleared away (old sidecar not removable: the new copy is kept and the message says what to remove; old folder not removable: the move stands) | Script save | `tests/suites/scripts-faults.test.js` "old sidecar" and "old folder"; `gateway/src/test/java/com/gaskony/python3/gateway/ScriptsFolderSaveRaceTest.java` | Live, Live2027, Unit |
 | The legacy `index.json` migration refuses a linked folder, keeps it aside and does not migrate again, and writes nothing when its archive move fails, refuses an empty entry, one whose sidecar or .py write fails (part-way included), one of the wrong JSON type and a second with the same name, with nothing left behind and no empty refused list, and finishes a .py a cut-short start left without ever truncating it; on the recovery re-run, and against a .py already there, refuses an entry differing only by case; puts entries in folders differing only by case into one folder; the same case checks on a case-insensitive file system (Jimfs, Windows rules); a folder chosen over a file, or a real folder over a link, differing only by case and listed before it, and the exact spelling first | Background job | `tests/suites-download/scripts-restart.test.js` "a legacy index.json is migrated" and `tests/suites/zz-casefold-migration.test.js` (live: the migration, the linked folder, the clashing and cut-short entries, the case-insensitive folder; unit only: every case that injects a failure or a change at a step of the migration, the failed archive move, the recovery re-run); `gateway/src/test/java/com/gaskony/python3/gateway/LegacyIndexMigrationLinkTest.java`, `gateway/src/test/java/com/gaskony/python3/gateway/MigrationCaseInsensitiveTest.java` | Live, Live2027, Unit |
 | Deferred startup: pool spawn and Jedi auto-install | Background job | `tests/suites/rest.test.js` (completions on a fresh gateway) | Live, Live2027 |
+| Completion cache (a folder per Python process in the module's data folder, removed with the process; a cache file cut short is dropped and rebuilt) | Background job | `tests/suites/completions-cache.test.js`; `gateway/src/test/java/com/gaskony/python3/gateway/ParserCacheTest.java` | Live, Live2027, Unit |
 | Audit log writer (one JSON object per line) | Background job | `tests/suites/project-scripts.test.js` | Live, Live2027 |
 | Installed Python's pool starts on install, stops on uninstall; default unchanged after restart | Background job | `tests/suites/rest.test.js`; `tests/suites-download/restart.test.js` | Live, Live2027 |
 | CSRF token expiry (refused after `ignition.python3.csrf.expiry.seconds`, removed by the cleanup) | Background job | `tests/suites-download/csrf-expiry.test.js` | Live, Live2027 |
@@ -328,7 +328,7 @@ every time, with a hook at the exact step. All are under `gateway/src/test/java/
 
 | Property | Tests |
 | --- | --- |
-| Two saves at once give one winner and one refusal: two creates of one script, two editors saving over the same version, two names differing only by case | `ScriptSaveCollisionTest.java` |
+| Two saves at once give one winner and one refusal: two creates of one script, two editors saving over the same version, two names differing only by case. A save into the folder a delete is emptying waits for the delete | `ScriptSaveCollisionTest.java` |
 | A save while the scripts link's target is renamed away, or swapped by two renames, at each step of its writes, is refused: no stray target made, nothing split or half-written left, the folder swapped in not touched, a move's old copy removed only in the tree written, and a late refusal says the move was done. Without a directory handle (macOS) or a file key (Windows) the folder swapped in is neither written into nor undone, and the message says where files were left | `ScriptsFolderSaveRaceTest.java`; `ScriptsFolderSwapTest.java` (`aSaveDuringATwoRenameSwapMakesNoStrayTarget`) |
 | Something else removes the save's folder between two of its writes: the write-back finds nothing, which is not an undo, and the caller is told which file | `ScriptsFolderSaveRaceTest.java` (`aWriteBackThatFindsNothingIsNotCountedAsUndone`) |
 | Something else renames the save's folder between two of its writes, without a directory handle: the message names that folder, not the scripts folder | `ScriptsFolderSaveRaceTest.java` (`withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged`) |

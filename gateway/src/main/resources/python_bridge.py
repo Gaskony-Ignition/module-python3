@@ -12,6 +12,8 @@ import io
 import contextlib
 import os
 import ast
+import pickle
+import shutil
 from typing import Any, Dict
 
 # Resource limits (configured via environment variables)
@@ -39,6 +41,17 @@ def arm_cpu_limit():
         resource.setrlimit(resource.RLIMIT_CPU, (now + MAX_CPU_SECONDS, resource.RLIM_INFINITY))
     except (ImportError, ValueError, OSError):
         pass  # Windows uses a Job Object below; nothing to arm per request
+
+
+# This process's own Jedi cache folder, made by the gateway: a shared one let a process read another's half-written file.
+JEDI_CACHE_DIR = os.environ.get('PYTHON3_JEDI_CACHE')
+
+
+def clear_parser_cache(jedi):
+    """Drop everything parso has cached, in memory and on disk."""
+    import parso.cache
+    parso.cache.parser_cache.clear()
+    shutil.rmtree(jedi.settings.cache_directory, ignore_errors=True)
 
 
 def refresh_user_site():
@@ -410,58 +423,15 @@ class PythonBridge:
                     }
                 }
 
-            # Create Jedi script for analysis
-            script = jedi.Script(code, path='<stdin>')
-
-            # Get completions at cursor position (Jedi uses 1-based line numbers)
-            completions = script.complete(line, column)
-
-            # Format completion results
-            completion_list = []
-            for completion in completions[:50]:  # Limit to 50 results
-                try:
-                    completion_item = {
-                        'text': completion.name,
-                        'type': completion.type,  # 'function', 'class', 'module', 'keyword', etc.
-                        'complete': completion.complete,  # Full completion text
-                    }
-
-                    # Add description if available
-                    try:
-                        if completion.docstring():
-                            # Extract first line of docstring for summary
-                            doc_lines = completion.docstring().split('\n')
-                            summary = doc_lines[0] if doc_lines else ''
-                            completion_item['description'] = summary[:100]  # Limit description
-                            completion_item['docstring'] = completion.docstring()[:500]  # Full docstring (limited)
-                    except Exception:
-                        pass
-
-                    # Add function signature if available
-                    try:
-                        if completion.type in ('function', 'class'):
-                            signatures = completion.get_signatures()
-                            if signatures:
-                                sig = signatures[0]
-                                params = []
-                                for param in sig.params:
-                                    param_str = param.name
-                                    if param.infer_default():
-                                        try:
-                                            default_val = str(param.infer_default()[0].name)
-                                            param_str += f'={default_val}'
-                                        except Exception:
-                                            pass
-                                    params.append(param_str)
-                                completion_item['signature'] = f"{completion.name}({', '.join(params)})"
-                    except Exception:
-                        pass
-
-                    completion_list.append(completion_item)
-
-                except Exception:
-                    # Skip this completion if there's an error
-                    continue
+            if JEDI_CACHE_DIR:
+                jedi.settings.cache_directory = JEDI_CACHE_DIR
+            try:
+                completion_list = self._complete(jedi, code, line, column)
+            except (EOFError, pickle.UnpicklingError):
+                # parso expects a cache file to be whole or missing: one cut short (a writer killed, a full disk) failed
+                # every later load. Drop the cache and parse again, once.
+                clear_parser_cache(jedi)
+                completion_list = self._complete(jedi, code, line, column)
 
             return {
                 'success': True,
@@ -477,6 +447,64 @@ class PythonBridge:
                 'error': f"{type(e).__name__}: {str(e)}",  # Include exception type
                 'traceback': traceback.format_exc()
             }
+
+    def _complete(self, jedi, code: str, line: int, column: int) -> list:
+        # Create Jedi script for analysis
+        script = jedi.Script(code, path='<stdin>')
+
+        # Get completions at cursor position (Jedi uses 1-based line numbers)
+        completions = script.complete(line, column)
+
+        # Format completion results
+        completion_list = []
+        for completion in completions[:50]:  # Limit to 50 results
+            try:
+                completion_item = {
+                    'text': completion.name,
+                    'type': completion.type,  # 'function', 'class', 'module', 'keyword', etc.
+                    'complete': completion.complete,  # Full completion text
+                }
+
+                # Add description if available
+                try:
+                    if completion.docstring():
+                        # Extract first line of docstring for summary
+                        doc_lines = completion.docstring().split('\n')
+                        summary = doc_lines[0] if doc_lines else ''
+                        completion_item['description'] = summary[:100]  # Limit description
+                        completion_item['docstring'] = completion.docstring()[:500]  # Full docstring (limited)
+                except Exception:
+                    pass
+
+                # Add function signature if available
+                try:
+                    if completion.type in ('function', 'class'):
+                        signatures = completion.get_signatures()
+                        if signatures:
+                            sig = signatures[0]
+                            params = []
+                            for param in sig.params:
+                                param_str = param.name
+                                if param.infer_default():
+                                    try:
+                                        default_val = str(param.infer_default()[0].name)
+                                        param_str += f'={default_val}'
+                                    except Exception:
+                                        pass
+                                params.append(param_str)
+                            completion_item['signature'] = f"{completion.name}({', '.join(params)})"
+                except Exception:
+                    pass
+
+                completion_list.append(completion_item)
+
+            except (EOFError, pickle.UnpicklingError):
+                raise  # a cut-short cache file: the caller clears the cache
+            except Exception:
+                # Skip this completion if there's an error
+                continue
+
+        return completion_list
 
     # REMOVED in v2.9.0: execute_shell() method (SECURITY FIX: HIGH-02)
     # Arbitrary shell command execution with shell=True was a critical security vulnerability.
