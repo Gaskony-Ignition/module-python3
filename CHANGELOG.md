@@ -11,10 +11,11 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their
   client container from the gateway image under test, and `docs/TESTING.md` lists both on 2027.2.0-beta4 with the signed
-  2027 file, so the release gate asks for them. Neither has been run yet. The inventory's count is corrected to 182 actions.
+  2027 file, so the release gate asks for them. Neither has been run yet. The inventory's count is corrected.
 - **Test suites only: live tests for the scripts folder (GAS-639).** Links, swaps, replacements and the legacy `index.json`
   migration, which only unit tests covered, now have live tests too (not yet run). `Live2027` is named on every `Live` row, so
-  the release gate requires it.
+  the release gate requires it. A save that races a change or hits a fault part-way has no live test: it is now its own
+  inventory row (183 actions), marked uncovered, which the release gate fails on.
 
 ## [5.0.1] - 25/12/2026
 ### Added

@@ -18,9 +18,13 @@ const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const { withGateway, tmp } = require('./rig');
+const { withGateway, tmp, IMAGE, is2027 } = require('./rig');
+const { requireJdk } = require('./lib/jdk');
 const fixture = require('./fixtures/project');
 const dz = require('./designer');
+
+// VisionRpc loads the gateway's own client classes: 2027's are Java 25. Checked here, before a gateway starts.
+requireJdk(is2027(IMAGE) ? 25 : 17);
 
 const E = process.env;
 const C = 'py3-vision';
@@ -148,6 +152,16 @@ function visionRpc(sid, fn, args) {
   assert.equal(r.status, 0, `VisionRpc failed: ${r.stdout}${r.stderr}`);
   return JSON.parse(line);
 }
+// The running gateway's build number, which a Vision client sends to sign in and an older one is refused:
+// the last part of ignition.version in common.jar (8.3.10.2026100610, 2027.2.0.2026121423-beta4).
+function gatewayBuild() {
+  const jar = path.join(tmp(), 'common.jar');
+  run('docker', ['cp', `${GW}:/usr/local/bin/ignition/lib/core/common/common.jar`, jar]);
+  const props = run('unzip', ['-p', jar, 'common.properties']);
+  const m = /^ignition\.version=\d+\.\d+\.\d+\.(\d+)/m.exec(props);
+  assert.ok(m, `no build number in the gateway's common.properties: ${props}`);
+  return m[1];
+}
 // What the Vision client sends to sign in (captured from the real client in this suite): JSON, scope C.
 async function visionPost(route, body, sid) {
   const h = { 'X-Ignition-Scope': 'C', 'Content-Type': 'application/json;charset=UTF-8' };
@@ -176,7 +190,7 @@ test('a Vision client that has not signed in cannot call system.python3.callScri
   const madeUp = visionRpc('notASession', 'callScript', add);
   assert.equal(madeUp.status, 403, JSON.stringify(madeUp)); assert.match(madeUp.error, /Invalid session/);
   // signed in, as the client signs in: callScript runs
-  const q = `build_number=2026100610&timezone_id=Etc%2FUTC&remote_host=127.0.0.1&project_name=${PROJECT}`;
+  const q = `build_number=${gatewayBuild()}&timezone_id=Etc%2FUTC&remote_host=127.0.0.1&project_name=${PROJECT}`;
   const li = await visionPost(`login/classic?${q}`, { username: 'admin', password: state.password });
   const sid = li.json && li.json.data && li.json.data.value && li.json.data.value.sessionId;
   assert.ok(sid, `no session from the Vision sign-in: ${li.status}`);

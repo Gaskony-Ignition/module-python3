@@ -25,12 +25,13 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { withGateway, tmp, IMAGE: GATEWAY_IMAGE } = require('./rig');
+const { withGateway, tmp, IMAGE: GATEWAY_IMAGE, imageTag } = require('./rig');
+const { requireJdk } = require('./lib/jdk');
 const fixture = require('./fixtures/project');
 
 const E = process.env;
 // Built on the gateway's own image, so the launch client and Java runtime are the ones that gateway version ships
-const IMAGE = `py3-designer:${GATEWAY_IMAGE.split(':')[1]}`;
+const IMAGE = `py3-designer:${imageTag(GATEWAY_IMAGE)}`;
 const C = 'py3-designer';
 const GW = 'py3-designer-gw';
 const PROBE_PORT = 47997;
@@ -144,6 +145,7 @@ function startDisplay() {
   for (const t of ['Xvfb', 'xdotool', 'xclip', 'wmctrl', 'javac', 'jar']) {
     if (spawnSync('sh', ['-c', `command -v ${t}`]).status !== 0) throw new Error(`${t} is not installed (the Designer suite needs Xvfb, xdotool, xclip, wmctrl, openbox and a JDK)`);
   }
+  requireJdk(17);
   const x = spawn('Xvfb', [DISPLAY, '-screen', '0', `${1920 * SCALE}x${1080 * SCALE}x24`, '-nolisten', 'tcp'], { stdio: 'ignore', detached: !!E.DZ_KEEP });
   state.procs.push(x);
   return waitFor(() => fs.existsSync(`/tmp/.X11-unix/X${DISPLAY.slice(1)}`), 10000, 'Xvfb').then(() => {
@@ -183,6 +185,10 @@ async function signIn(user, password) {
   const login = await waitWin('^Login');
   const u = (await find(exact(login.title), 'JTextField')).find((c) => c.name === 'designerLogin-usernameField');
   const p = (await find(exact(login.title), 'JPasswordField')).find((c) => c.name === 'designerLogin-passwordField');
+  if (!u || !p) {
+    throw new Error(`the window "${login.title}" has no Designer user name and password fields (designerLogin-usernameField, designerLogin-passwordField): `
+      + 'probably an identity provider sign-in screen, which this suite does not drive (the test gateway must use the classic sign-in)');
+  }
   await tap(u); key('ctrl+a'); type(user);
   await tap(p); type(password);
   key('Return');

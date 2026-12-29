@@ -6,7 +6,8 @@ const notRun = [];
 // Runs node's test runner, shows its output, and records every test it skipped: a skipped test did not
 // run, and must never read as a pass.
 function runTests(args, env) {
-  const r = spawnSync(process.execPath, args, { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'], env });
+  // the reporter is pinned: skips are read from TAP, and Node's default reporter differs between versions and terminals
+  const r = spawnSync(process.execPath, ['--test-reporter=tap', ...args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'], env });
   process.stdout.write(r.stdout);
   for (const m of r.stdout.matchAll(/^ok \d+ - (.*?) # SKIP (.*)$/gm)) notRun.push(`${m[1]} (${m[2]})`);
   return r;
@@ -79,7 +80,7 @@ async function pythonState(url, password) {
     });
   }
   if (notRun.length) {
-    console.log(`\nNOT A RELEASE RUN: ${notRun.length} test(s) were skipped (they need outbound network), so what they check is UNVERIFIED by this run:`);
+    console.log(`\nNOT A RELEASE RUN: ${notRun.length} test(s) were skipped (each line says what it needs), so what they check is UNVERIFIED by this run:`);
     for (const n of notRun) console.log(`  - ${n}`);
   }
   // Third gateway: no Python configured, so the module downloads its own at first start (needs the network; fails without it).

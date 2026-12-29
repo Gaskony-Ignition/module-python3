@@ -37,6 +37,11 @@ const IMAGE = process.env.IGNITION_IMAGE || 'inductiveautomation/ignition:8.3.10
 const HOME = '/usr/local/bin/ignition';
 const MODULE_ID = 'com.gaskony.python3';
 const is2027 = (image) => /:2027\./.test(image);
+// the tag of an image reference: after the last colon of its last path part (an earlier colon is a registry's port)
+const imageTag = (image) => {
+  const last = image.split('@')[0].split('/').pop();
+  return last.includes(':') ? last.slice(last.lastIndexOf(':') + 1) : 'latest';
+};
 // the line a gateway logs when it refuses a module built for another Ignition version
 const REFUSED = /Module "Python 3 Integration" requires Ignition .* is not compatible with Ignition/;
 
@@ -360,4 +365,4 @@ function makeCtx(url, password, name) {
 }
 
 const tmp = () => mkTmp('py3-fx-');
-module.exports = { fingerprintOf, makeTrustStore, withGateway, tmp, REPO, until, status, HOME, MODULE_ID, IMAGE, is2027, REFUSED, sh };
+module.exports = { fingerprintOf, makeTrustStore, withGateway, tmp, REPO, until, status, HOME, MODULE_ID, IMAGE, is2027, imageTag, REFUSED, sh };
