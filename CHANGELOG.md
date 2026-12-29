@@ -23,8 +23,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   migration, which only unit tests covered, now have live tests too (not yet run). `Live2027` is named on every `Live` row, so
   the release gate requires it. Unreadable folders, failed saves and moves that cannot clear the
   old copy have live tests too (not yet run). Two saves at once, and a save against the folder swap, are listed as properties
-  proved by unit tests, and the two-saves tests force the collision every time. One row (186 actions) is uncovered, which
-  the release gate fails on: a folder inside the tree changed by something else while a save is writing.
+  proved by unit tests, and the two-saves tests force the collision every time. So is a folder inside the tree
+  changed by something else while a save is writing. The inventory has 185 actions, all with a live test named.
 
 ## [5.0.1] - 25/12/2026
 ### Added

@@ -23,6 +23,9 @@ code; none has been run. This replaces the tables in the messages of commits `e5
 | `aFileTheSaveCannotOpenIsSaidToBeNeverWritten` | delete 361-365 |
 | `aFailedUndoTellsAFileLeftAsWrittenFromOneNeverWritten` | 527: `return "in an unknown state";` |
 | `aSaveWhoseUndoFailsSaysWhichFilesAreLeft`, `aWriteBackThatFindsNothingIsNotCountedAsUndone` | 641: delete `left.add(...)` |
+| `withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged` | delete 347-352 |
+| `aMoveWhoseOldFolderWasRemovedSaysSo` | delete 414-417 |
+| `aMoveWhoseOldFolderCannotBeRemovedStands` | 437: replace the log line with `throw e;` |
 
 The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 
