@@ -147,33 +147,6 @@ class ScriptIdentityTest {
     }
 
     @Test
-    void twoCallersCreatingTheSameScriptAtOnceGetOneWinnerAndOneRefusal() throws Exception {
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(8);
-        java.util.concurrent.atomic.AtomicInteger won = new java.util.concurrent.atomic.AtomicInteger();
-        java.util.concurrent.atomic.AtomicInteger refused = new java.util.concurrent.atomic.AtomicInteger();
-        var go = new java.util.concurrent.CountDownLatch(1);
-        for (int i = 0; i < 8; i++) {
-            final int n = i;
-            pool.submit(() -> {
-                try {
-                    go.await();
-                    repo.createScript("race", "result=" + n, "", "me", "R", "1.0", "");
-                    won.incrementAndGet();
-                } catch (ScriptConflictException e) {
-                    refused.incrementAndGet();
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            });
-        }
-        go.countDown();
-        pool.shutdown();
-        assertThat(pool.awaitTermination(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
-        assertThat(won.get()).isEqualTo(1);
-        assertThat(refused.get()).isEqualTo(7);
-    }
-
-    @Test
     void aFolderRenamedOnlyInCaseIsMovedNotDuplicated() throws Exception {
         save("one", "Alpha", "result=1");
         save("two", "Alpha/Sub", "result=2");
