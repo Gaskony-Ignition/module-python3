@@ -152,7 +152,7 @@ The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 | Test | Break | Result |
 | --- | --- | --- |
 | data science bundle and `pip check` | Packages 745: delete the line | not run |
-| `web` into a 3.12 default and a second 3.11 | Packages 323: `pythons.subList(pythons.size(), pythons.size())` | not run |
+| `web` into a 3.12 default and a second 3.11 | Packages 323: `pythons.subList(pythons.size(), pythons.size())` | red, 29/12/2026 (c0d245c): the second 3.11 `cannot import requests, charset_normalizer` |
 
 ## Live, the other scripts suites
 
