@@ -21,13 +21,19 @@ async function signIn() {
   return { browser, call, post };
 }
 
+// Only the default is waited for: the Python the module downloaded at first start is listed only while it is the default.
 async function restartedWithDefault(version) {
   await env.restart();
   const s = await signIn();
-  await env.waitFor(async () => {
-    const r = await s.call('GET', '/versions');
-    return r.json && r.json.default === version && r.json.versions.length > 1;
-  }, `Python ${version} as the default after the restart`, 180);
+  try {
+    await env.waitFor(async () => {
+      const r = await s.call('GET', '/versions');
+      return r.json && r.json.default === version;
+    }, `Python ${version} as the default after the restart`, 180);
+  } catch (e) {
+    await s.browser.close();   // an open browser keeps the file running until its 900 s limit
+    throw e;
+  }
   return s;
 }
 
@@ -49,13 +55,16 @@ test('the data science bundle installs on the default Python and pip check is cl
 });
 
 test('the web bundle installs into a 3.12 default and a second 3.11, each with wheels it can load', async () => {
-  const python311 = env.readFile(SAVED_DEFAULT).trim();
+  const firstStart = env.readFile(SAVED_DEFAULT).trim();
   let s = await signIn();
+  let python311 = null;
   try {
     const python312 = (await s.post('/distributions/install', { version: '3.12' })).pythonPath;
     assert.equal(env.exec(`printf %s '${python312}' > ${SAVED_DEFAULT}`).status, 0);
     await s.browser.close();
     s = await restartedWithDefault('3.12');
+    // the second 3.11 is one installed from the Versions page: the one downloaded at first start is not a second Python
+    python311 = (await s.post('/distributions/install', { version: '3.11' })).pythonPath;
 
     const installed = await s.post('/packages/install/web');
     assert.doesNotMatch(installed.message, /could NOT/, installed.message);
@@ -64,7 +73,9 @@ test('the web bundle installs into a 3.12 default and a second 3.11, each with w
 
     await s.post('/packages/uninstall/web');
   } finally {
-    env.exec(`printf %s '${python311}' > ${SAVED_DEFAULT}`);
+    // while 3.12 is the default: the default's version cannot be uninstalled
+    if (python311) await s.post('/distributions/uninstall', { version: '3.11' });
+    env.exec(`printf %s '${firstStart}' > ${SAVED_DEFAULT}`);
     await s.browser.close();
     s = await restartedWithDefault('3.11');
     await s.post('/distributions/uninstall', { version: '3.12' });
