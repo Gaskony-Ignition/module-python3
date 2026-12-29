@@ -34,6 +34,9 @@ python3 download_wheels.py
 
 This will download all wheels specified in `packages.json` for both Windows and Linux platforms.
 
+The gateway serves `packages.json` as the package catalogue, so its `wheels` name the versions bundled here:
+`node --test tests/package-catalog.test.js` fails when they differ.
+
 ### Option 2: Manual Download
 
 Download wheels manually from PyPI:

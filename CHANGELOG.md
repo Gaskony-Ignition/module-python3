@@ -21,6 +21,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   could read a file another had only half written, and a half-written file then failed every completion that needed it
   (`EOFError: Ran out of input`). Each process now has its own cache folder in the module's data folder, and a damaged cache
   is cleared and rebuilt.
+- **The package catalogue names the wheels that are bundled.** Its wheel lists gave older versions (jedi 0.19.2 and parso
+  0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles).
 
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their

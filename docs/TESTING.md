@@ -12,7 +12,7 @@ response body).
 | Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
-| Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js` |
+| Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js tests/package-catalog.test.js` |
 | Designer | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/designer.js` |
 | Vision | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/vision.js` |
 | Designer2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/designer.js` |
@@ -24,7 +24,7 @@ Live: a throwaway Ignition 8.3.10 gateway in Docker with the module installed an
 Unit: JUnit 5, Mockito and AssertJ for the gateway and Designer; needs Java and `python3` on the PATH for the pool tests. `SourceEncodingTest` reads the compiled
 Designer and common classes and fails if a non-ASCII literal (the console's U+25B6 run header) was compiled as U+FFFD, as it is when the build loses its
 UTF-8 source encoding on a host with no UTF-8 locale.
-Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading and its temporary folders, no gateway. Vision: a real
+Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate reading, its temporary folders, and the package catalogue against the bundled wheels, no gateway. Vision: a real
 8.3.10 Vision client of the fixture project, in the Designer suite's container (see below); the same requirements as Designer. Designer: the real 8.3.10 Designer in a
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
 wmctrl and openbox.
@@ -55,7 +55,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 114 tests (main gateway 106, offline 3, download 5). Unit 726. Web 53. Rig 8. Designer 21. Vision 3.
+Counts: Live 114 tests (main gateway 106, offline 3, download 5). Unit 726. Web 53. Rig 11. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -161,7 +161,7 @@ the legacy `index.json` migration and the completion cache. A covered row names 
 | GET /api/v1/scripts/list | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
 | POST /api/v1/scripts/delete/{name} | Gateway REST | `tests/suites/rest.test.js`; `tests/suites/permissions.test.js` | Live, Live2027 |
 | GET /api/v1/scripts/available | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
-| GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
+| GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js`; `tests/package-catalog.test.js` (its wheel list against the bundled files) | Live, Live2027, Rig |
 | GET /api/v1/packages/status | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
 | POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels) | Live, Live2027 |
 | POST /api/v1/packages/uninstall/:name | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |

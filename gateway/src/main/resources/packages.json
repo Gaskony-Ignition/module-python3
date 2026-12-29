@@ -4,8 +4,8 @@
     "description": "Intelligent auto-completion for Python IDE",
     "sizeMb": 1.6,
     "wheels": [
-      "jedi-0.19.2-py2.py3-none-any.whl",
-      "parso-0.8.5-py2.py3-none-any.whl"
+      "jedi-0.20.1-py2.py3-none-any.whl",
+      "parso-0.8.7-py2.py3-none-any.whl"
     ],
     "pipPackages": [
       "jedi",
@@ -21,11 +21,11 @@
     "description": "HTTP library and dependencies for web/API calls",
     "sizeMb": 4.5,
     "wheels": [
-      "requests-2.31.0-py3-none-any.whl",
-      "urllib3-2.1.0-py3-none-any.whl",
-      "certifi-2023.11.17-py3-none-any.whl",
-      "charset_normalizer-3.3.2-py3-none-any.whl",
-      "idna-3.6-py3-none-any.whl"
+      "requests-2.34.2-py3-none-any.whl",
+      "urllib3-2.8.0-py3-none-any.whl",
+      "certifi-2026.11.20-py3-none-any.whl",
+      "charset_normalizer-3.5.3-cp311-cp311-{platform}.whl",
+      "idna-3.20-py3-none-any.whl"
     ],
     "pipPackages": [
       "requests",
@@ -46,20 +46,20 @@
     "description": "Data science stack (numpy, pandas, matplotlib)",
     "sizeMb": 85.0,
     "wheels": [
-      "numpy-1.26.2-cp311-cp311-{platform}.whl",
-      "pandas-2.1.4-cp311-cp311-{platform}.whl",
-      "matplotlib-3.8.2-cp311-cp311-{platform}.whl",
-      "python_dateutil-2.8.2-py2.py3-none-any.whl",
-      "pytz-2023.3.post1-py2.py3-none-any.whl",
-      "six-1.16.0-py2.py3-none-any.whl",
-      "tzdata-2023.4-py2.py3-none-any.whl",
-      "contourpy-1.2.0-cp311-cp311-{platform}.whl",
+      "numpy-2.4.6-cp311-cp311-{platform}.whl",
+      "pandas-3.1.1-cp311-cp311-{platform}.whl",
+      "matplotlib-3.11.2-cp311-cp311-{platform}.whl",
+      "python_dateutil-4.0.0-py3-none-any.whl",
+      "pytz-2026.6-py2.py3-none-any.whl",
+      "six-1.17.0-py2.py3-none-any.whl",
+      "tzdata-2026.6-py2.py3-none-any.whl",
+      "contourpy-1.3.3-cp311-cp311-{platform}.whl",
       "cycler-0.12.1-py3-none-any.whl",
-      "fonttools-4.47.0-cp311-cp311-{platform}.whl",
-      "kiwisolver-1.4.5-cp311-cp311-{platform}.whl",
-      "packaging-23.2-py3-none-any.whl",
-      "pillow-10.1.0-cp311-cp311-{platform}.whl",
-      "pyparsing-3.1.1-py3-none-any.whl"
+      "fonttools-4.68.0-cp311-cp311-{platform}.whl",
+      "kiwisolver-1.5.1-cp311-cp311-{platform}.whl",
+      "packaging-26.4-py3-none-any.whl",
+      "pillow-13.0.0-cp311-cp311-{platform}.whl",
+      "pyparsing-3.3.3-py3-none-any.whl"
     ],
     "pipPackages": [
       "numpy",
