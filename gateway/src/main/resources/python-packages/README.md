@@ -142,10 +142,11 @@ Once wheels are bundled:
 
 The compiled wheels are built for CPython 3.11 on x86-64 Windows and Linux only. Each installed Python is offered the wheels
 whose Python, ABI and platform tags it can load (any version takes the pure Python ones) and takes the rest from PyPI, in the
-same pip run. So **these need internet for the bundles with compiled wheels** (web, datascience): any other Python version, a
+same pip run. When that run goes to PyPI, pip may also take a newer version of a package than the bundled one. A package
+already installed is not upgraded. So **these need internet for the bundles with compiled wheels** (web, datascience): any other Python version, a
 free-threaded or non-CPython build, any other processor or operating system (ARM, macOS), and data science on Linux, whose
-compiled wheels are not bundled. jedi is pure Python and installs anywhere with no internet. After an install `pip check` runs,
-and a conflict it reports fails the install.
+compiled wheels are not bundled. jedi is pure Python and installs anywhere with no internet. `pip check` runs before and
+after an install: a conflict that is new fails it, and one that was already there is a warning.
 
 ## Verification
 

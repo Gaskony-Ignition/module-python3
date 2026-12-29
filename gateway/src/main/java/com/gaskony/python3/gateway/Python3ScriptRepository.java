@@ -187,6 +187,7 @@ public class Python3ScriptRepository {
         }
         refreshScriptsDirectory();
 
+        ScriptFiles.removeOldSaveLeftovers(scriptsDirectory);
         migrateLegacyIndexIfPresent();
         reloadFromDisk();
         startWatcher();
@@ -399,13 +400,13 @@ public class Python3ScriptRepository {
         return saved;
     }
 
-    /** Reloads after a save that failed or moved a script: a failure here must not replace what the caller is told. */
+    /** Reloads after a delete, or a save that failed or moved a script: a failure here must not replace the answer. */
     private void reloadAfterSave() {
         try {
             saveStep("relisting");
             reloadFromDisk();
         } catch (RuntimeException e) {
-            logger.warn("Could not list the scripts after a save: {}", e.toString());
+            logger.warn("Could not list the scripts after a change: {}", e.toString());
         }
     }
 
@@ -648,7 +649,8 @@ public class Python3ScriptRepository {
      * Each move is noted in {@code done} as it happens, so a failure between the two leaves nothing unaccounted for.
      */
     private void moveCaseOnly(Path from, Path to, List<CaseRename> done) throws IOException {
-        if (!Files.exists(from) || from.equals(to)) {
+        // as strings: Windows paths compare ignoring case, and a case-only rename differs in nothing else
+        if (!Files.exists(from) || from.toString().equals(to.toString())) {
             return;
         }
         // on a case-insensitive file system `to` exists because it is `from`: its exact name is not listed in the folder
@@ -948,7 +950,7 @@ public class Python3ScriptRepository {
                 logger.warn("Deleted script '{}', but could not tidy up its folder {}: {}", name, dir, e.toString());
             }
         } finally {
-            reloadFromDisk();
+            reloadAfterSave();
         }
         logger.info("Script deleted: {}", name);
         return true;

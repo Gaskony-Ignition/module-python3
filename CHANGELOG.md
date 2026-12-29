@@ -27,16 +27,22 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   x86-64 Windows and Linux. Each installed Python is now asked what it is, takes the bundled wheels whose Python, ABI and
   platform tags match (any version takes the pure Python ones) and the rest from PyPI. So **any other Python version or
   build, ARM and macOS need internet for a bundle with compiled wheels** (web, data science), as data science on Linux
-  already did.
-- **A bundle no longer downgrades what one of its own packages needs.** Bundled and PyPI packages are resolved in one pip
-  run, then `pip check` runs and a conflict fails the install with its output. A conflict already in that Python's
-  packages fails it too.
+  already did. Online, pip may also take a newer version of a package than the bundled one.
+- **A bundle no longer downgrades what one of its own packages needs, or upgrades what is already installed.** Bundled and
+  PyPI packages are resolved in one pip run. `pip check` runs before and after: a new conflict fails the install with its
+  output, and one already there is a warning.
+- **A pip that hangs is now stopped at its time limit.**
 - **A bundle that fails to install says what happened on each Python.** A second Python it could not be installed into is
   named. Packages left installed by a failed `pip check` are listed, and uninstalling the bundle removes them from the list.
 - **Deleting a script succeeds once its `.py` is gone.** A folder that could not be tidied up afterwards reported the delete
   as failed and left the script listed. It is now a warning in the log; a sidecar file that could not be removed is named.
 - **A save no longer truncates the file it replaces.** It writes beside it and moves the new file over it, so a gateway
-  killed part-way keeps the old content.
+  killed part-way keeps the old content. A file that can be written but not replaced (a read-only folder, a file mounted
+  on its own, a group the gateway cannot give the new file) is still written in place. A replaced file keeps its group and
+  permissions; **its owner becomes the gateway's user, and ACLs and other hard links of the old file do not follow it.**
+  What a killed save leaves beside a file is removed at a start more than an hour later.
+- **A save refused because the folder was swapped no longer writes through a linked script file into the new folder.**
+- **A case-only rename of a script now renames its files on Windows.**
 - **A case-only rename that cannot be fully undone names the file as it was left**, and an unexpected error in the undo no
   longer stops the other names being renamed back.
 - **Stopping the module during Python start-up is not logged as a failure.**

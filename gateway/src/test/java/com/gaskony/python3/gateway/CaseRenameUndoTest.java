@@ -20,6 +20,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class CaseRenameUndoTest {
 
+    /** GAS-639: Windows paths compare ignoring case, which must not skip the rename that differs in nothing else. */
+    @Test
+    void aCaseOnlyRenameRenamesTheFilesUnderWindowsPaths() throws Exception {
+        try (FileSystem fs = Jimfs.newFileSystem(Configuration.windows())) {
+            Path scripts = Files.createDirectories(fs.getPath("C:\\data\\python3-integration\\scripts"));
+            Python3ScriptRepository repo = new Python3ScriptRepository(scripts.getParent());
+            try {
+                repo.saveScript("report", "result='old'", "", "me", "", "1.0", "");
+                int[] moves = new int[1];
+                repo.setSaveStepHookForTesting(step -> {
+                    if (step.equals("case-halfway")) {
+                        moves[0]++;
+                    }
+                });
+                repo.saveScript("Report", "result='new'", "", "me", "", "2.0", "", "report");
+                assertThat(moves[0]).as("both files renamed, through a temporary name").isEqualTo(2);
+                try (var list = Files.list(scripts)) {
+                    assertThat(list.map(p -> p.getFileName().toString()).collect(Collectors.toList()))
+                            .containsExactlyInAnyOrder("Report.py", "Report.meta.json");
+                }
+            } finally {
+                repo.close();
+            }
+        }
+    }
+
     /** GAS-639: an undo that stops between its two moves says the name the file has, not the one it was leaving. */
     @Test
     void anUndoStoppedPartwayNamesTheTemporaryFile() throws Exception {

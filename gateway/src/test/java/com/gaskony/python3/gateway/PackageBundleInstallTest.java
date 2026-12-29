@@ -211,14 +211,102 @@ class PackageBundleInstallTest {
         String python = venv();
         run(python, "-m", "pip", "install", "--no-index", wheel(other, "zdep", "1.0", null).toString(),
                 wheel(other, "zold", "1.0", "zdep<2").toString());
+        wheel(other, "zdep", "2.0", null);
 
-        var manager = real(python, List.of(wheel(bundle, "zdep", "2.0", null)), other, "zdep");
+        var manager = real(python, List.of(wheel(bundle, "znew", "1.0", "zdep>=2")), other, "znew");
         var result = manager.installPackage("web");
 
         assertThat(result.success).isFalse();
         assertThat(result.message).contains("pip check reports a conflict").contains("zold");
-        assertThat(manager.getInstalledPackages()).containsExactly("zdep");
+        assertThat(manager.getInstalledPackages()).containsExactly("znew");
         assertThat(manager.isInstalled("web")).isFalse();
+    }
+
+    /**
+     * What was broken before is not this install's doing, however much pip check says about it: here more than the message
+     * kept for a person, and the install takes one line off the end of it.
+     */
+    @Test
+    void aConflictThatWasThereBeforeIsAWarning() throws Exception {
+        Path bundle = Files.createDirectory(tmp.resolve("bundle"));
+        Path other = Files.createDirectory(tmp.resolve("other"));
+        String python = venv();
+        List<String> broken = new ArrayList<>(List.of(python, "-m", "pip", "install", "--no-index", "--no-deps"));
+        for (int i = 10; i < 30; i++) {
+            broken.add(wheel(other, "zold" + i, "1.0", "zmissing" + i).toString());
+        }
+        run(broken.toArray(String[]::new));
+
+        var manager = real(python, List.of(wheel(bundle, "zmissing29", "1.0", null)), other, "zmissing29");
+        var result = manager.installPackage("web");
+
+        assertThat(result.success).as(result.message).isTrue();
+        assertThat(result.message).contains("Warning").contains("already reported this before")
+                .contains("zmissing10").contains("zmissing28");
+        assertThat(manager.isInstalled("web")).isTrue();
+    }
+
+    @Test
+    void aPackageAlreadyThereIsLeftAlone() throws Exception {
+        Path bundle = Files.createDirectory(tmp.resolve("bundle"));
+        Path other = Files.createDirectory(tmp.resolve("other"));
+        String python = venv();
+        run(python, "-m", "pip", "install", "--no-index", wheel(other, "zdep", "1.0", null).toString());
+        wheel(other, "zdep", "3.0", null);
+
+        var result = real(python, List.of(wheel(bundle, "zdep", "2.0", null)), other, "zdep").installPackage("web");
+
+        assertThat(result.success).as(result.message).isTrue();
+        assertThat(installed(python)).contains("zdep==1.0");
+    }
+
+    @Test
+    void aPipCheckThatCannotBeRunIsNotCalledAConflict() throws Exception {
+        String python = fakePython("py311", "linux-x86_64 cp311-cp311").toString();
+        var manager = new Python3PackageManager(tmp.resolve("data"), python) {
+            @Override
+            PipResult executeProcess(List<String> command, long timeoutSeconds) {
+                return command.contains("check") ? PipResult.notRun("Timed out after 60 seconds") : new PipResult(true, "OK");
+            }
+        };
+        var result = manager.installPackage("web");
+        assertThat(result.success).as(result.message).isTrue();
+        assertThat(result.message).contains("pip check could not be run").contains("Timed out after 60 seconds")
+                .doesNotContain("conflict:");
+    }
+
+    /** The timeout runs while the process does, and everything it printed is kept for the comparison. */
+    @Test
+    void aProcessThatHangsIsStoppedAtItsTimeout() {
+        var manager = new Python3PackageManager(tmp.resolve("data"), "python3");
+        long start = System.nanoTime();
+        var hung = manager.executeProcess(List.of("sh", "-c", "echo waiting; sleep 40"), 1);
+        assertThat(java.time.Duration.ofNanos(System.nanoTime() - start).toSeconds()).isLessThan(20);
+        assertThat(hung.ran).isFalse();
+        assertThat(hung.message).isEqualTo("Timed out after 1 seconds");
+
+        var long_ = manager.executeProcess(List.of("sh", "-c", "yes line | head -n 400; exit 1"), 10);
+        assertThat(long_.ran).isTrue();
+        assertThat(long_.output.lines()).hasSize(400);
+        assertThat(long_.message).hasSizeLessThanOrEqualTo(500);
+    }
+
+    @Test
+    void aStartRemovesWhatAKilledInstallLeft() throws Exception {
+        Path packages = Files.createDirectories(tmp.resolve("data").resolve("packages"));
+        Path old = Files.createDirectory(packages.resolve("links-1"));
+        Files.writeString(old.resolve("a.whl"), "x");
+        Path log = Files.writeString(packages.resolve("pip-1.log"), "x");
+        Path fresh = Files.createDirectory(packages.resolve("links-2"));
+        var twoHoursAgo = java.nio.file.attribute.FileTime.from(java.time.Instant.now().minusSeconds(7200));
+        Files.setLastModifiedTime(old, twoHoursAgo);
+        Files.setLastModifiedTime(log, twoHoursAgo);
+
+        new Python3PackageManager(tmp.resolve("data"), "python3");
+
+        assertThat(old).doesNotExist();
+        assertThat(log).doesNotExist();
+        assertThat(fresh).exists();
     }
 
     @Test
@@ -228,7 +316,8 @@ class PackageBundleInstallTest {
         String python = venv();
         run(python, "-m", "pip", "install", "--no-index", wheel(other, "zdep", "1.0", null).toString(),
                 wheel(other, "zold", "1.0", "zdep<2").toString());
-        var manager = real(python, List.of(wheel(bundle, "zdep", "2.0", null)), other, "zdep");
+        wheel(other, "zdep", "2.0", null);
+        var manager = real(python, List.of(wheel(bundle, "znew", "1.0", "zdep>=2")), other, "znew");
         assertThat(manager.installPackage("web").success).isFalse();
 
         run(python, "-m", "pip", "uninstall", "-y", "zold");
@@ -236,6 +325,6 @@ class PackageBundleInstallTest {
         assertThat(manager.uninstallPackage("web")).isTrue();
 
         assertThat(manager.getInstalledPackages()).isEmpty();
-        assertThat(installed(python)).doesNotContain("zdep");
+        assertThat(installed(python)).doesNotContain("znew");
     }
 }

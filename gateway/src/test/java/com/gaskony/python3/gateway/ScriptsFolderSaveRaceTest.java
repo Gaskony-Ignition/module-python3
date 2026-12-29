@@ -487,6 +487,89 @@ class ScriptsFolderSaveRaceTest {
         assertThat(target.resolve("From").resolve("late.txt")).exists();
     }
 
+    /** A script file in F that is a link, and another tree's F swapped in at {@code step} of the next save. */
+    private Path linkedThenSwapped(boolean withoutHandle, String file, String step) throws Exception {
+        repo.setWithoutHandleForTesting(withoutHandle);
+        repo.saveScript("keep", "result='old'", "", "me", "F" + withoutHandle, "1.0", "");
+        Path folder = target.resolve("F" + withoutHandle);
+        Path linked = Files.createDirectories(dir.resolve("else" + withoutHandle)).resolve(file);
+        Files.move(folder.resolve(file), linked);
+        Files.createSymbolicLink(folder.resolve(file), linked);
+        Path other = Files.createDirectories(dir.resolve("next" + withoutHandle));
+        Files.writeString(other.resolve("keep.py"), "NEW TREE PY");
+        Files.writeString(other.resolve("keep.meta.json"), "NEW TREE META");
+        on(step, () -> {
+            Files.move(folder, dir.resolve("F.old" + withoutHandle));
+            Files.move(other, folder);
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "F" + withoutHandle, "2.0", ""))
+                .isInstanceOf(IOException.class);
+        assertThat(folder.resolve("keep.py")).hasContent("NEW TREE PY");
+        assertThat(folder.resolve("keep.meta.json")).hasContent("NEW TREE META");
+        return linked;
+    }
+
+    /** GAS-639: a linked file is followed from the folder held, never to what the path leads to by then. */
+    @Test
+    void aLinkedFileInASwappedInFolderIsNeverWritten() throws Exception {
+        for (boolean withoutHandle : new boolean[] {false, true}) {
+            Path linked = linkedThenSwapped(withoutHandle, "keep.meta.json", "py");
+            assertThat(Files.readString(linked)).contains("\"1.0\"");
+        }
+    }
+
+    /** And the undo of a linked file already written does not follow the path either. */
+    @Test
+    void theUndoOfALinkedFileDoesNotWriteIntoASwappedInFolder() throws Exception {
+        for (boolean withoutHandle : new boolean[] {false, true}) {
+            linkedThenSwapped(withoutHandle, "keep.py", "meta");
+        }
+    }
+
+    /** GAS-639: a writable script in a read-only folder is still saved. As root, which the folder does not stop, too. */
+    @Test
+    void aScriptInAReadOnlyFolderIsStillSaved() throws Exception {
+        repo.saveScript("kept", "result='old'", "", "me", "Locked", "1.0", "");
+        Path folder = target.resolve("Locked");
+        assertThat(folder.toFile().setWritable(false)).isTrue();
+        try {
+            repo.saveScript("kept", "result='new'", "", "me", "Locked", "2.0", "");
+        } finally {
+            folder.toFile().setWritable(true);
+        }
+        assertThat(folder.resolve("kept.py")).hasContent("result='new'");
+        assertThat(entries(folder)).containsExactlyInAnyOrder("kept.py", "kept.meta.json");
+    }
+
+    @Test
+    void aStartRemovesOldUnfinishedSavesAndNoOtherFile() throws Exception {
+        repo.close();
+        Path folder = Files.createDirectories(target.resolve("Sub"));
+        Path old = Files.writeString(folder.resolve(".123.saving"), "half");
+        Path fresh = Files.writeString(folder.resolve(".456.saving"), "being written");
+        Path theirs = Files.writeString(folder.resolve("notes.saving"), "theirs");
+        var twoHoursAgo = java.nio.file.attribute.FileTime.from(java.time.Instant.now().minusSeconds(7200));
+        Files.setLastModifiedTime(old, twoHoursAgo);
+        Files.setLastModifiedTime(theirs, twoHoursAgo);
+        repo = new Python3ScriptRepository(scripts.getParent());
+        assertThat(old).doesNotExist();
+        assertThat(fresh).exists();
+        assertThat(theirs).exists();
+    }
+
+    /** A listing that fails after a delete neither fails it nor replaces what it had to say. */
+    @Test
+    void aFailedReloadDoesNotFailADelete() throws Exception {
+        repo.saveScript("gone", "result=1", "", "me", "", "1.0", "");
+        boolean[] reached = new boolean[1];
+        on("relisting", () -> {
+            reached[0] = true;
+            throw new UncheckedIOException(new IOException("injected listing error"));
+        });
+        assertThat(repo.deleteScript("gone")).isTrue();
+        assertThat(reached[0]).as("the listing was tried").isTrue();
+    }
+
     /** GAS-639: the .py is the script. A sidecar that will not go is named, and the script is deleted. */
     @Test
     void aDeleteWhoseSidecarCannotBeRemovedSaysTheScriptIsDeleted() throws Exception {

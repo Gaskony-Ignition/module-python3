@@ -102,6 +102,30 @@ class GatewayHookStopPoolsTest {
                 .doesNotContain("ERROR");
     }
 
+    /** A pool that cannot start because the module is stopping is not that Python's fault. */
+    @Test
+    void aPoolBrokenByTheStopIsNotLoggedAsAFailure() throws Exception {
+        GatewayHook hook = new GatewayHook();
+        java.lang.reflect.Field distributions = GatewayHook.class.getDeclaredField("distributionManager");
+        distributions.setAccessible(true);
+        distributions.set(hook, new PythonDistributionManager(dir.resolve("data"), false));
+        System.setProperty("ignition.python3.versions", "3");
+        System.setProperty("ignition.python3.path.3", dir.resolve("no-python").toString());
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        try {
+            hook.stopStartUp();
+            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            hook.runDeferredInit();
+        } finally {
+            System.setErr(err);
+            System.clearProperty("ignition.python3.versions");
+            System.clearProperty("ignition.python3.path.3");
+        }
+        assertThat(captured.toString(StandardCharsets.UTF_8)).contains("Module stopped during Python start-up")
+                .doesNotContain("Failed to initialize pool for Python");
+    }
+
     private static PoolManager managerOf(Python3ProcessPool pool) {
         PoolManager manager = new PoolManager("3");
         manager.registerPool("3", pool, "python3");

@@ -4,7 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -15,11 +17,13 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -45,6 +49,13 @@ final class PinnedFolder implements java.io.Closeable {
     private final Set<String> attempted = new LinkedHashSet<>();
     private final List<String> left = new ArrayList<>();
     private boolean swapped;
+
+    /** What the test seam is told before a step of replacing a file; it throws as the file system would. */
+    interface ReplaceStep {
+        void at(String step) throws IOException;
+    }
+
+    ReplaceStep replacingForTesting = step -> { };
 
     PinnedFolder(Path dir, boolean withoutHandle, boolean noFileKey) throws IOException {
         this.dir = dir;
@@ -161,35 +172,35 @@ final class PinnedFolder implements java.io.Closeable {
 
     /**
      * Gives {@code name} its new content whole: written beside it, then moved over it in one step, so a JVM killed part-way
-     * leaves the old content. What could not be written in place (read-only, immutable, not a file) is still refused.
+     * leaves the old content. What could not be written in place (read-only, immutable, not a file) is still refused. Where
+     * the file can be written but not replaced (a read-only folder, a file that is a mount of its own, a group that cannot
+     * be given to the new file) it is written in place.
      */
     private void swapIn(String name, byte[] data) throws IOException {
         BasicFileAttributes there = attributes(name);
         if (there != null && there.isSymbolicLink()) {
-            Path real;
-            try {
-                real = dir.resolve(name).toRealPath();
-            } catch (NoSuchFileException e) {
-                // a link to nothing yet: writing through it makes the file, and there is no content to lose
-                writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE));
-                return;
-            }
-            try (PinnedFolder beside = new PinnedFolder(real.getParent(), sds == null, noFileKey)) {
-                beside.swapIn(real.getFileName().toString(), data);   // the link stays, its target is what is replaced
+            if (leadsSomewhere(name)) {
+                swapThroughLink(name, data);
+            } else {
+                writeThroughDanglingLink(name, data);
             }
             return;
         }
         if (there != null) {
             open(name, Set.of(StandardOpenOption.WRITE)).close();
         }
-        String temporary = "." + System.nanoTime() + ".saving";
+        String temporary = "." + Long.toUnsignedString(System.nanoTime()) + ".saving";
+        boolean written = false;
         boolean moved = false;
         try {
+            replacingForTesting.at("temporary");
             writeTo(temporary, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW));
+            written = true;   // there is room for the content: what fails from here is a refusal
             if (there != null) {
-                keepPermissions(name, temporary);
+                keepGroupAndPermissions(name, temporary);
             }
             requireStillHere();
+            replacingForTesting.at("move");
             if (sds != null) {
                 sds.move(rel(temporary), sds, rel(name));
             } else {
@@ -197,6 +208,13 @@ final class PinnedFolder implements java.io.Closeable {
                         StandardCopyOption.REPLACE_EXISTING);
             }
             moved = true;
+        } catch (FileSystemException e) {
+            if (there == null || !(written || e instanceof AccessDeniedException)) {
+                throw e;
+            }
+            requireStillHere();
+            logger.debug("{} in {} cannot be replaced ({}): writing it in place", name, dir, e.toString());
+            writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING));
         } finally {
             if (!moved) {
                 try {
@@ -205,6 +223,69 @@ final class PinnedFolder implements java.io.Closeable {
                     logger.debug("Removing {} in {}: {}", temporary, dir, e.toString());
                 }
             }
+        }
+    }
+
+    /** Replaces what the link {@code name} leads to; the link stays. */
+    private void swapThroughLink(String name, byte[] data) throws IOException {
+        Path real = dir.resolve(name).toRealPath();   // by path, so checked against where the held folder's link leads
+        try (PinnedFolder beside = new PinnedFolder(real.getParent(), sds == null, noFileKey)) {
+            beside.replacingForTesting = replacingForTesting;
+            String target = real.getFileName().toString();
+            requireSameTarget(name, beside.attributes(target));
+            beside.swapIn(target, data);
+        }
+    }
+
+    /** Refuses a file that is not the one this folder's link leads to: the folder at the path may be another one by now. */
+    private void requireSameTarget(String name, BasicFileAttributes found) throws IOException {
+        requireStillHere();
+        if (found == null || !Objects.equals(followed(name).fileKey(), found.fileKey())) {
+            throw new NoSuchFileException(dir.resolve(name).toString(), null,
+                    "the link at this path is not the one the save found");
+        }
+    }
+
+    /** What the link {@code name} leads to, through this folder. */
+    private BasicFileAttributes followed(String name) throws IOException {
+        return sds != null ? sds.getFileAttributeView(rel(name), BasicFileAttributeView.class).readAttributes()
+                : Files.readAttributes(dir.resolve(name), BasicFileAttributes.class);
+    }
+
+    private boolean leadsSomewhere(String name) throws IOException {
+        try {
+            followed(name);
+            return true;
+        } catch (NoSuchFileException e) {
+            return false;
+        }
+    }
+
+    /** A link to nothing yet: writing through it makes the file. One written part-way is removed again. */
+    private void writeThroughDanglingLink(String name, byte[] data) throws IOException {
+        try {
+            writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE));
+            replacingForTesting.at("through");
+        } catch (IOException | RuntimeException e) {
+            try {
+                removeMade(name);
+            } catch (IOException notRemoved) {
+                wrote.putIfAbsent(name, data);   // so it is not reported as never written, and the undo tries again
+                e.addSuppressed(notRemoved);
+            }
+            throw e;
+        }
+    }
+
+    /** Removes a file the save made; a link it was made through stays. */
+    private void removeMade(String name) throws IOException {
+        BasicFileAttributes there = attributes(name);
+        if (there == null || !there.isSymbolicLink()) {
+            remove(name);
+        } else if (leadsSomewhere(name)) {
+            Path real = dir.resolve(name).toRealPath();
+            requireSameTarget(name, Files.readAttributes(real, BasicFileAttributes.class));
+            Files.delete(real);
         }
     }
 
@@ -224,11 +305,19 @@ final class PinnedFolder implements java.io.Closeable {
                 : Files.getFileAttributeView(dir.resolve(name), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
     }
 
-    /** The replacement keeps the file's permissions, where the file system has them (not Windows). */
-    private void keepPermissions(String from, String to) throws IOException {
+    /**
+     * The replacement keeps the file's group and permissions, where the file system has them (not Windows). Its owner is
+     * whoever the gateway runs as, and ACLs and other hard links of the old file do not follow it.
+     */
+    private void keepGroupAndPermissions(String from, String to) throws IOException {
         PosixFileAttributeView old = permissionsView(from);
         if (old != null) {
-            permissionsView(to).setPermissions(old.readAttributes().permissions());
+            PosixFileAttributes was = old.readAttributes();
+            PosixFileAttributeView fresh = permissionsView(to);
+            if (!fresh.readAttributes().group().equals(was.group())) {
+                fresh.setGroup(was.group());
+            }
+            fresh.setPermissions(was.permissions());
         }
     }
 
@@ -287,15 +376,7 @@ final class PinnedFolder implements java.io.Closeable {
             byte[] was = before.get(name);
             try {
                 if (was == null) {
-                    try {
-                        if (sds != null) {
-                            sds.deleteFile(rel(name));
-                        } else {
-                            Files.deleteIfExists(dir.resolve(name));
-                        }
-                    } catch (NoSuchFileException e) {
-                        // already gone: that is what a delete is for
-                    }
+                    removeMade(name);
                 } else {
                     write(name, was);   // a write-back that finds nothing (its folder gone) is not an undo
                 }

@@ -10,51 +10,51 @@ bare number is a line of `gateway/src/main/java/com/gaskony/python3/gateway/Pyth
 
 | Test | Break | Result |
 | --- | --- | --- |
-| `ScriptSaveCollisionTest`: two creates | 533: drop `synchronized` | red: run by the reviewer |
-| `ScriptSaveCollisionTest`: two editors, same version | 607: drop `synchronized` | red: run by the reviewer |
-| `ScriptSaveCollisionTest`: names differing by case | 230: drop `synchronized` | red: run by the reviewer |
-| `ScriptSaveCollisionTest`: a save into the folder a delete is emptying | 925: drop `synchronized` | red: run by the reviewer |
-| `ScriptsFolderSwapTest.aSaveDuringATwoRenameSwapMakesNoStrayTarget` | delete 1148-1150 | not run |
-| `theRootRenamedAwayAfterTheFolderStepIsRefusedClearly` | delete 436-438 | not run |
-| `theRootRenamedAwayBetweenTheTwoWritesLeavesTheScriptAsItWas` | 346: `boolean undone = true;` | not run |
-| `aFullSwapDuringTheWritesIsRefusedAndLeavesNothing` | delete 334-337 | not run |
-| `aSwapToAFolderHoldingTheSameScriptIsRefused` | 334: drop the `!folder.isAt(...)` clause | not run |
-| `aFullSwapAfterAMoveIsRefusedNotReturnedAsNull` | delete 392-395 | not run |
-| `aFullSwapBeforeTheOldCopyIsRemovedLeavesBothTrees` | delete 461-463 | not run |
-| `withNoFileKeyASwapIsToldByTheCreationTime` | Pinned 71: `return k;` | not run |
-| `withoutAHandleASwapIsNotWrittenIntoNorUndoneInTheNewFolder` | delete Pinned 274-283 | not run |
-| `withoutAHandleASwapIsNotWrittenIntoNorUndoneInTheNewFolder` | delete Pinned 153 | not run |
-| `aFileTheSaveCannotOpenIsSaidToBeNeverWritten` | delete 429-434 | not run |
-| `aSidecarThatCannotBeReadIsSaidToBeNeverWritten` | delete Pinned 154 | not run |
-| `aNewScriptsUndoIsSaidToRemoveItAgain` | Pinned 89: `" was removed again"` becomes `" was put back"` | not run |
-| `aFailedUndoTellsAFileLeftAsWrittenFromOneNeverWritten` | Pinned 98: `return "in an unknown state";` | not run |
-| `aFileTheUndoCannotWriteThatHoldsItsOldContentIsSaidToBeAsItWas` | Pinned 101: `return "in an unknown state";` | not run |
-| `aFailedCaseOnlyRenameKeepsTheOldSpellings` | 349-350: `String kept = "";` | not run |
-| `aFailureRightAfterTheFolderRenameKeepsTheOldSpelling` | 349-350: `String kept = "";` | not run |
-| `aNameThatCannotBeRenamedBackIsSaidToKeepItsNewSpelling` | delete 738-739 | not run |
-| `aFailedSaveThatMergedTwoFoldersSaysTheyStayMerged` | delete 717 | not run |
-| `aFolderRenameThatFailsHalfwayLeavesNoTemporaryName` | 691: `done.add(new CaseRename(from, from, false));` | not run |
-| `aMergeThatStopsPartwayIsPutBack` | delete 816 | not run |
-| `aMergeThatStopsPartwayIsPutBack` | 345: `IOException \| IllegalStateException e` | not run |
-| `aTreeSwappedAfterTheFolderRenameIsNotRenamedIn` | 349: drop the `renamedUnder.equals(identityOf(root))` clause | not run |
-| `aSaveWhoseUndoFailsSaysWhichFilesAreLeft` | Pinned 304: delete `left.add(...)` | not run |
-| `aWriteBackThatFindsNothingIsNotCountedAsUndone` | Pinned 304: delete `left.add(...)` | not run |
-| `withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged` | delete 415-420 | not run |
-| `aMoveWhoseOldFolderWasRemovedSaysSo` | delete 454-457 | not run |
-| `aMoveWhoseOldFolderCannotBeRemovedStands` | 478: replace the log line with `throw e;` | not run |
-| `aRuntimeThrowWhileRemovingTheOldFolderKeepsTheNewCopy` | 481: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
-| `aRuntimeThrowAfterAMoveSaysItMoved` | 377: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
-| `aRuntimeThrowWhoseUndoFailsSaysWhichFilesAreLeft` | 354: drop `\|\| !undone` | red: nigel-VM, JUnit launcher |
-| `anEntryThatCannotBeMovedBackIsNamedWithItsFolders` | 738: `false` for `now.equals(was)` | red: nigel-VM, JUnit launcher |
-| `aDeleteWhoseFolderCannotBeListedStillSucceedsAndReloads` | 946: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
-| `aDeleteWhoseFolderCannotBeRemovedStillSucceeds` | 946: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
-| `aDeleteWhoseSidecarCannotBeRemovedSaysTheScriptIsDeleted` | 940: `catch (java.nio.file.FileAlreadyExistsException e)` | red: nigel-VM, JUnit launcher |
-| `aDeleteWhosePyCannotBeRemovedFails` | 936: `dir.resolve(...).toFile().delete();` | red: nigel-VM, JUnit launcher |
-| `aRuntimeThrowWhileUndoingACaseRenameUndoesTheRest` | 729: `catch (IOException e)` | red: nigel-VM, JUnit launcher |
-| `CaseRenameUndoTest.anUndoStoppedPartwayNamesTheTemporaryFile` | delete 733 | red: nigel-VM, JUnit launcher |
-| `aFailedReloadDoesNotReplaceTheMovedMessage` | 407: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
-| `aSaveReplacesTheFileAndNeverTruncatesIt` | Pinned 158: write in place (`writeTo` with `TRUNCATE_EXISTING`) | red: nigel-VM, JUnit launcher |
-| `aLinkedScriptFileStaysALinkAndItsTargetIsReplaced` | Pinned 158: write in place (`writeTo` with `TRUNCATE_EXISTING`) | red: nigel-VM, JUnit launcher |
+| `ScriptSaveCollisionTest`: two creates | 534: drop `synchronized` | red: run by the reviewer |
+| `ScriptSaveCollisionTest`: two editors, same version | 608: drop `synchronized` | red: run by the reviewer |
+| `ScriptSaveCollisionTest`: names differing by case | 231: drop `synchronized` | red: run by the reviewer |
+| `ScriptSaveCollisionTest`: a save into the folder a delete is emptying | 927: drop `synchronized` | red: run by the reviewer |
+| `ScriptsFolderSwapTest.aSaveDuringATwoRenameSwapMakesNoStrayTarget` | delete 1150-1152 | not run |
+| `theRootRenamedAwayAfterTheFolderStepIsRefusedClearly` | delete 437-439 | not run |
+| `theRootRenamedAwayBetweenTheTwoWritesLeavesTheScriptAsItWas` | 347: `boolean undone = true;` | not run |
+| `aFullSwapDuringTheWritesIsRefusedAndLeavesNothing` | delete 335-338 | not run |
+| `aSwapToAFolderHoldingTheSameScriptIsRefused` | 335: drop the `!folder.isAt(...)` clause | not run |
+| `aFullSwapAfterAMoveIsRefusedNotReturnedAsNull` | delete 393-396 | not run |
+| `aFullSwapBeforeTheOldCopyIsRemovedLeavesBothTrees` | delete 462-464 | not run |
+| `withNoFileKeyASwapIsToldByTheCreationTime` | Pinned 82: `return k;` | not run |
+| `withoutAHandleASwapIsNotWrittenIntoNorUndoneInTheNewFolder` | delete Pinned 363-372 | not run |
+| `withoutAHandleASwapIsNotWrittenIntoNorUndoneInTheNewFolder` | delete Pinned 164 | not run |
+| `aFileTheSaveCannotOpenIsSaidToBeNeverWritten` | delete 430-435 | not run |
+| `aSidecarThatCannotBeReadIsSaidToBeNeverWritten` | delete Pinned 165 | not run |
+| `aNewScriptsUndoIsSaidToRemoveItAgain` | Pinned 100: `" was removed again"` becomes `" was put back"` | not run |
+| `aFailedUndoTellsAFileLeftAsWrittenFromOneNeverWritten` | Pinned 109: `return "in an unknown state";` | not run |
+| `aFileTheUndoCannotWriteThatHoldsItsOldContentIsSaidToBeAsItWas` | Pinned 112: `return "in an unknown state";` | not run |
+| `aFailedCaseOnlyRenameKeepsTheOldSpellings` | 350-351: `String kept = "";` | not run |
+| `aFailureRightAfterTheFolderRenameKeepsTheOldSpelling` | 350-351: `String kept = "";` | not run |
+| `aNameThatCannotBeRenamedBackIsSaidToKeepItsNewSpelling` | delete 740-741 | not run |
+| `aFailedSaveThatMergedTwoFoldersSaysTheyStayMerged` | delete 719 | not run |
+| `aFolderRenameThatFailsHalfwayLeavesNoTemporaryName` | 693: `done.add(new CaseRename(from, from, false));` | not run |
+| `aMergeThatStopsPartwayIsPutBack` | delete 818 | not run |
+| `aMergeThatStopsPartwayIsPutBack` | 346: `IOException \| IllegalStateException e` | not run |
+| `aTreeSwappedAfterTheFolderRenameIsNotRenamedIn` | 350: drop the `renamedUnder.equals(identityOf(root))` clause | not run |
+| `aSaveWhoseUndoFailsSaysWhichFilesAreLeft` | Pinned 385: delete `left.add(...)` | not run |
+| `aWriteBackThatFindsNothingIsNotCountedAsUndone` | Pinned 385: delete `left.add(...)` | not run |
+| `withoutAHandleTheNotUndoneMessageNamesTheFolderThatChanged` | delete 416-421 | not run |
+| `aMoveWhoseOldFolderWasRemovedSaysSo` | delete 455-458 | not run |
+| `aMoveWhoseOldFolderCannotBeRemovedStands` | 479: replace the log line with `throw e;` | not run |
+| `aRuntimeThrowWhileRemovingTheOldFolderKeepsTheNewCopy` | 482: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
+| `aRuntimeThrowAfterAMoveSaysItMoved` | 378: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
+| `aRuntimeThrowWhoseUndoFailsSaysWhichFilesAreLeft` | 355: drop `\|\| !undone` | red: nigel-VM, JUnit launcher |
+| `anEntryThatCannotBeMovedBackIsNamedWithItsFolders` | 740: `false` for `now.equals(was)` | red: nigel-VM, JUnit launcher |
+| `aDeleteWhoseFolderCannotBeListedStillSucceedsAndReloads` | 948: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
+| `aDeleteWhoseFolderCannotBeRemovedStillSucceeds` | 948: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
+| `aDeleteWhoseSidecarCannotBeRemovedSaysTheScriptIsDeleted` | 942: `catch (java.nio.file.FileAlreadyExistsException e)` | red: nigel-VM, JUnit launcher |
+| `aDeleteWhosePyCannotBeRemovedFails` | 938: `dir.resolve(...).toFile().delete();` | red: nigel-VM, JUnit launcher |
+| `aRuntimeThrowWhileUndoingACaseRenameUndoesTheRest` | 731: `catch (IOException e)` | red: nigel-VM, JUnit launcher |
+| `CaseRenameUndoTest.anUndoStoppedPartwayNamesTheTemporaryFile` | delete 735 | red: nigel-VM, JUnit launcher |
+| `aFailedReloadDoesNotReplaceTheMovedMessage` | 408: `catch (IllegalArgumentException e)` | red: nigel-VM, JUnit launcher |
+| `aSaveReplacesTheFileAndNeverTruncatesIt` | Pinned 169: write in place (`writeTo` with `TRUNCATE_EXISTING`) | red: nigel-VM, JUnit launcher |
+| `aLinkedScriptFileStaysALinkAndItsTargetIsReplaced` | Pinned 169: write in place (`writeTo` with `TRUNCATE_EXISTING`) | red: nigel-VM, JUnit launcher |
 | `ParserCacheTest.eachProcessHasACacheFolderOfItsOwn` | Exec 196: `root.resolve("0")` | not run |
 | `ParserCacheTest.eachProcessHasACacheFolderOfItsOwn` | Exec 309: delete the line | not run |
 | `ParserCacheTest.eachProcessHasACacheFolderOfItsOwn` | Exec 133: delete the line | not run |
@@ -85,20 +85,37 @@ bare number is a line of `gateway/src/main/java/com/gaskony/python3/gateway/Pyth
 | `GatewayHookStopPoolsTest.aPoolFinishedAfterTheStopIsShutDownAndNotUsed` | Hook 466: delete the line | not run |
 | `GatewayHookStopPoolsTest.aStopDuringStartUpIsNotLoggedAsAFailure` | Hook 242-243: `throw new IllegalStateException("stopped");` | red: nigel-VM, JUnit launcher |
 | `GatewayHookStopPoolsTest.aStartUpBrokenByTheStopIsNotLoggedAsAFailure` | Hook 314: `if (false)` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.theCatalogueSizesAreThoseOfTheBundledWheels` | Packages 198: pass `java.util.List.of()` for `entry.getValue().pipPackages` | not run |
-| `Python3PackageManagerTest.aBundleWhoseSizeCannotBeReadStaysInTheCatalogueWithNone` | Packages 199: `catch (IOException e)` | not run |
-| `Python3PackageManagerTest.theSizeOfAResourceInAJarIsItsOwn` | Packages 618: `return 0;` | not run |
-| `Python3PackageManagerTest.onlyAnX64PythonOfTheSameSystemTakesTheCompiledWheels` | Packages 549: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.aCompiledWheelNeedsItsOwnPythonVersionAndAbi` | Packages 549: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
-| `Python3PackageManagerTest.aRealPythonSaysWhatItWasBuiltFor` | Packages 561: an undefined name for `abi` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.theBundledVersionInstallsFromItsWheelsAloneInOnePipCall` | Packages 549: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.anotherPythonVersionIsOfferedOnlyThePureWheelsAndAllOfPyPI` | Packages 549: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.eachPythonIsOfferedTheWheelsItCanUse` | Packages 307: `pythonBuild()` for `askBuild(python)` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aSecondPythonThatFailsIsNamedAndTheBundleStillInstalled` | Packages 310: delete the line | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.anInstallThatNeedsPyPIWithNoNetworkSaysWhyAndRecordsNothing` | Packages 726: `result.error = true ?` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aBundledWheelNeverDowngradesWhatAPackageFromPyPINeeds` | after Packages 731: `pip install --no-index --no-deps` each extracted wheel | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.aConflictPipCheckFindsFailsTheInstall` | 733: `if (false)` in `Python3PackageManager.java` | red: nigel-VM, JUnit launcher |
-| `PackageBundleInstallTest.uninstallingABundleDropsWhatAFailedAttemptRecorded` | Packages 486: delete the line | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.theCatalogueSizesAreThoseOfTheBundledWheels` | Packages 204: pass `java.util.List.of()` for `entry.getValue().pipPackages` | not run |
+| `Python3PackageManagerTest.aBundleWhoseSizeCannotBeReadStaysInTheCatalogueWithNone` | Packages 205: `catch (IOException e)` | not run |
+| `Python3PackageManagerTest.theSizeOfAResourceInAJarIsItsOwn` | Packages 632: `return 0;` | not run |
+| `Python3PackageManagerTest.onlyAnX64PythonOfTheSameSystemTakesTheCompiledWheels` | Packages 563: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.aCompiledWheelNeedsItsOwnPythonVersionAndAbi` | Packages 563: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
+| `Python3PackageManagerTest.aRealPythonSaysWhatItWasBuiltFor` | Packages 575: an undefined name for `abi` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.theBundledVersionInstallsFromItsWheelsAloneInOnePipCall` | Packages 563: `return pythons.contains("cp399")` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.anotherPythonVersionIsOfferedOnlyThePureWheelsAndAllOfPyPI` | Packages 563: `return !python.isEmpty()` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.eachPythonIsOfferedTheWheelsItCanUse` | Packages 317: `pythonBuild()` for `askBuild(python)` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aSecondPythonThatFailsIsNamedAndTheBundleStillInstalled` | Packages 320: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.anInstallThatNeedsPyPIWithNoNetworkSaysWhyAndRecordsNothing` | Packages 743: `result.error = true ?` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aBundledWheelNeverDowngradesWhatAPackageFromPyPINeeds` | after Packages 748: `pip install --no-index --no-deps` each extracted wheel | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictPipCheckFindsFailsTheInstall` | Packages 749: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.uninstallingABundleDropsWhatAFailedAttemptRecorded` | Packages 500: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 772: delete the line | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aConflictThatWasThereBeforeIsAWarning` | Packages 770 and 772: compare `message`, not `output` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aPackageAlreadyThereIsLeftAlone` | Packages 815: add `"--upgrade"` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aProcessThatHangsIsStoppedAtItsTimeout` | Packages 891: `.start();` then read the pipe to its end | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aPipCheckThatCannotBeRunIsNotCalledAConflict` | Packages 762: `if (after.ran && !after.ran) {` | red: nigel-VM, JUnit launcher |
+| `PackageBundleInstallTest.aStartRemovesWhatAKilledInstallLeft` | Packages 142: delete the line | red: nigel-VM, JUnit launcher |
+| `aLinkedFileInASwappedInFolderIsNeverWritten`, `theUndoOfALinkedFileDoesNotWriteIntoASwappedInFolder` (the handle route; by path the earlier folder check already refuses) | Pinned 243: `if (found == null) {` | red: nigel-VM, JUnit launcher |
+| `aScriptInAReadOnlyFolderIsStillSaved` (as an ordinary user), `PinnedFolderTest.aFileThatCannotBeReplacedIsWrittenInPlace` | Pinned 212: always `throw e` | red: nigel-VM, JUnit launcher |
+| `PinnedFolderTest.aTemporaryThatCannotBeWrittenLeavesTheFileAlone` | Pinned 212: `if (there == null) {` | red: nigel-VM, JUnit launcher |
+| `PinnedFolderTest.aFileMadeThroughALinkAndWrittenPartWayIsRemoved` | Pinned 271: `attributes(name);` | red: nigel-VM, JUnit launcher |
+| `PinnedFolderTest.undoingAFileMadeThroughALinkRemovesTheFileAndKeepsTheLink` | Pinned 379: `remove(name);` | red: nigel-VM, JUnit launcher |
+| `PinnedFolderTest.theReplacementKeepsTheGroupAndPermissions` | Pinned 318: delete the line | red: nigel-VM, JUnit launcher |
+| `aStartRemovesOldUnfinishedSavesAndNoOtherFile` | `ScriptFiles.java` 76: delete only when `file == null` | red: nigel-VM, JUnit launcher |
+| `aStartRemovesOldUnfinishedSavesAndNoOtherFile` | `ScriptFiles.java` 74: drop the age test | red: nigel-VM, JUnit launcher |
+| `CaseRenameUndoTest.aCaseOnlyRenameRenamesTheFilesUnderWindowsPaths` | 653: `from.equals(to)` | red: nigel-VM, JUnit launcher |
+| `aFailedReloadDoesNotFailADelete` | 953: `reloadFromDisk();` | red: nigel-VM, JUnit launcher |
+| `GatewayHookStopPoolsTest.aPoolBrokenByTheStopIsNotLoggedAsAFailure` | Hook 226: `if (false) {` | red: nigel-VM, JUnit launcher |
 
 The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 
@@ -113,13 +130,13 @@ The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 
 | Test | Break | Result |
 | --- | --- | --- |
-| cannot read | 1260: `throw e;` | not run |
-| cannot list | 385: `if (false)` | not run |
-| second file cannot be written | 346: `boolean undone = true;` | not run |
-| second file cannot be opened | delete 429-434 | not run |
-| undo fails too | Pinned 304: delete `left.add(...)` | not run |
-| old sidecar | 470: `new MovedException(` becomes `new IOException(` | not run |
-| old folder | 478: replace the log line with `throw e;` | not run |
+| cannot read | 1262: `throw e;` | not run |
+| cannot list | 386: `if (false)` | not run |
+| second file cannot be written | 347: `boolean undone = true;` | not run |
+| second file cannot be opened | delete 430-435 | not run |
+| undo fails too | Pinned 385: delete `left.add(...)` | not run |
+| old sidecar | 471: `new MovedException(` becomes `new IOException(` | not run |
+| old folder | 479: replace the log line with `throw e;` | not run |
 
 ## Live, `tests/suites/completions-cache.test.js`
 
@@ -131,23 +148,23 @@ The tests without a class named are in `ScriptsFolderSaveRaceTest`.
 
 | Test | Break | Result |
 | --- | --- | --- |
-| data science bundle and `pip check` | Packages 721: delete the line | not run |
-| `web` into a 3.12 default and a second 3.11 | Packages 306: `pythons.subList(pythons.size(), pythons.size())` | not run |
+| data science bundle and `pip check` | Packages 738: delete the line | not run |
+| `web` into a 3.12 default and a second 3.11 | Packages 316: `pythons.subList(pythons.size(), pythons.size())` | not run |
 
 ## Live, the other scripts suites
 
 | Test | Break | Result |
 | --- | --- | --- |
-| scripts folder link | 1031: `Path real = scriptsPath;` | not run |
-| linked folder at start | 1031: `Path real = scriptsPath;` | not run |
-| scripts link re-pointed | 1057-1058: `return false;` | not run |
-| link chains | 1057-1058: `return false;` | not run |
-| link chains | 1033: `if (false)` | not run |
-| save just after a re-point | 236: delete the line | not run |
-| dangling or looping | 237: delete the line | not run |
-| save into a linked folder | 290: delete the line | not run |
-| swapped or replaced | 1058: drop the `rootFileKey` comparison | not run |
-| swapped or replaced | 1151: delete the line | not run |
+| scripts folder link | 1033: `Path real = scriptsPath;` | not run |
+| linked folder at start | 1033: `Path real = scriptsPath;` | not run |
+| scripts link re-pointed | 1059-1060: `return false;` | not run |
+| link chains | 1059-1060: `return false;` | not run |
+| link chains | 1035: `if (false)` | not run |
+| save just after a re-point | 237: delete the line | not run |
+| dangling or looping | 238: delete the line | not run |
+| save into a linked folder | 291: delete the line | not run |
+| swapped or replaced | 1060: drop the `rootFileKey` comparison | not run |
+| swapped or replaced | 1153: delete the line | not run |
 | dangling link at start | 184-186: always `throw e;` | not run |
-| legacy `index.json` migration | 1421: `String folder = normalizeFolder(s.getFolderPath());` | not run |
-| case-insensitive migration | 1421: `String folder = normalizeFolder(s.getFolderPath());` | not run |
+| legacy `index.json` migration | 1423: `String folder = normalizeFolder(s.getFolderPath());` | not run |
+| case-insensitive migration | 1423: `String folder = normalizeFolder(s.getFolderPath());` | not run |

@@ -10,8 +10,13 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -134,6 +139,7 @@ public class Python3PackageManager {
 
         try {
             Files.createDirectories(packagesDir);
+            removeOldInstallLeftovers();
             loadPackageCatalog();
             loadInstalledPackages();
         } catch (IOException e) {
@@ -303,11 +309,18 @@ public class Python3PackageManager {
                 return new InstallResult(false, primary.error, new ArrayList<>());
             }
             List<String> failedElsewhere = new ArrayList<>();
+            List<String> warnings = new ArrayList<>();
+            if (primary.warning != null) {
+                warnings.add(pythons.get(0) + ": " + primary.warning);
+            }
             for (String python : pythons.subList(1, pythons.size())) {
                 BundleResult other = installBundle(python, askBuild(python), platform, packageInfo.pipPackages);
                 if (other.error != null) {
                     logger.warn("Bundle {} into secondary distribution {}: {}", packageName, python, other.error);
                     failedElsewhere.add(python + ": " + other.error);
+                }
+                if (other.warning != null) {
+                    warnings.add(python + ": " + other.warning);
                 }
             }
 
@@ -316,7 +329,8 @@ public class Python3PackageManager {
 
             String summary = "Successfully installed " + packageName + " into " + (pythons.size() - failedElsewhere.size())
                     + " of " + pythons.size() + " Python(s)."
-                    + (failedElsewhere.isEmpty() ? "" : " It could NOT be installed into: " + String.join("; ", failedElsewhere));
+                    + (failedElsewhere.isEmpty() ? "" : " It could NOT be installed into: " + String.join("; ", failedElsewhere))
+                    + (warnings.isEmpty() ? "" : " Warning: " + String.join("; ", warnings));
             logger.info(summary);
             return new InstallResult(true, summary, primary.what);
 
@@ -685,13 +699,15 @@ public class Python3PackageManager {
     private static final class BundleResult {
         String error;
         boolean installed;
+        String warning;   // what pip check said that is not a reason to fail the install
         List<String> what = new ArrayList<>();   // the bundled wheels if it needed no index, else the package names
     }
 
     /**
      * Installs a bundle into one Python with a single pip call, so pip resolves every package and dependency together and a
      * failed one installs nothing: first from the bundled wheels that Python can use, with no index; if that is not enough,
-     * with PyPI as well. Then {@code pip check}.
+     * with PyPI as well. Packages already there are not upgraded. {@code pip check} runs before and after, and only what it
+     * did not already report fails the install.
      */
     private BundleResult installBundle(String python, String build, String platform, List<String> pipPackages)
             throws IOException {
@@ -712,6 +728,7 @@ public class Python3PackageManager {
                 }
                 wheels.add(wheel);
             }
+            PipResult before = pipCheck(python);
             PipResult pip = null;
             if (notBundled.isEmpty()) {
                 pip = executeProcess(bundleInstall(python, links, pipPackages, "--no-index"), 120);
@@ -729,22 +746,73 @@ public class Python3PackageManager {
                 return result;
             }
             result.installed = true;
-            PipResult check = executeProcess(List.of(python, "-m", "pip", "check", "--disable-pip-version-check"), 60);
-            if (!check.success) {
-                result.error = "The packages were installed, but pip check reports a conflict: " + check.message;
-            }
+            judgeConflicts(before, pipCheck(python), result);
             return result;
         } finally {
-            for (java.io.File extracted : java.util.Objects.requireNonNullElse(links.toFile().listFiles(), new java.io.File[0])) {
-                Files.deleteIfExists(extracted.toPath());
+            removeLinks(links);
+        }
+    }
+
+    private PipResult pipCheck(String python) {
+        return executeProcess(List.of(python, "-m", "pip", "check", "--disable-pip-version-check"), 60);
+    }
+
+    /** Fails {@code result} for what {@code pip check} says now and did not say before; the rest is a warning. */
+    private static void judgeConflicts(PipResult before, PipResult after, BundleResult result) {
+        if (!after.ran) {
+            result.warning = "pip check could not be run, so conflicts were not checked: " + after.message;
+        } else if (!after.success) {
+            if (!before.ran) {
+                result.warning = "pip check reports conflicts, and whether they were there before is not known (it could not"
+                        + " be run first: " + before.message + "): " + String.join(" ", lines(after.output));
+                return;
             }
-            Files.deleteIfExists(links);
+            Set<String> found = lines(after.output);
+            if (!before.success) {
+                found.removeAll(lines(before.output));
+            }
+            if (!found.isEmpty()) {
+                result.error = "The packages were installed, but pip check reports a conflict: " + String.join(" ", found);
+            } else {
+                result.warning = "pip check already reported this before the install: " + String.join(" ", lines(after.output));
+            }
+        }
+    }
+
+    private static Set<String> lines(String output) {
+        return output.lines().map(String::trim).filter(line -> !line.isEmpty())
+                .collect(java.util.stream.Collectors.toCollection(java.util.LinkedHashSet::new));
+    }
+
+    private static void removeLinks(Path links) throws IOException {
+        for (java.io.File extracted : java.util.Objects.requireNonNullElse(links.toFile().listFiles(), new java.io.File[0])) {
+            Files.deleteIfExists(extracted.toPath());
+        }
+        Files.deleteIfExists(links);
+    }
+
+    /** What a gateway killed during an install left in the packages folder, once over an hour old. */
+    private void removeOldInstallLeftovers() {
+        FileTime hourAgo = FileTime.from(Instant.now().minus(Duration.ofHours(1)));
+        try (var left = Files.newDirectoryStream(packagesDir, "{links-*,pip-*.log}")) {
+            for (Path path : left) {
+                if (Files.getLastModifiedTime(path).compareTo(hourAgo) >= 0) {
+                    continue;
+                }
+                if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
+                    removeLinks(path);
+                } else {
+                    Files.delete(path);
+                }
+            }
+        } catch (IOException e) {
+            logger.warn("Could not remove an unfinished install's files in {}: {}", packagesDir, e.toString());
         }
     }
 
     private static List<String> bundleInstall(String python, Path links, List<String> pipPackages, String... options) {
         List<String> command = new ArrayList<>(List.of(python, "-m", "pip", "install", "--disable-pip-version-check",
-                "--no-input", "--upgrade", "--find-links", links.toString()));
+                "--no-input", "--find-links", links.toString()));
         command.addAll(List.of(options));
         command.add("--");
         command.addAll(pipPackages);
@@ -815,40 +883,42 @@ public class Python3PackageManager {
      * @since v4.5.1
      */
     PipResult executeProcess(List<String> command, long timeoutSeconds) {
+        Path said = null;
+        Process process = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder(command);
-            pb.redirectErrorStream(true);
+            // into a file, not a pipe: reading a pipe to its end waits for a hung process before any timeout starts
+            said = Files.createTempFile(packagesDir, "pip-", ".log");
+            process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(said.toFile()).start();
 
-            Process process = pb.start();
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                return PipResult.notRun("Timed out after " + timeoutSeconds + " seconds");
+            }
 
-            StringBuilder output = new StringBuilder();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(process.getInputStream()))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    output.append(line).append("\n");
-                    logger.debug("pip [{}]: {}", command.get(0), line);
+            String output = new String(Files.readAllBytes(said), Charset.defaultCharset()).trim();
+            logger.debug("pip [{}]: {}", command.get(0), output);
+            if (process.exitValue() == 0) {
+                return new PipResult(true, "OK", output, true);
+            }
+            String msg = output.length() > 500 ? output.substring(output.length() - 500) : output;
+            return new PipResult(false, msg, output, true);
+
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return PipResult.notRun("Interrupted");
+        } catch (Exception e) {
+            return PipResult.notRun(String.valueOf(e.getMessage()));
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+            }
+            if (said != null) {
+                try {
+                    Files.deleteIfExists(said);
+                } catch (IOException e) {
+                    logger.debug("Removing {}: {}", said, e.toString());   // removed at a later start
                 }
             }
-
-            boolean exited = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-            if (!exited) {
-                process.destroyForcibly();
-                return new PipResult(false, "Timed out after " + timeoutSeconds + " seconds");
-            }
-
-            if (process.exitValue() == 0) {
-                return new PipResult(true, "OK");
-            }
-
-            String msg = output.toString().trim();
-            if (msg.length() > 500) {
-                msg = msg.substring(msg.length() - 500);
-            }
-            return new PipResult(false, msg);
-
-        } catch (Exception e) {
-            return new PipResult(false, String.valueOf(e.getMessage()));
         }
     }
 
@@ -860,11 +930,26 @@ public class Python3PackageManager {
      */
     static final class PipResult {
         final boolean success;
+        /** For a person: the end of the output, or why it did not run. */
         final String message;
+        /** Everything it printed. */
+        final String output;
+        /** False when it timed out or could not be run, so it answered nothing. */
+        final boolean ran;
 
         PipResult(boolean success, String message) {
+            this(success, message, message, true);
+        }
+
+        PipResult(boolean success, String message, String output, boolean ran) {
             this.success = success;
             this.message = message;
+            this.output = output;
+            this.ran = ran;
+        }
+
+        static PipResult notRun(String why) {
+            return new PipResult(false, why, "", false);
         }
     }
 
