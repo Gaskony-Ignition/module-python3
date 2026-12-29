@@ -153,7 +153,7 @@ class ScriptsFolderSaveRaceTest {
         on("py", () -> deleteTree(target.resolve("Sub")));
         assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "Sub", "2.0", ""))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("putting back what it wrote failed too: [keep.py]");
+                .hasMessageContaining("putting back what it wrote failed too: keep.py in an unknown state");
     }
 
     /** r15 5: the save fails and its own undo fails too: the caller is told the save is split, and which file is left. */
@@ -169,8 +169,43 @@ class ScriptsFolderSaveRaceTest {
         });
         assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("putting back what it wrote failed too: [keep.py] left as written in " + target)
+                .hasMessageContaining("putting back what it wrote failed too: keep.py in an unknown state (in " + target + ")")
                 .hasCauseInstanceOf(IOException.class);
+    }
+
+    /** Readable and not writable for any user, root included: the kernel refuses a write to a read-only sysfs file. */
+    private static final Path UNWRITABLE = Path.of("/sys/devices/system/cpu/online");
+
+    private void replaceWithUnwritable(String name) throws IOException {
+        Files.delete(target.resolve(name));
+        Files.createSymbolicLink(target.resolve(name), UNWRITABLE);
+    }
+
+    /** GAS-639: a file the save could not open was never written, and the message says that, not "left as written". */
+    @Test
+    void aFileTheSaveCannotOpenIsSaidToBeNeverWritten() throws Exception {
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        on("py", () -> replaceWithUnwritable("keep.meta.json"));
+        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("keep.meta.json was never written, and keep.py was put back.")
+                .hasMessageNotContaining("left as written");
+        assertThat(target.resolve("keep.py")).hasContent("result='old'");
+    }
+
+    /** GAS-639: the undo cannot open a file that still holds what the save wrote: that one is left as written. */
+    @Test
+    void aFailedUndoTellsAFileLeftAsWrittenFromOneNeverWritten() throws Exception {
+        String code = Files.readString(UNWRITABLE);   // so the file the undo cannot open reads as what the save wrote
+        repo.saveScript("keep", "result='old'", "", "me", "", "1.0", "");
+        on("py", () -> {
+            replaceWithUnwritable("keep.meta.json");
+            replaceWithUnwritable("keep.py");
+        });
+        assertThatThrownBy(() -> repo.saveScript("keep", code, "", "me", "", "2.0", ""))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("putting back what it wrote failed too: keep.py left as written (in " + target
+                        + "); keep.meta.json was never written.");
     }
 
     /** r14 3, probe N2: only the script's own folder renamed, by path: the message names that folder, and the cause. */

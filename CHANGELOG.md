@@ -8,6 +8,13 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 ---
 
 ## [Unreleased]
+
+## [5.0.2] - 29/12/2026
+### Fixed
+- **A failed save says what happened to each file (GAS-639).** A file the save could not open was reported as "left as
+  written". It is now said to be never written, and no undo of it is attempted. When an undo does fail, each file is given as
+  left as written, as it was before, or in an unknown state.
+
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their
   client container from the gateway image under test, and `docs/TESTING.md` lists both on 2027.2.0-beta4 with the signed

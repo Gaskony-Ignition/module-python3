@@ -2,6 +2,7 @@
 // the ignition user. Each test checks the REST answer and the files on disk, and puts the modes back.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const env = require('../lib/env');
 const { SCRIPTS, session, sh } = require('../lib/scripts');
 
@@ -70,17 +71,38 @@ test('a save whose second file cannot be written is undone, and no new script is
   assert.ok(!(await mine()).includes('Faults/Undo/blocked'));
 });
 
-test('a save whose undo fails too says which file it could not put back, and puts back the rest', async () => {
-  await save('Faults/Split', 'keep', 'result = 1');
-  const meta = `${F}/Split/keep.meta.json`;
+test('a save whose second file cannot be opened says it was never written, and puts the first back', async () => {
+  await save('Faults/Refused', 'keep', 'result = 1');
+  const meta = `${F}/Refused/keep.meta.json`;
   const was = env.readFile(meta);
-  // readable, not writable: the save writes the .py, fails on the sidecar, and its undo of the sidecar fails the same way
-  root(`chown 0:0 ${meta} && chmod 444 ${meta}`);
+  root(`chown 0:0 ${meta} && chmod 444 ${meta}`);   // readable, not writable
   fails(`test -w ${meta}`);
-  await s.refused({ name: 'keep', code: 'result = 2', folderPath: 'Faults/Split' },
-    /putting back what it wrote failed too: \[keep\.meta\.json\] left as written in \S*Faults\/Split/);
-  assert.equal(env.readFile(`${F}/Split/keep.py`), 'result = 1', 'the .py was not put back');
+  await s.refused({ name: 'keep', code: 'result = 2', folderPath: 'Faults/Refused' },
+    /keep\.meta\.json was never written, and keep\.py was put back\./);
+  assert.equal(env.readFile(`${F}/Refused/keep.py`), 'result = 1', 'the .py was not put back');
   assert.equal(env.readFile(meta), was);
+});
+
+test('a save whose undo fails too says the file it could not put back is left as written', async () => {
+  const dir = `${F}/Split`;
+  await save('Faults/Split', 'other', 'result = 1');
+  sh(`mkdir -p ${dir}/stuck.meta.json/in-the-way`);   // the sidecar cannot be written
+  // Append-only: files can be made and written in the folder, none removed, so the undo of the new .py fails. Setting the
+  // attribute needs a privileged exec; on a host or file system that refuses it, this test fails.
+  const attr = (flag) => {
+    const r = spawnSync('docker', ['exec', '--privileged', '-u', '0', env.container, 'chattr', flag, dir], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `chattr ${flag}: ${r.stderr}`);
+  };
+  attr('+a');
+  try {
+    sh(`touch ${dir}/probe`);
+    fails(`rm ${dir}/probe`);
+    await s.refused({ name: 'stuck', code: 'result = 2', folderPath: 'Faults/Split' },
+      /putting back what it wrote failed too: stuck\.py left as written \(in \S*Faults\/Split\)/);
+    assert.equal(env.readFile(`${dir}/stuck.py`), 'result = 2', 'the file the message names does not hold what was saved');
+  } finally {
+    attr('-a');
+  }
 });
 
 test('a move whose old sidecar cannot be removed keeps the new copy and says what to remove', async () => {

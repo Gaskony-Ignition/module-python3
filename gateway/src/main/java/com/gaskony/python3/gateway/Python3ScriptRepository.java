@@ -350,10 +350,18 @@ public class Python3ScriptRepository {
                             + " it wrote could not be put back: " + folder.left() + " left as written in the folder that"
                             + " was at " + dir + " when it wrote them.", e);
                     }
+                    String unwritten = folder.neverWritten().isEmpty() ? ""
+                        : String.join(", ", folder.neverWritten()) + " was never written";
                     if (!undone) {
                         // its own undo failed: the save is split, and the caller must know which files are not as they were
                         throw new IOException("The save failed (" + e + "), and putting back what it wrote failed"
-                            + " too: " + folder.left() + " left as written in " + dir + ".", e);
+                            + " too: " + String.join(", ", folder.left()) + " (in " + dir + ")"
+                            + (unwritten.isEmpty() ? "" : "; " + unwritten) + ".", e);
+                    }
+                    if (!unwritten.isEmpty() && !(e instanceof NoSuchFileException)) {
+                        // a file the save could not open for writing: say so, so nobody goes looking for half of it
+                        throw new IOException("The save failed (" + e + "): " + unwritten + (folder.written().isEmpty()
+                            ? "." : ", and " + String.join(", ", folder.written()) + " was put back."), e);
                     }
                 }
                 if (e instanceof NoSuchFileException) {
@@ -469,6 +477,8 @@ public class Python3ScriptRepository {
         private final boolean noFileKey;
         private final Object fileKey;
         private final Map<String, byte[]> before = new LinkedHashMap<>();
+        /** What the save meant each file it opened for writing to hold; a file not here was never written. */
+        private final Map<String, byte[]> wrote = new LinkedHashMap<>();
         private final List<String> left = new ArrayList<>();
         private boolean swapped;
 
@@ -497,8 +507,32 @@ public class Python3ScriptRepository {
             return k != null ? k : a.creationTime();
         }
 
+        /** The files the save opened for writing. */
         List<String> written() {
-            return new ArrayList<>(before.keySet());
+            return new ArrayList<>(wrote.keySet());
+        }
+
+        /** The files the save went to write and could not open. */
+        List<String> neverWritten() {
+            List<String> names = new ArrayList<>(before.keySet());
+            names.removeAll(wrote.keySet());
+            return names;
+        }
+
+        /** What a file the undo could not put back holds now, as far as reading it tells. */
+        private String stateOf(String name) {
+            try {
+                byte[] now = read(name);
+                if (now != null && java.util.Arrays.equals(now, wrote.get(name))) {
+                    return "left as written";
+                }
+                if (now != null && java.util.Arrays.equals(now, before.get(name))) {
+                    return "as it was before";
+                }
+            } catch (IOException e) {
+                logger.debug("Reading {} in {} after a failed undo: {}", name, dir, e.toString());
+            }
+            return "in an unknown state";
         }
 
         /** By path only: refuses to touch the folder at the path once it is not the one first found. */
@@ -551,6 +585,7 @@ public class Python3ScriptRepository {
             }
             try (var ch = open(name, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE,
                     StandardOpenOption.TRUNCATE_EXISTING))) {
+                wrote.putIfAbsent(name, data);   // opened, so truncated: from here the file has been written to
                 java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
                 while (buf.hasRemaining()) {
                     ch.write(buf);
@@ -574,16 +609,16 @@ public class Python3ScriptRepository {
          */
         boolean restore() {
             if (sds == null && fileKey != null && !isAt(dir)) {
-                if (!before.isEmpty()) {
+                if (!wrote.isEmpty()) {
                     logger.warn("A refused save left {} as written in the folder that was at {} when it wrote them; that folder"
-                        + " is no longer there, so they were not undone", before.keySet(), dir);
+                        + " is no longer there, so they were not undone", wrote.keySet(), dir);
                     swapped = true;
-                    left.addAll(before.keySet());
+                    left.addAll(wrote.keySet());
                     return false;
                 }
                 return true;
             }
-            List<String> names = new ArrayList<>(before.keySet());
+            List<String> names = written();   // a file never opened for writing needs no undo
             java.util.Collections.reverse(names);
             for (String name : names) {
                 byte[] was = before.get(name);
@@ -603,7 +638,7 @@ public class Python3ScriptRepository {
                     }
                 } catch (IOException e) {
                     logger.warn("Could not undo the refused save's {} in {}: {}", name, dir, e.toString());
-                    left.add(name);
+                    left.add(name + " " + stateOf(name));
                 }
             }
             return left.isEmpty();
@@ -614,7 +649,7 @@ public class Python3ScriptRepository {
             return swapped;
         }
 
-        /** The files restore() did not put back. */
+        /** The files restore() did not put back: by name for a swapped folder, else each with its state. */
         List<String> left() {
             return new ArrayList<>(left);
         }
