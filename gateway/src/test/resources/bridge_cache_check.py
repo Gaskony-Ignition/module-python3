@@ -28,7 +28,7 @@ def complete():
     lines = out.stdout.strip().split('\n')
     if len(lines) < 2:
         sys.exit('the bridge gave no answer: ' + out.stdout + out.stderr)
-    return json.loads(lines[-1])
+    return json.loads(lines[-1]), out.stderr
 
 
 def texts(answer):
@@ -40,20 +40,28 @@ def pickles():
     return glob.glob(os.path.join(cache, '*', '*-' + wanted + '.pkl'))
 
 
-first = complete()
+first, said = complete()
 if 'planted_function' not in texts(first):
     sys.exit('no completions before anything was planted: ' + json.dumps(first))
 if len(pickles()) != 1:
     sys.exit('the module is not cached in the folder the bridge was given: ' + repr(pickles()))
+if 'Jedi cache cleared' in said:
+    sys.exit('the cache was cleared with nothing wrong in it: ' + said)
+# the lengths the gateway's Windows path bound counts on
+version_folder, name = pickles()[0].split(os.sep)[-2:]
+if len(name) != 133 or len(version_folder) > 14:
+    sys.exit('parso names its cache files differently now: ' + version_folder + os.sep + name)
 
 # empty (EOFError) and half written (UnpicklingError)
 for label, keep in (('empty', 0), ('half written', None)):
     path = pickles()[0]
     size = os.path.getsize(path)
     os.truncate(path, size // 2 if keep is None else keep)
-    again = complete()
+    again, said = complete()
     if 'planted_function' not in texts(again):
         sys.exit('no completions with the cache file ' + label + ': ' + json.dumps(again))
+    if said.count('Jedi cache cleared') != 1:
+        sys.exit('no single stderr line for the ' + label + ' cache file: ' + said)
     if len(pickles()) != 1 or os.path.getsize(pickles()[0]) != size:
         sys.exit('the ' + label + ' cache file was not written again')
 print('ok')

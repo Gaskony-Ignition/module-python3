@@ -427,9 +427,10 @@ class PythonBridge:
                 jedi.settings.cache_directory = JEDI_CACHE_DIR
             try:
                 completion_list = self._complete(jedi, code, line, column)
-            except (EOFError, pickle.UnpicklingError):
+            except (EOFError, pickle.UnpicklingError) as e:
                 # parso expects a cache file to be whole or missing: one cut short (a writer killed, a full disk) failed
                 # every later load. Drop the cache and parse again, once.
+                print(f"Jedi cache cleared, a cache file would not load ({type(e).__name__}: {e})", file=sys.stderr)
                 clear_parser_cache(jedi)
                 completion_list = self._complete(jedi, code, line, column)
 

@@ -16,10 +16,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Jedi's parse cache: parso writes a cache file in place and fails for ever on one cut short, so each Python process has a
- * cache folder of its own and the bridge drops a broken cache and parses again. Runs a real python3.
+ * Jedi's parse cache: parso writes a cache file in place and fails for ever on one cut short, so each Python process slot
+ * has a cache folder of its own and the bridge drops a broken cache and parses again. Runs a real python3.
  */
 class ParserCacheTest {
 
@@ -31,9 +32,9 @@ class ParserCacheTest {
     }
 
     @Test
-    void eachProcessHasACacheFolderOfItsOwnAndRemovesIt() throws Exception {
-        Path root = dir.resolve("jedi-cache");
-        Path stale = Files.createDirectories(root.resolve("p-from-an-earlier-run"));
+    void eachProcessHasACacheFolderOfItsOwn() throws Exception {
+        Path root = dir.resolve("jc");
+        Path stale = Files.createDirectories(root.resolve("7"));
         Python3Executor.setCacheRoot(root);
         assertThat(stale).doesNotExist();
 
@@ -44,20 +45,115 @@ class ParserCacheTest {
             Path two = cacheOf(second);
             assertThat(one).isNotEqualTo(two).hasParentRaw(root).isDirectory();
             assertThat(two).hasParentRaw(root).isDirectory();
-            first.shutdown();
-            assertThat(one).doesNotExist();
-            assertThat(two).isDirectory();
         } finally {
             first.shutdown();
             second.shutdown();
         }
     }
 
-    private static Path cacheOf(Python3Executor executor) throws Exception {
+    /** A process killed for its CPU time is replaced: the replacement starts with what it had parsed. */
+    @Test
+    void aReplacementProcessReusesItsSlotsFolderAndWhatIsInIt() throws Exception {
+        Python3Executor.setCacheRoot(dir.resolve("jc"));
+        Python3Executor first = new Python3Executor("python3");
+        Python3Executor second = new Python3Executor("python3");
+        Python3Executor replacement = null;
+        try {
+            Path one = cacheOf(first);
+            Files.writeString(one.resolve("parsed"), "kept");
+            first.shutdown();
+            replacement = new Python3Executor("python3");
+            assertThat(cacheOf(replacement)).isEqualTo(one);
+            assertThat(one.resolve("parsed")).hasContent("kept");
+        } finally {
+            first.shutdown();
+            second.shutdown();
+            if (replacement != null) {
+                replacement.shutdown();
+            }
+        }
+    }
+
+    @Test
+    void aCacheFolderThatCannotBeMadeDoesNotStopTheProcess() throws Exception {
+        Path file = Files.writeString(dir.resolve("a-file"), "");   // nothing can be made below a file, by root either
+        Python3Executor.setCacheRoot(file.resolve("jc"));
+        Python3Executor executor = new Python3Executor("python3");
+        try {
+            assertThat(executor.isHealthy()).isTrue();
+            assertThat(environmentOf(executor)).isNull();
+        } finally {
+            executor.shutdown();
+        }
+    }
+
+    @Test
+    void aStartThatFailsLeavesNoProcessAndGivesItsSlotBack() throws Exception {
+        Python3Executor.setCacheRoot(dir.resolve("jc"));
+        Python3Executor before = new Python3Executor("python3");
+        Path folder = cacheOf(before);
+        before.shutdown();
+
+        Path pid = dir.resolve("pid");
+        Path neverReady = Files.writeString(dir.resolve("never-ready.sh"),
+                "#!/bin/sh\necho $$ > '" + pid + "'\necho no\nexec sleep 60\n");
+        assertThat(neverReady.toFile().setExecutable(true)).isTrue();
+        assertThatThrownBy(() -> new Python3Executor(neverReady.toString())).isInstanceOf(IOException.class);
+        assertThat(ProcessHandle.of(Long.parseLong(Files.readString(pid).trim())).map(ProcessHandle::isAlive).orElse(false))
+                .as("the process that never became ready").isFalse();
+        assertThatThrownBy(() -> new Python3Executor(dir.resolve("no-such-python").toString()))
+                .isInstanceOf(IOException.class);
+
+        Python3Executor after = new Python3Executor("python3");
+        try {
+            assertThat(cacheOf(after)).isEqualTo(folder);
+        } finally {
+            after.shutdown();
+        }
+    }
+
+    @Test
+    void removingTheCacheGoesPastWhatCannotBeDeleted() throws Exception {
+        Path root = dir.resolve("jc");
+        Path held = Files.writeString(Files.createDirectories(root.resolve("0")).resolve("held"), "");
+        Path other = Files.writeString(Files.createDirectories(root.resolve("1")).resolve("other"), "");
+        Path last = Files.writeString(root.resolve("0").resolve("last"), "");
+
+        Python3Executor.deleteTree(root, path -> {
+            if (path.equals(held)) {
+                throw new IOException("held open");
+            }
+            Files.delete(path);
+        });
+        assertThat(held).exists();
+        assertThat(other).doesNotExist();
+        assertThat(last).doesNotExist();
+
+        Python3Executor.setCacheRoot(root);
+        assertThat(root).doesNotExist();
+    }
+
+    /** Windows allows 259 characters in a path unless told otherwise, and parso only expects to be refused permission. */
+    @Test
+    void theLongestCachePathFitsUnderTheDefaultWindowsInstall() {
+        Path data = Path.of("data");
+        String below = data.relativize(Python3Executor.cacheRootIn(data)).toString();
+        String hash = "h".repeat(64);   // parso names a file <grammar hash>-<path hash>.pkl, in <CPython-3xx-33>
+        String longest = "C:\\Program Files\\Inductive Automation\\Ignition\\data\\" + below + "\\999\\CPython-311-33\\"
+                + hash + "-" + hash + ".pkl";
+        assertThat(longest.length()).as(longest).isLessThanOrEqualTo(230);   // the rest is for a deeper install folder
+    }
+
+    private static Object environmentOf(Python3Executor executor) throws Exception {
         Python3Result r = executor.execute("import os\nresult = os.environ.get('PYTHON3_JEDI_CACHE')", Collections.emptyMap());
         assertThat(r.isSuccess()).as(r.getError()).isTrue();
-        assertThat(r.getResult()).as("the process was given no cache folder").isNotNull();
-        return Path.of(r.getResult().toString());
+        return r.getResult();
+    }
+
+    private static Path cacheOf(Python3Executor executor) throws Exception {
+        Object folder = environmentOf(executor);
+        assertThat(folder).as("the process was given no cache folder").isNotNull();
+        return Path.of(folder.toString());
     }
 
     /** The bridge against the bundled Jedi, with its cache file for an imported module emptied and then cut in half. */

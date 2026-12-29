@@ -2,7 +2,6 @@
   "jedi": {
     "version": "0.20.1",
     "description": "Intelligent auto-completion for Python IDE",
-    "sizeMb": 1.6,
     "wheels": [
       "jedi-0.20.1-py2.py3-none-any.whl",
       "parso-0.8.7-py2.py3-none-any.whl"
@@ -19,7 +18,6 @@
   "web": {
     "version": "2.34.2",
     "description": "HTTP library and dependencies for web/API calls",
-    "sizeMb": 4.5,
     "wheels": [
       "requests-2.34.2-py3-none-any.whl",
       "urllib3-2.8.0-py3-none-any.whl",
@@ -44,7 +42,6 @@
   "datascience": {
     "version": "2.4.6",
     "description": "Data science stack (numpy, pandas, matplotlib)",
-    "sizeMb": 85.0,
     "wheels": [
       "numpy-2.4.6-cp311-cp311-{platform}.whl",
       "pandas-3.1.1-cp311-cp311-{platform}.whl",

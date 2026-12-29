@@ -50,11 +50,11 @@ state rather than silence.
 `import pandas as pd` followed by `pd.`, run together with no separator.
 Cosmetic, but it is the audit trail, which should be readable literally.
 
-### The Designer and Vision client scopes are not covered by a live test
+### What the Vision client suite leaves out
 
-`system.python3.*` in the Designer Script Console and in Vision client scripts, and the Designer's Swing
-windows, need a Designer or Vision client session that the live suites cannot open. They compile and their JSON
-handling is unit-tested; they have not been run against a gateway. See [TESTING.md](TESTING.md).
+`system.python3.*` is tested from the real Designer and from a real Vision client's startup script (the Designer and Vision
+suites in [TESTING.md](TESTING.md)). A Vision button or window script, and a Vision user without an author role, have no
+client test; the gateway's rules for that user have unit tests.
 
 ### Hints for the new scopes are unchecked
 

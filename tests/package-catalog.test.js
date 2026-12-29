@@ -27,6 +27,10 @@ test('every wheel the catalogue lists is bundled at that version', () => {
   }
 });
 
+test('no size is written down: the gateway reads it from the bundled files', () => {
+  assert.deepEqual(Object.keys(catalogue).filter((id) => 'sizeMb' in catalogue[id]), []);
+});
+
 test('every bundled wheel is listed at its version', () => {
   const want = new Set(listed.map(release));
   for (const p of platforms) {

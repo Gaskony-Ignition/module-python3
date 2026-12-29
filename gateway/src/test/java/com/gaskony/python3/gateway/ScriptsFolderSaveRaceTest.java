@@ -263,6 +263,60 @@ class ScriptsFolderSaveRaceTest {
         assertThat(target.resolve("alpha").resolve("report.py")).hasContent("result='old'");
     }
 
+    /** A failure between the folder's case rename and the first write still gives the folder its old spelling back. */
+    @Test
+    void aFailureRightAfterTheFolderRenameKeepsTheOldSpelling() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("renamed")) {
+                repo.setSaveStepHookForTesting(null);
+                ScriptsFolderSaveRaceTest.<RuntimeException>sneakyThrow(new IOException("injected after the rename"));
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class)
+                .hasMessage("injected after the rename");
+        assertThat(entries(target)).containsExactly("alpha");
+        assertThat(target.resolve("alpha").resolve("report.py")).hasContent("result='old'");
+    }
+
+    /** A name that cannot be given back is said to be so: never "put back" alone while the new spelling is there. */
+    @Test
+    void aNameThatCannotBeRenamedBackIsSaidToKeepItsNewSpelling() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        on("py", () -> {
+            Path folder = target.resolve("Alpha");
+            Files.delete(folder.resolve("Report.meta.json"));
+            Files.createDirectories(folder.resolve("Report.meta.json").resolve("in-the-way"));
+            Files.writeString(folder.resolve("report.py"), "result='someone else'");   // takes the old name
+        });
+        assertThatThrownBy(() -> repo.saveScript("Report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("Report.py was put back")
+                .hasMessageEndingWith("The case change was not all undone: Report.py was not renamed back to report.py.");
+    }
+
+    /** Two folders made into one by a case change stay one when the save fails, and the caller is told. */
+    @Test
+    void aFailedSaveThatMergedTwoFoldersSaysTheyStayMerged() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        Files.writeString(Files.createDirectories(target.resolve("Alpha")).resolve("notes.txt"), "kept");
+        on("py", () -> {
+            Path meta = target.resolve("Alpha").resolve("report.meta.json");
+            Files.delete(meta);
+            Files.createDirectories(meta.resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class)
+                .hasMessageEndingWith("The case change was not all undone: folders alpha and Alpha stay merged as Alpha.");
+        assertThat(entries(target)).containsExactly("Alpha");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneakyThrow(Throwable t) throws T {
+        throw (T) t;
+    }
+
     private static java.util.List<String> entries(Path folder) throws IOException {
         try (var list = Files.list(folder)) {
             return list.map(p -> p.getFileName().toString()).sorted().collect(java.util.stream.Collectors.toList());

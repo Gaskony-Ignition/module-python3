@@ -56,7 +56,7 @@ pip download --no-deps --dest linux-x64 --platform manylinux2014_x86_64 --python
 
 The module provides three package bundles:
 
-### 1. **jedi** (~3MB per platform)
+### 1. **jedi** (4.8MB per platform)
 - Intelligent auto-completion for IDE
 - Pure Python, works on all platforms
 - **Recommended for all users**
@@ -65,7 +65,7 @@ Packages:
 - jedi
 - parso
 
-### 2. **web** (~5MB per platform)
+### 2. **web** (0.6MB per platform)
 - HTTP library for web/API calls
 - Pure Python, works on all platforms
 - **Recommended for users making HTTP requests**
@@ -77,8 +77,9 @@ Packages:
 - charset-normalizer
 - idna
 
-### 3. **datascience** (~85MB per platform)
+### 3. **datascience** (41.4MB bundled for Windows, 2.4MB for Linux)
 - Numerical computing and data analysis
+- On Linux only the pure Python wheels are bundled: the compiled ones (numpy, pandas and the rest) come from PyPI
 - Platform-specific (contains compiled extensions)
 - **For users doing data analysis, plotting**
 
@@ -100,7 +101,6 @@ To add a new package bundle:
   "mypackage": {
     "version": "1.0.0",
     "description": "My custom package",
-    "sizeMb": 5.0,
     "wheels": [
       "mypackage-1.0.0-py3-none-any.whl"
     ],
@@ -124,11 +124,12 @@ python3 download_wheels.py
 
 ## Size Considerations
 
-- **With Jedi only**: +6MB (3MB × 2 platforms)
-- **With Web tools**: +16MB (8MB × 2)
-- **With Data Science**: +206MB (103MB × 2)
+- **Jedi**: 9.6MB (4.8MB for each of the two platforms)
+- **Web tools**: 1.2MB (0.6MB for each)
+- **Data Science**: 43.8MB (41.4MB Windows, 2.4MB Linux)
 
-The .modl file size will increase by the total size of bundled wheels.
+The .modl file size will increase by the total size of bundled wheels. The package catalogue reports each bundle's size for
+the gateway's own platform, read from these files.
 
 ## Installation in Air-Gapped Environments
 

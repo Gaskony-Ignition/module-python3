@@ -93,8 +93,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         loadConfiguration();
 
         // Each Python process keeps its Jedi cache in a folder of its own here, not in the gateway user's home
-        Python3Executor.setCacheRoot(
-                context.getSystemManager().getDataDir().toPath().resolve("python3-integration").resolve("jedi-cache"));
+        Python3Executor.setCacheRoot(Python3Executor.cacheRootIn(context.getSystemManager().getDataDir().toPath()));
 
         // Initialize distribution manager
         distributionManager = new PythonDistributionManager(
@@ -430,6 +429,8 @@ public class GatewayHook extends AbstractGatewayModuleHook {
                 logger.error("Error shutting down process pool", e);
             }
         }
+
+        Python3Executor.removeCacheRoot();   // after the pools: nothing is using it
 
         // Shutdown audit logger (v2.6.0 - legacy)
         if (auditLogger != null) {

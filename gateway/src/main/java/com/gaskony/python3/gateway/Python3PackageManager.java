@@ -191,6 +191,13 @@ public class Python3PackageManager {
                     new TypeToken<Map<String, PackageInfo>>() {
                     }.getType());
 
+            // a bundle's size is what the module carries for it on this platform, read from the files, never written down
+            String platform = detectPlatform();
+            List<String> bundled = listBundledWheels(platform);
+            for (PackageInfo info : packageCatalog.values()) {
+                info.sizeMb = bundledSizeMb(platform, bundled, info.pipPackages);
+            }
+
             logger.info("Loaded package catalog: {} packages", packageCatalog.size());
         }
     }
@@ -535,6 +542,27 @@ public class Python3PackageManager {
      * @param resourcePath Resource path to wheel file
      * @return Path to extracted wheel, or null if not found
      */
+    /** The bundled wheels of {@code pipPackages} on a platform, in MB to one decimal. */
+    private double bundledSizeMb(String platform, List<String> bundled, List<String> pipPackages) throws IOException {
+        long bytes = 0;
+        for (String pipName : pipPackages) {
+            String wheel = findBundledWheel(bundled, pipName);
+            if (wheel != null) {
+                bytes += resourceSize(getClass().getResource("/python-packages/" + platform + "/" + wheel));
+            }
+        }
+        return Math.round(bytes * 10 / 1048576.0) / 10.0;
+    }
+
+    /** The size of a resource, in a folder or in a jar. */
+    static long resourceSize(java.net.URL url) throws IOException {
+        java.net.URLConnection connection = url.openConnection();
+        connection.setUseCaches(false);   // closing it must not close a jar others share
+        try (InputStream in = connection.getInputStream()) {
+            return connection.getContentLengthLong();
+        }
+    }
+
     /**
      * List the wheel files actually bundled under {@code /python-packages/<platform>/}.
      * Works whether the resources are inside the module jar (production) or on a
@@ -551,6 +579,7 @@ public class Python3PackageManager {
             }
             if ("jar".equals(url.getProtocol())) {
                 java.net.JarURLConnection conn = (java.net.JarURLConnection) url.openConnection();
+                conn.setUseCaches(false);   // the jar closed below is then this call's own
                 try (java.util.jar.JarFile jar = conn.getJarFile()) {
                     java.util.Enumeration<java.util.jar.JarEntry> entries = jar.entries();
                     while (entries.hasMoreElements()) {

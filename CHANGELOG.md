@@ -15,14 +15,17 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   written". A file the save could not read or open is now said to be never written, and no undo of it is attempted; a new
   script's file is said to be removed again, an existing one's put back. When an undo does fail, each file is given as left as
   written, as it was before, or in an unknown state.
-- **A refused case-only rename keeps the old spellings.** When a write failed after `report` had been renamed to `Report` (or
-  its folder's case changed), the old content came back under the new name. The names come back too.
+- **A refused case-only rename gives the old spellings back.** When a write failed after `report` had been renamed to
+  `Report` (or its folder's case changed), the old content came back under the new name. The names are now renamed back too.
+  Where one cannot be, the error says which; two folders that the change of case merged into one stay merged, and the error
+  says so.
 - **Code completion no longer stops working after a damaged cache file.** All the Python processes shared one cache, so one
   could read a file another had only half written, and a half-written file then failed every completion that needed it
-  (`EOFError: Ran out of input`). Each process now has its own cache folder in the module's data folder, and a damaged cache
-  is cleared and rebuilt.
+  (`EOFError: Ran out of input`). Each process now has its own cache folder in the module's data folder, which the process
+  replacing it takes over, and a damaged cache is cleared and rebuilt.
 - **The package catalogue names the wheels that are bundled.** Its wheel lists gave older versions (jedi 0.19.2 and parso
-  0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles).
+  0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles). Each bundle's size is now that
+  of the wheels carried for the gateway's platform, read from the files.
 
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their

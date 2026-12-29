@@ -14,9 +14,12 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,39 +106,115 @@ public class Python3Executor {
     private volatile boolean draining = false;
 
     /**
-     * Where each process gets a Jedi cache folder of its own; null uses the system's temporary folder. Processes must not
-     * share one: parso writes a cache file in place, and another process could read it half written.
+     * The folder holding the Jedi caches, one folder a slot; null leaves Jedi its own default. Two processes must not share
+     * one: parso writes a cache file in place, and another could read it half written. A process that replaces one takes its
+     * slot, so it starts with what that one parsed; one killed for its CPU time would otherwise start from nothing each time.
+     * The whole folder is removed when the module starts and when it stops, and at no other time.
      */
     private static volatile Path cacheRoot;
 
-    /** This process's Jedi cache folder, removed with the process. */
-    private Path cacheDir;
+    /** Slots held by processes that have not exited, across every pool. */
+    private static final java.util.BitSet SLOTS = new java.util.BitSet();
 
-    /** Set by the gateway to a folder in the module's data area. What an earlier run left there is removed. */
+    /** This process's slot, -1 once given back. */
+    private int slot = -1;
+
+    /**
+     * The cache root under a gateway's data folder. The name is short: on Windows a cache file's whole path (two 64
+     * character hashes in its name) must stay under 260 characters.
+     */
+    static Path cacheRootIn(Path dataDir) {
+        return dataDir.resolve("python3-integration").resolve("jc");
+    }
+
+    /** Set by the gateway at module start. What an earlier run left there is removed. */
     static void setCacheRoot(Path root) {
-        if (root != null) {
-            deleteTree(root);
-        }
         cacheRoot = root;
+        removeCacheRoot();
     }
 
-    private static Path newCacheDir() throws IOException {
-        Path root = cacheRoot;
-        return root == null ? Files.createTempDirectory("python3-jedi-")
-                : Files.createTempDirectory(Files.createDirectories(root), "p-");
+    /** At module start and stop, when no process is using it. */
+    static void removeCacheRoot() {
+        deleteTree(cacheRoot, Files::delete);
     }
 
-    private static void deleteTree(Path root) {
+    interface Deletion {
+        void delete(Path path) throws IOException;
+    }
+
+    /** Removes all it can: one entry that cannot be removed does not keep the rest. */
+    static void deleteTree(Path root, Deletion deletion) {
         if (root == null || !Files.exists(root)) {
             return;
         }
-        try (var walk = Files.walk(root)) {
-            var deepestFirst = walk.sorted(java.util.Comparator.reverseOrder()).iterator();
-            while (deepestFirst.hasNext()) {
-                Files.deleteIfExists(deepestFirst.next());
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    return remove(file);
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException e) {
+                    logger.warn("Could not remove {}: {}", file, e.toString());
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult postVisitDirectory(Path folder, IOException e) {
+                    return remove(folder);
+                }
+
+                private FileVisitResult remove(Path path) {
+                    try {
+                        deletion.delete(path);
+                    } catch (IOException e) {
+                        logger.warn("Could not remove {}: {}", path, e.toString());
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            logger.warn("Could not remove {}: {}", root, e.toString());
+        }
+    }
+
+    /** This process's cache folder, or null when there is none to give it: it then runs with Jedi's default. */
+    private Path cacheDir() {
+        Path root = cacheRoot;
+        if (root == null) {
+            return null;
+        }
+        try {
+            return Files.createDirectories(root.resolve(Integer.toString(slot)));
+        } catch (IOException e) {
+            logger.warn("No Jedi cache folder for this Python process under {}: {}", root, e.toString());
+            return null;
+        }
+    }
+
+    private void takeSlot() {
+        synchronized (SLOTS) {
+            slot = SLOTS.nextClearBit(0);
+            SLOTS.set(slot);
+        }
+    }
+
+    /** Waits for a process told or forced to exit, then gives its slot back; a process still running keeps it. */
+    private void releaseSlot() {
+        if (process != null && process.isAlive()) {
+            process.destroyForcibly();
+            try {
+                process.waitFor(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
-        } catch (IOException | java.io.UncheckedIOException e) {
-            logger.debug("Could not remove {}: {}", root, e.toString());
+        }
+        synchronized (SLOTS) {
+            if (slot >= 0 && (process == null || !process.isAlive())) {
+                SLOTS.clear(slot);
+                slot = -1;
+            }
         }
     }
 
@@ -154,7 +233,16 @@ public class Python3Executor {
     public Python3Executor(String pythonPath) throws IOException {
         this.pythonPath = pythonPath;
         this.bridgeScriptPath = extractBridgeScript();
-        startProcess();
+        takeSlot();
+        boolean started = false;
+        try {
+            startProcess();
+            started = true;
+        } finally {
+            if (!started) {
+                releaseSlot();   // ends a process that started and never said it was ready
+            }
+        }
     }
 
     /**
@@ -189,8 +277,11 @@ public class Python3Executor {
 
         // Set environment
         pb.environment().put("PYTHONIOENCODING", "utf-8");
-        cacheDir = newCacheDir();
-        pb.environment().put("PYTHON3_JEDI_CACHE", cacheDir.toString());
+        pb.environment().remove("PYTHON3_JEDI_CACHE");
+        Path cache = cacheDir();
+        if (cache != null) {
+            pb.environment().put("PYTHON3_JEDI_CACHE", cache.toString());
+        }
 
         // Pass virtual environment path if configured
         // This tells Python to use the venv's site-packages
@@ -610,7 +701,7 @@ public class Python3Executor {
                 stderrDrainThread.interrupt();
             }
             closeStreams();
-            deleteTree(cacheDir);
+            releaseSlot();
         }
 
         logger.info("Python 3 process shutdown complete");

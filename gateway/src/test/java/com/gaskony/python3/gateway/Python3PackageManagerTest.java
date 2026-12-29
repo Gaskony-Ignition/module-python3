@@ -114,6 +114,40 @@ class Python3PackageManagerTest {
         assertThat(Python3PackageManager.findBundledWheel(bundled, "numpy")).isNull();
     }
 
+    /** The size served is what the module carries for this platform; these tests run on Linux x64. */
+    @Test
+    void theCatalogueSizesAreThoseOfTheBundledWheels(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
+            throws Exception {
+        java.util.Map<String, Long> bytes = new java.util.HashMap<>();
+        try (var wheels = java.nio.file.Files.list(
+                java.nio.file.Path.of("src/main/resources/python-packages/linux-x64"))) {
+            for (java.nio.file.Path wheel : (Iterable<java.nio.file.Path>) wheels::iterator) {
+                String name = wheel.getFileName().toString().split("-")[0].toLowerCase();
+                bytes.put(name, java.nio.file.Files.size(wheel));
+            }
+        }
+        var catalogue = new Python3PackageManager(tmp, "python3").getPackageCatalog();
+        assertThat(catalogue).containsKeys("jedi", "web", "datascience");
+        for (var bundle : catalogue.values()) {
+            long total = bundle.pipPackages.stream()
+                    .mapToLong(p -> bytes.getOrDefault(p.replace('-', '_'), 0L)).sum();
+            assertThat(total).isPositive();
+            assertThat(bundle.sizeMb).isEqualTo(Math.round(total * 10 / 1048576.0) / 10.0);
+        }
+    }
+
+    /** In the module the wheels are entries of a jar. */
+    @Test
+    void theSizeOfAResourceInAJarIsItsOwn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        java.nio.file.Path jar = tmp.resolve("a.jar");
+        try (var out = new java.util.jar.JarOutputStream(java.nio.file.Files.newOutputStream(jar))) {
+            out.putNextEntry(new java.util.jar.JarEntry("wheel"));
+            out.write(new byte[1234]);
+        }
+        assertThat(Python3PackageManager.resourceSize(
+                java.net.URI.create("jar:" + jar.toUri() + "!/wheel").toURL())).isEqualTo(1234);
+    }
+
     @Test
     void everyCatalogueBundleResolvesAllPipPackagesOnLinux() throws Exception {
         // On linux-x64 every pip package in every catalogue bundle must either

@@ -54,7 +54,6 @@ def main():
         for package_name, package_info in packages.items():
             print(f"\n📦 Package: {package_name}")
             print(f"   Description: {package_info['description']}")
-            print(f"   Size: {package_info['sizeMb']} MB")
 
             for wheel in package_info["wheels"]:
                 # Handle platform placeholders
