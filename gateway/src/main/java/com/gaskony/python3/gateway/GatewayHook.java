@@ -234,8 +234,9 @@ public class GatewayHook extends AbstractGatewayModuleHook {
 
             // Publish in correct order: assign fields, then complete future, so any consumer
             // observing readinessFuture.isDone() also sees a non-null poolManager/processPool.
-            this.poolManager = localPoolManager;
-            this.processPool = localPoolManager.getDefaultPool();
+            if (!publishPools(localPoolManager)) {
+                throw new IllegalStateException("Module shutdown before init completed");
+            }
 
             // v3.1.0: pool/dist managers register with REST endpoints once available
             Python3RestEndpoints.setProcessPool(processPool);
@@ -414,23 +415,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             }
         }
 
-        // Shutdown all process pools via PoolManager (v3.1.0)
-        if (poolManager != null) {
-            try {
-                poolManager.shutdown();
-            } catch (Exception e) {
-                logger.error("Error shutting down pool manager", e);
-            }
-        } else if (processPool != null) {
-            // Fallback: single pool mode
-            try {
-                processPool.shutdown();
-            } catch (Exception e) {
-                logger.error("Error shutting down process pool", e);
-            }
-        }
-
-        Python3Executor.removeCacheRoot();   // after the pools: nothing is using it
+        stopPools();
 
         // Shutdown audit logger (v2.6.0 - legacy)
         if (auditLogger != null) {
@@ -449,6 +434,44 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         }
 
         logger.info("Python 3 Integration module shutdown complete");
+    }
+
+    /** Set once the module is stopping: pools the init thread finishes after this are shut down, not used. */
+    private boolean poolsStopped;
+
+    /**
+     * Makes the pools the module's own, unless it has stopped meanwhile (the init thread is only waited for briefly): then
+     * they are shut down.
+     */
+    synchronized boolean publishPools(PoolManager pools) {
+        if (poolsStopped) {
+            pools.shutdown();
+            return false;
+        }
+        this.poolManager = pools;
+        this.processPool = pools.getDefaultPool();
+        return true;
+    }
+
+    /** Stops the pools, then removes their cache, which no process started from here on is given. */
+    synchronized void stopPools() {
+        poolsStopped = true;
+        // Shutdown all process pools via PoolManager (v3.1.0)
+        if (poolManager != null) {
+            try {
+                poolManager.shutdown();
+            } catch (Exception e) {
+                logger.error("Error shutting down pool manager", e);
+            }
+        } else if (processPool != null) {
+            // Fallback: single pool mode
+            try {
+                processPool.shutdown();
+            } catch (Exception e) {
+                logger.error("Error shutting down process pool", e);
+            }
+        }
+        Python3Executor.removeCacheRoot();
     }
 
     public int getPoolSize() {

@@ -193,9 +193,15 @@ public class Python3PackageManager {
 
             // a bundle's size is what the module carries for it on this platform, read from the files, never written down
             String platform = detectPlatform();
-            List<String> bundled = listBundledWheels(platform);
-            for (PackageInfo info : packageCatalog.values()) {
-                info.sizeMb = bundledSizeMb(platform, bundled, info.pipPackages);
+            List<String> bundled = usableWheels(platform);
+            for (Map.Entry<String, PackageInfo> entry : packageCatalog.entrySet()) {
+                try {
+                    entry.getValue().sizeMb = bundledSizeMb(platform, bundled, entry.getValue().pipPackages);
+                } catch (IOException | RuntimeException e) {
+                    // a size is only shown: the bundle stays in the catalogue without one
+                    logger.warn("No size for the {} bundle: {}", entry.getKey(), e.toString());
+                    entry.getValue().sizeMb = 0;
+                }
             }
 
             logger.info("Loaded package catalog: {} packages", packageCatalog.size());
@@ -296,7 +302,7 @@ public class Python3PackageManager {
             // binary wheels are not shipped for size) falls back to PyPI — the
             // same network posture as the Python distribution auto-download.
             String platform = detectPlatform();
-            List<String> bundled = listBundledWheels(platform);
+            List<String> bundled = usableWheels(platform);
             logger.debug("Bundled wheels for {}: {}", platform, bundled);
 
             List<String> fromPyPI = new ArrayList<>();
@@ -537,18 +543,33 @@ public class Python3PackageManager {
     }
 
     /**
-     * Extract a wheel file from resources to packages directory.
-     *
-     * @param resourcePath Resource path to wheel file
-     * @return Path to extracted wheel, or null if not found
+     * The bundled wheels this machine can use: what the installer picks from, and what a bundle's size counts. The bundled
+     * compiled wheels are built for x86-64, so on ARM only the pure Python ones are used and the rest come from PyPI.
      */
+    private List<String> usableWheels(String platform) {
+        return forArchitecture(listBundledWheels(platform), System.getProperty("os.arch", ""));
+    }
+
+    static List<String> forArchitecture(List<String> wheels, String arch) {
+        String a = arch.toLowerCase();
+        if (!a.startsWith("aarch64") && !a.startsWith("arm")) {
+            return wheels;
+        }
+        return wheels.stream().filter(w -> w.endsWith("-any.whl")).collect(java.util.stream.Collectors.toList());
+    }
+
+    /** Where a bundled wheel is read from. */
+    java.net.URL bundledWheel(String platform, String wheel) {
+        return getClass().getResource("/python-packages/" + platform + "/" + wheel);
+    }
+
     /** The bundled wheels of {@code pipPackages} on a platform, in MB to one decimal. */
     private double bundledSizeMb(String platform, List<String> bundled, List<String> pipPackages) throws IOException {
         long bytes = 0;
         for (String pipName : pipPackages) {
             String wheel = findBundledWheel(bundled, pipName);
             if (wheel != null) {
-                bytes += resourceSize(getClass().getResource("/python-packages/" + platform + "/" + wheel));
+                bytes += resourceSize(bundledWheel(platform, wheel));
             }
         }
         return Math.round(bytes * 10 / 1048576.0) / 10.0;
@@ -625,6 +646,12 @@ public class Python3PackageManager {
         return null;
     }
 
+    /**
+     * Extract a wheel file from resources to packages directory.
+     *
+     * @param resourcePath Resource path to wheel file
+     * @return Path to extracted wheel, or null if not found
+     */
     private Path extractWheel(String resourcePath) {
         try (InputStream is = getClass().getResourceAsStream(resourcePath)) {
             if (is == null) {

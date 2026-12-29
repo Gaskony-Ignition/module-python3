@@ -67,7 +67,7 @@ Packages:
 
 ### 2. **web** (0.6MB per platform)
 - HTTP library for web/API calls
-- Pure Python, works on all platforms
+- Pure Python except charset-normalizer, which has a compiled wheel for each of the two x86-64 platforms
 - **Recommended for users making HTTP requests**
 
 Packages:

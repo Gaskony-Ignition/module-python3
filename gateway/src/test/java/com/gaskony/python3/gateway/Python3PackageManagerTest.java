@@ -136,6 +136,28 @@ class Python3PackageManagerTest {
         }
     }
 
+    @Test
+    void aBundleWhoseSizeCannotBeReadStaysInTheCatalogueWithNone(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) {
+        var catalogue = new Python3PackageManager(tmp, "python3") {
+            @Override
+            java.net.URL bundledWheel(String platform, String wheel) {
+                return wheel.startsWith("jedi") ? null : super.bundledWheel(platform, wheel);
+            }
+        }.getPackageCatalog();
+        assertThat(catalogue).containsKeys("jedi", "web", "datascience");
+        assertThat(catalogue.get("jedi").sizeMb).isZero();
+        assertThat(catalogue.get("web").sizeMb).isPositive();
+    }
+
+    @Test
+    void anArmMachineUsesOnlyThePurePythonWheels() {
+        java.util.List<String> wheels = java.util.List.of("idna-3.20-py3-none-any.whl",
+                "charset_normalizer-3.5.3-cp311-cp311-manylinux2014_x86_64.whl");
+        assertThat(Python3PackageManager.forArchitecture(wheels, "aarch64")).containsExactly(wheels.get(0));
+        assertThat(Python3PackageManager.forArchitecture(wheels, "amd64")).isEqualTo(wheels);
+    }
+
     /** In the module the wheels are entries of a jar. */
     @Test
     void theSizeOfAResourceInAJarIsItsOwn(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {

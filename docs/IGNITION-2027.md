@@ -27,6 +27,7 @@ Suite commands pick their file by its exact name, built from `version = "..."` i
 | Does it run? | Yes: the whole live suite passed on the 5.0.1 release files. | Live2027 (`docs/TESTING.md`), 28/12/2026: 96 tests (main gateway 91, offline 3, download 2), none skipped, exit 0; the same 96 passed on 8.3.10. `docs/TESTING.md` has the current count. |
 | The bundled Python runtime | Works. The 2027 image has no `python3`; the module downloads its own (the 3.11 line by default, SHA-256 pinned), starts the pool, installs and removes a second Python (3.12) with its own pool, and keeps the downloaded one as the default across a gateway restart. | `rest.test.js` (`/version`, `/status` report a running Python; distributions install/uninstall), `tests/suites-download/` (no Python configured: download at first start, then restart). |
 | The Jython bridge | Works. Jython 2.7 scripts on 2027 reach `system.python3.*` and get results back. | `project-scripts.test.js`: every `system.python3` function from a Perspective event script, `callScript` from a gateway timer script and from a tag-change script, the audit record of a `callScript`. |
+| The Designer and the Vision client | Work: the module's Designer features in the real 2027 Designer, and `system.python3.*` from a real 2027 Vision client's startup script, on the signed 2027 file. | Designer2027 (`tests/designer.js`) and Vision2027 (`tests/vision.js`) in `docs/TESTING.md`. |
 | The wrong file | Refused, on both versions, by the platform's own version gate. | `tests/refusal.js` (see below). |
 
 ## Breaks, each with its cause
@@ -46,8 +47,7 @@ Suite commands pick their file by its exact name, built from `version = "..."` i
 
 ## Not checked on 2027
 
-- The Designer and Vision suites (`tests/designer.js`, `tests/vision.js`): listed as Designer2027 and Vision2027 in
-  `docs/TESTING.md`.
+- Vision button and window scripts, and a Vision user without an author role (on 8.3 too; `docs/TESTING.md`).
 - Trusting the signed 2027 file by hand, through Quarantined Modules: the rig writes `certFingerprint` into `modules.json`
   instead (`docs/modules-cloud-signing-and-2027-install.md` in the workspace says how to do it by hand).
 - ARM, Windows, and any 2027 beta after beta4. The final 2027 release may need a rebuild.

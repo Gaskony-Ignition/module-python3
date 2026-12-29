@@ -6,12 +6,15 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -133,6 +136,97 @@ class ParserCacheTest {
         assertThat(root).doesNotExist();
     }
 
+    /** A process that dies only once it is waited for, as one just killed does: the slot is free on return. */
+    @Test
+    void aKilledProcessIsWaitedForBeforeItsSlotIsFreed() {
+        StubProcess process = new StubProcess(true);
+        AtomicBoolean freed = new AtomicBoolean();
+        Python3Executor.onceExited(process, () -> freed.set(true));
+        assertThat(process.killed).isTrue();
+        assertThat(freed).isTrue();
+    }
+
+    /** One that outlives the wait keeps the slot while it lives, and frees it when it goes. */
+    @Test
+    void aProcessThatOutlivesTheWaitKeepsItsSlotUntilItExits() {
+        StubProcess process = new StubProcess(false);
+        AtomicBoolean freed = new AtomicBoolean();
+        Python3Executor.onceExited(process, () -> freed.set(true));
+        assertThat(freed).isFalse();
+        process.exit();
+        assertThat(freed).isTrue();
+    }
+
+    private static final class StubProcess extends Process {
+        private final boolean diesWhenWaitedFor;
+        private final CompletableFuture<Process> exit = new CompletableFuture<>();
+        private boolean alive = true;
+        boolean killed;
+
+        StubProcess(boolean diesWhenWaitedFor) {
+            this.diesWhenWaitedFor = diesWhenWaitedFor;
+        }
+
+        void exit() {
+            alive = false;
+            exit.complete(this);
+        }
+
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) {
+            if (diesWhenWaitedFor) {
+                exit();
+            }
+            return !alive;
+        }
+
+        @Override
+        public int waitFor() {
+            throw new UnsupportedOperationException("an untimed wait");
+        }
+
+        @Override
+        public boolean isAlive() {
+            return alive;
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            killed = true;
+            return this;
+        }
+
+        @Override
+        public void destroy() {
+            killed = true;
+        }
+
+        @Override
+        public CompletableFuture<Process> onExit() {
+            return exit;
+        }
+
+        @Override
+        public int exitValue() {
+            return 0;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return OutputStream.nullOutputStream();
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return InputStream.nullInputStream();
+        }
+    }
+
     /** Windows allows 259 characters in a path unless told otherwise, and parso only expects to be refused permission. */
     @Test
     void theLongestCachePathFitsUnderTheDefaultWindowsInstall() {
@@ -156,7 +250,10 @@ class ParserCacheTest {
         return Path.of(folder.toString());
     }
 
-    /** The bridge against the bundled Jedi, with its cache file for an imported module emptied and then cut in half. */
+    /**
+     * The bridge against the bundled Jedi: a writer killed while saving, a cache file emptied or cut in half, and one that
+     * cannot be removed.
+     */
     @Test
     void completionsComeBackAfterACacheFileIsCutShort() throws Exception {
         Path site = Files.createDirectories(dir.resolve("site"));

@@ -312,6 +312,61 @@ class ScriptsFolderSaveRaceTest {
         assertThat(entries(target)).containsExactly("Alpha");
     }
 
+    /** A folder rename goes through a temporary name: a failure between its two moves leaves none behind. */
+    @Test
+    void aFolderRenameThatFailsHalfwayLeavesNoTemporaryName() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        on("halfway", () -> Files.createDirectories(target.resolve("Alpha").resolve("in-the-way")));
+        assertThatThrownBy(() -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class);
+        assertThat(entries(target)).containsExactly("Alpha", "alpha");
+        assertThat(entries(target.resolve("alpha"))).containsExactly("report.meta.json", "report.py");
+    }
+
+    /** A merge of two folders that stops partway, with an unchecked exception, is put back. */
+    @Test
+    void aMergeThatStopsPartwayIsPutBack() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        repo.saveScript("other", "result=2", "", "me", "alpha", "1.0", "");
+        Files.writeString(Files.createDirectories(target.resolve("Alpha")).resolve("notes.txt"), "kept");
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("merging")) {
+                repo.setSaveStepHookForTesting(null);
+                throw new ScriptConflictException("injected partway");
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(ScriptConflictException.class)
+                .hasMessage("injected partway");
+        assertThat(entries(target.resolve("alpha")))
+                .containsExactly("other.meta.json", "other.py", "report.meta.json", "report.py");
+        assertThat(entries(target.resolve("Alpha"))).containsExactly("notes.txt");
+    }
+
+    /** The tree swapped after the folder rename: nothing in the tree now there is renamed. */
+    @Test
+    void aTreeSwappedAfterTheFolderRenameIsNotRenamedIn() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        Files.createDirectories(next.resolve("Alpha"));
+        repo.setSaveStepHookForTesting(step -> {
+            if (!step.equals("renamed")) {
+                return;
+            }
+            repo.setSaveStepHookForTesting(null);
+            try {
+                Files.move(target, old);
+                Files.move(next, target);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            ScriptsFolderSaveRaceTest.<RuntimeException>sneakyThrow(new IOException("injected after the swap"));
+        });
+        assertThatThrownBy(() -> repo.saveScript("report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .isInstanceOf(IOException.class)
+                .hasMessageEndingWith("The case change was not all undone: Alpha was not renamed back to alpha.");
+        assertThat(entries(target)).containsExactly("Alpha", "b.py");
+    }
+
     @SuppressWarnings("unchecked")
     private static <T extends Throwable> void sneakyThrow(Throwable t) throws T {
         throw (T) t;

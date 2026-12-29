@@ -309,6 +309,7 @@ public class Python3ScriptRepository {
         // the root, or the script is not listed, both are put back as they were and the save is refused.
         PinnedFolder folder = null;
         List<CaseRename> renames = new ArrayList<>();   // what a case-only rename has moved, to give back if the save fails
+        Object renamedUnder = caseRename ? identityOf(root) : null;   // the tree those moves were made in
         try {
             try {
                 if (caseRename) {
@@ -344,19 +345,27 @@ public class Python3ScriptRepository {
             } catch (MovedException e) {
                 reloadFromDisk();
                 throw e;   // the old copy is already gone: the new one must stay
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 boolean undone = folder == null || folder.restore();
                 // a case-only rename is part of the save: once the content is back, so are the old spellings (never in a
-                // folder swapped in at this path)
-                String kept = undoCaseRenames(renames, undone && (folder == null || folder.isAt(dir)));
+                // tree or folder swapped in at this path)
+                String kept = undoCaseRenames(renames, undone && renamedUnder != null && renamedUnder.equals(identityOf(root))
+                        && (folder == null || folder.isAt(dir)));
                 if (folder != null || !renames.isEmpty()) {
                     reloadFromDisk();   // the index shows what is on disk now
                 }
-                IOException refusal = refusalOf(e, folder, undone, dir, root);
-                if (kept.isEmpty()) {
-                    throw refusal;
+                Exception refusal = e instanceof IOException io ? refusalOf(io, folder, undone, dir, root) : e;
+                if (!kept.isEmpty()) {
+                    String said = refusal.getMessage() + " " + kept;
+                    if (refusal instanceof ScriptConflictException) {
+                        throw new ScriptConflictException(said);
+                    }
+                    throw new IOException(said, refusal);
                 }
-                throw new IOException(refusal.getMessage() + " " + kept, refusal);
+                if (refusal instanceof IOException io) {
+                    throw io;
+                }
+                throw (RuntimeException) refusal;
             }
         } finally {
             if (folder != null) {
@@ -695,7 +704,7 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** Test seam: runs on the saving thread at each step of a save's writes ("renamed" after a case-only folder rename, "folders", "py", "meta"; for a move "checked" and "moved"; "emptying" before a move or a delete removes an emptied folder). */
+    /** Test seam: runs on the saving thread at each step of a save's writes ("halfway" and "merging" within a case-only folder rename, "renamed" after it, "folders", "py", "meta"; for a move "checked" and "moved"; "emptying" before a move or a delete removes an emptied folder). */
     private volatile java.util.function.Consumer<String> saveStepHook;
 
     void setSaveStepHookForTesting(java.util.function.Consumer<String> hook) {
@@ -818,16 +827,21 @@ public class Python3ScriptRepository {
     private record CaseRename(Path from, Path to, boolean merged) {
     }
 
-    /** {@link #moveCaseOnly(Path, Path)}, noting what it moved. */
-    private static void moveCaseOnly(Path from, Path to, List<CaseRename> done) throws IOException {
-        if (Files.exists(from) && !from.equals(to)) {
-            moveCaseOnly(from, to);
-            done.add(new CaseRename(from, to, false));
+    /** What tells the folder at a path from another put there: its file key, else its creation time; null if unreadable. */
+    private Object identityOf(Path folder) {
+        try {
+            BasicFileAttributes a = Files.readAttributes(folder, BasicFileAttributes.class);
+            return a.fileKey() != null && !noFileKeyForTesting ? a.fileKey() : a.creationTime();
+        } catch (IOException e) {
+            return null;
         }
     }
 
-    /** Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name. */
-    private static void moveCaseOnly(Path from, Path to) throws IOException {
+    /**
+     * Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name.
+     * Each move is noted in {@code done} as it happens, so a failure between the two leaves nothing unaccounted for.
+     */
+    private static void moveCaseOnly(Path from, Path to, List<CaseRename> done) throws IOException {
         if (!Files.exists(from) || from.equals(to)) {
             return;
         }
@@ -836,9 +850,12 @@ public class Python3ScriptRepository {
         if (Files.exists(to) && !hasEntryNamed(to.getParent(), to.getFileName().toString())) {
             Path tmp = from.resolveSibling(from.getFileName() + ".renaming");
             Files.move(from, tmp);
+            done.add(new CaseRename(from, tmp, false));
             Files.move(tmp, to);
+            done.set(done.size() - 1, new CaseRename(from, to, false));
         } else {
             Files.move(from, to);
+            done.add(new CaseRename(from, to, false));
         }
     }
 
@@ -864,11 +881,12 @@ public class Python3ScriptRepository {
                     // no separate folder of that exact spelling: on a case-insensitive file system `to` is `from` itself
                     Path tmp = parent.resolve(o[i] + ".renaming-" + System.nanoTime());
                     Files.move(from, tmp);
+                    done.add(new CaseRename(from, tmp, false));
+                    saveStep("halfway");
                     Files.move(tmp, to);
-                    done.add(new CaseRename(from, to, false));
+                    done.set(done.size() - 1, new CaseRename(from, to, false));
                 } else {
-                    mergeInto(from, to);
-                    done.add(new CaseRename(from, to, true));
+                    mergeInto(from, to, done);
                 }
             }
             parent = to;
@@ -897,7 +915,7 @@ public class Python3ScriptRepository {
                     if (!Files.exists(r.to())) {
                         throw new NoSuchFileException(r.to().toString());
                     }
-                    moveCaseOnly(r.to(), r.from());
+                    moveCaseOnly(r.to(), r.from(), new ArrayList<>());
                     continue;
                 } catch (IOException e) {
                     logger.warn("A refused save could not rename {} back to {}: {}", r.to(), was, e.toString());
@@ -961,8 +979,11 @@ public class Python3ScriptRepository {
         }
     }
 
-    /** Moves every entry of {@code from} into {@code to}, refusing first (nothing moved) if any name is taken there. */
-    private static void mergeInto(Path from, Path to) throws IOException {
+    /**
+     * Moves every entry of {@code from} into {@code to}, refusing first (nothing moved) if any name is taken there. A merge
+     * that fails partway leaves each moved entry noted in {@code done}; a finished one is noted as a merge.
+     */
+    private void mergeInto(Path from, Path to, List<CaseRename> done) throws IOException {
         java.util.List<Path> entries;
         try (var s = Files.list(from)) {
             entries = s.toList();
@@ -973,10 +994,16 @@ public class Python3ScriptRepository {
                     + "': both exist and '" + e.getFileName() + "' is in each. Nothing was moved.");
             }
         }
+        int before = done.size();
         for (Path e : entries) {
-            Files.move(e, to.resolve(e.getFileName().toString()));
+            Path moved = to.resolve(e.getFileName().toString());
+            Files.move(e, moved);
+            done.add(new CaseRename(e, moved, false));
+            saveStep("merging");
         }
         Files.delete(from);
+        done.subList(before, done.size()).clear();
+        done.add(new CaseRename(from, to, true));
     }
 
     /** Removes {@code from} and its parents while they are empty, stopping at the scripts root and at {@code keep}. */

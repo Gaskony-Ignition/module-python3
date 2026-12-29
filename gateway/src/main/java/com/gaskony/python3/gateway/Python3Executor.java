@@ -129,13 +129,19 @@ public class Python3Executor {
 
     /** Set by the gateway at module start. What an earlier run left there is removed. */
     static void setCacheRoot(Path root) {
-        cacheRoot = root;
-        removeCacheRoot();
+        synchronized (SLOTS) {
+            deleteTree(root, Files::delete);
+            cacheRoot = root;
+        }
     }
 
-    /** At module start and stop, when no process is using it. */
+    /** At module stop: removes the root, and no process started after this is given a folder in it. */
     static void removeCacheRoot() {
-        deleteTree(cacheRoot, Files::delete);
+        synchronized (SLOTS) {
+            Path root = cacheRoot;
+            cacheRoot = null;
+            deleteTree(root, Files::delete);
+        }
     }
 
     interface Deletion {
@@ -181,15 +187,17 @@ public class Python3Executor {
 
     /** This process's cache folder, or null when there is none to give it: it then runs with Jedi's default. */
     private Path cacheDir() {
-        Path root = cacheRoot;
-        if (root == null) {
-            return null;
-        }
-        try {
-            return Files.createDirectories(root.resolve(Integer.toString(slot)));
-        } catch (IOException e) {
-            logger.warn("No Jedi cache folder for this Python process under {}: {}", root, e.toString());
-            return null;
+        synchronized (SLOTS) {   // not while the root is being removed
+            Path root = cacheRoot;
+            if (root == null) {
+                return null;
+            }
+            try {
+                return Files.createDirectories(root.resolve(Integer.toString(slot)));
+            } catch (IOException e) {
+                logger.warn("No Jedi cache folder for this Python process under {}: {}", root, e.toString());
+                return null;
+            }
         }
     }
 
@@ -200,8 +208,27 @@ public class Python3Executor {
         }
     }
 
-    /** Waits for a process told or forced to exit, then gives its slot back; a process still running keeps it. */
+    /** Ends the process if it is still running and gives its slot back once it has exited. */
     private void releaseSlot() {
+        int held;
+        synchronized (SLOTS) {
+            held = slot;
+            slot = -1;
+        }
+        if (held >= 0) {
+            onceExited(process, () -> {
+                synchronized (SLOTS) {
+                    SLOTS.clear(held);
+                }
+            });
+        }
+    }
+
+    /**
+     * Runs {@code then} when the process (null: none was started) has exited: before returning if it ends within 5 seconds
+     * of being forced to, otherwise whenever it does, so a slot is neither shared with a live process nor lost.
+     */
+    static void onceExited(Process process, Runnable then) {
         if (process != null && process.isAlive()) {
             process.destroyForcibly();
             try {
@@ -209,13 +236,12 @@ public class Python3Executor {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-        }
-        synchronized (SLOTS) {
-            if (slot >= 0 && (process == null || !process.isAlive())) {
-                SLOTS.clear(slot);
-                slot = -1;
+            if (process.isAlive()) {
+                process.onExit().thenRun(then);
+                return;
             }
         }
+        then.run();
     }
 
     /**

@@ -12,8 +12,10 @@ import io
 import contextlib
 import os
 import ast
+import glob
 import pickle
 import shutil
+import tempfile
 from typing import Any, Dict
 
 # Resource limits (configured via environment variables)
@@ -45,6 +47,54 @@ def arm_cpu_limit():
 
 # This process's own Jedi cache folder, made by the gateway: a shared one let a process read another's half-written file.
 JEDI_CACHE_DIR = os.environ.get('PYTHON3_JEDI_CACHE')
+
+
+def use_whole_cache_files():
+    """Make parso save a cache file in one step, and drop only the file that will not load.
+
+    parso writes a cache file in place, so a process killed while writing (its CPU time, a restart) left a cut-short file
+    that failed every later load. Written beside it and renamed over it, a file is whole or missing.
+    """
+    import parso.cache
+    if getattr(parso.cache, '_gaskony_whole_files', False):
+        return
+    load = parso.cache._load_from_file_system
+
+    def save(hashed_grammar, path, item, cache_path=None):
+        target = parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
+        handle, temporary = tempfile.mkstemp(dir=os.path.dirname(target), suffix='.tmp')
+        try:
+            with os.fdopen(handle, 'wb') as f:
+                pickle.dump(item, f, pickle.HIGHEST_PROTOCOL)
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
+
+    def load_or_drop(hashed_grammar, path, p_time, cache_path=None):
+        try:
+            return load(hashed_grammar, path, p_time, cache_path=cache_path)
+        except Exception as e:
+            damaged = parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
+            try:
+                os.remove(damaged)
+            except OSError:
+                raise e  # it cannot be removed: the caller clears the whole cache
+            print(f"Jedi cache file removed, it would not load ({type(e).__name__}: {e}): {damaged}", file=sys.stderr)
+            return None  # parso parses the source again, and saves it
+
+    parso.cache._save_to_file_system = save
+    parso.cache._load_from_file_system = load_or_drop
+    parso.cache._gaskony_whole_files = True
+
+
+def remove_unfinished_cache_files(folder):
+    """What a process killed while saving left in this slot's folder: no other process writes there."""
+    for left in glob.glob(os.path.join(glob.escape(folder), '*', '*.tmp')):
+        try:
+            os.remove(left)
+        except OSError:
+            pass
 
 
 def clear_parser_cache(jedi):
@@ -425,11 +475,11 @@ class PythonBridge:
 
             if JEDI_CACHE_DIR:
                 jedi.settings.cache_directory = JEDI_CACHE_DIR
+            use_whole_cache_files()
             try:
                 completion_list = self._complete(jedi, code, line, column)
             except (EOFError, pickle.UnpicklingError) as e:
-                # parso expects a cache file to be whole or missing: one cut short (a writer killed, a full disk) failed
-                # every later load. Drop the cache and parse again, once.
+                # the last resort, for a damaged file that could not be removed by itself: drop the cache, parse again, once
                 print(f"Jedi cache cleared, a cache file would not load ({type(e).__name__}: {e})", file=sys.stderr)
                 clear_parser_cache(jedi)
                 completion_list = self._complete(jedi, code, line, column)
@@ -655,5 +705,7 @@ class PythonBridge:
 
 
 if __name__ == '__main__':
+    if JEDI_CACHE_DIR:
+        remove_unfinished_cache_files(JEDI_CACHE_DIR)
     bridge = PythonBridge()
     bridge.run()
