@@ -1,5 +1,11 @@
 # Known issues
 
+### A gateway killed during a save can lose that script
+
+A save writes the script's files in place. If the gateway JVM is killed while it
+is writing, that script's content can be lost or cut short. Other scripts are
+not touched. Keep the scripts folder in a backup or in version control.
+
 ### Scripts written for pandas 2
 
 The `datascience` bundle installs pandas 3 (3.1.1 since 4.6.5; Linux gateways

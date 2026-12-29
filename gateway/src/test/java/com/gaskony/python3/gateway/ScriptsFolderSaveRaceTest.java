@@ -488,7 +488,7 @@ class ScriptsFolderSaveRaceTest {
     }
 
     /** A script file in F that is a link, and another tree's F swapped in at {@code step} of the next save. */
-    private Path linkedThenSwapped(boolean withoutHandle, String file, String step) throws Exception {
+    private Refused linkedThenSwapped(boolean withoutHandle, String file, String step) throws Exception {
         repo.setWithoutHandleForTesting(withoutHandle);
         repo.saveScript("keep", "result='old'", "", "me", "F" + withoutHandle, "1.0", "");
         Path folder = target.resolve("F" + withoutHandle);
@@ -502,59 +502,38 @@ class ScriptsFolderSaveRaceTest {
             Files.move(folder, dir.resolve("F.old" + withoutHandle));
             Files.move(other, folder);
         });
-        assertThatThrownBy(() -> repo.saveScript("keep", "result='new'", "", "me", "F" + withoutHandle, "2.0", ""))
-                .isInstanceOf(IOException.class);
+        Throwable refused = org.assertj.core.api.Assertions.catchThrowable(
+                () -> repo.saveScript("keep", "result='new'", "", "me", "F" + withoutHandle, "2.0", ""));
+        assertThat(refused).isInstanceOf(IOException.class);
         assertThat(folder.resolve("keep.py")).hasContent("NEW TREE PY");
         assertThat(folder.resolve("keep.meta.json")).hasContent("NEW TREE META");
-        return linked;
+        return new Refused(linked, refused.getMessage());
     }
+
+    private record Refused(Path linked, String said) { }
 
     /** GAS-639: a linked file is followed from the folder held, never to what the path leads to by then. */
     @Test
     void aLinkedFileInASwappedInFolderIsNeverWritten() throws Exception {
         for (boolean withoutHandle : new boolean[] {false, true}) {
-            Path linked = linkedThenSwapped(withoutHandle, "keep.meta.json", "py");
+            Path linked = linkedThenSwapped(withoutHandle, "keep.meta.json", "py").linked();
             assertThat(Files.readString(linked)).contains("\"1.0\"");
         }
     }
 
-    /** And the undo of a linked file already written does not follow the path either. */
+    /**
+     * And the undo of a linked file already written does not follow the path either: through the held folder it puts the
+     * old content back; by path it cannot, and says where the link led.
+     */
     @Test
     void theUndoOfALinkedFileDoesNotWriteIntoASwappedInFolder() throws Exception {
         for (boolean withoutHandle : new boolean[] {false, true}) {
-            linkedThenSwapped(withoutHandle, "keep.py", "meta");
+            Refused refused = linkedThenSwapped(withoutHandle, "keep.py", "meta");
+            assertThat(refused.linked()).hasContent(withoutHandle ? "result='new'" : "result='old'");
+            if (withoutHandle) {
+                assertThat(refused.said()).contains("keep.py (a link to " + refused.linked() + ")");
+            }
         }
-    }
-
-    /** GAS-639: a writable script in a read-only folder is still saved. As root, which the folder does not stop, too. */
-    @Test
-    void aScriptInAReadOnlyFolderIsStillSaved() throws Exception {
-        repo.saveScript("kept", "result='old'", "", "me", "Locked", "1.0", "");
-        Path folder = target.resolve("Locked");
-        assertThat(folder.toFile().setWritable(false)).isTrue();
-        try {
-            repo.saveScript("kept", "result='new'", "", "me", "Locked", "2.0", "");
-        } finally {
-            folder.toFile().setWritable(true);
-        }
-        assertThat(folder.resolve("kept.py")).hasContent("result='new'");
-        assertThat(entries(folder)).containsExactlyInAnyOrder("kept.py", "kept.meta.json");
-    }
-
-    @Test
-    void aStartRemovesOldUnfinishedSavesAndNoOtherFile() throws Exception {
-        repo.close();
-        Path folder = Files.createDirectories(target.resolve("Sub"));
-        Path old = Files.writeString(folder.resolve(".123.saving"), "half");
-        Path fresh = Files.writeString(folder.resolve(".456.saving"), "being written");
-        Path theirs = Files.writeString(folder.resolve("notes.saving"), "theirs");
-        var twoHoursAgo = java.nio.file.attribute.FileTime.from(java.time.Instant.now().minusSeconds(7200));
-        Files.setLastModifiedTime(old, twoHoursAgo);
-        Files.setLastModifiedTime(theirs, twoHoursAgo);
-        repo = new Python3ScriptRepository(scripts.getParent());
-        assertThat(old).doesNotExist();
-        assertThat(fresh).exists();
-        assertThat(theirs).exists();
     }
 
     /** A listing that fails after a delete neither fails it nor replaces what it had to say. */
@@ -639,28 +618,9 @@ class ScriptsFolderSaveRaceTest {
                 .isInstanceOf(IOException.class).hasMessageContaining("The script was moved from 'From/mover'");
     }
 
-    /** GAS-639: a file is replaced whole, never emptied and rewritten: what was there stays readable until the new one is. */
+    /** A script file that is a link stays one, and its target gets the new content. */
     @Test
-    void aSaveReplacesTheFileAndNeverTruncatesIt() throws Exception {
-        for (boolean withoutHandle : new boolean[] {false, true}) {
-            repo.setWithoutHandleForTesting(withoutHandle);
-            String name = "whole" + withoutHandle;
-            repo.saveScript(name, "result='old'", "", "me", "", "1.0", "");
-            Path py = target.resolve(name + ".py");
-            Files.setPosixFilePermissions(py, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r-----"));
-            Path before = Files.createLink(dir.resolve(name + ".before"), py);
-            repo.saveScript(name, "result='new'", "", "me", "", "2.0", "");
-            assertThat(py).hasContent("result='new'");
-            assertThat(before).as("the old file, untouched").hasContent("result='old'");
-            assertThat(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(py)))
-                    .isEqualTo("rw-r-----");
-            assertThat(entries(target)).noneMatch(n -> n.endsWith(".saving"));
-        }
-    }
-
-    /** A script file that is a link stays one, and its target gets the new content, whole. */
-    @Test
-    void aLinkedScriptFileStaysALinkAndItsTargetIsReplaced() throws Exception {
+    void aLinkedScriptFileStaysALinkAndItsTargetIsWritten() throws Exception {
         for (boolean withoutHandle : new boolean[] {false, true}) {
             repo.setWithoutHandleForTesting(withoutHandle);
             String name = "linked" + withoutHandle;
@@ -668,11 +628,9 @@ class ScriptsFolderSaveRaceTest {
             Path elsewhere = Files.createDirectories(dir.resolve("elsewhere" + withoutHandle)).resolve("real.py");
             Files.move(target.resolve(name + ".py"), elsewhere);
             Files.createSymbolicLink(target.resolve(name + ".py"), elsewhere);
-            Path before = Files.createLink(dir.resolve(name + ".before"), elsewhere);
             repo.saveScript(name, "result='new'", "", "me", "", "2.0", "");
             assertThat(target.resolve(name + ".py")).isSymbolicLink();
             assertThat(elsewhere).hasContent("result='new'");
-            assertThat(before).hasContent("result='old'");
         }
     }
 

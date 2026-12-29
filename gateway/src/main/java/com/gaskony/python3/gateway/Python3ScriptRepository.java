@@ -187,7 +187,6 @@ public class Python3ScriptRepository {
         }
         refreshScriptsDirectory();
 
-        ScriptFiles.removeOldSaveLeftovers(scriptsDirectory);
         migrateLegacyIndexIfPresent();
         reloadFromDisk();
         startWatcher();

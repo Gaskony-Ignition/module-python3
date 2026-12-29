@@ -1,29 +1,18 @@
 package com.gaskony.python3.gateway;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.FileTime;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/** File steps of {@link Python3ScriptRepository}: the legacy {@code index.json} migration, and tidying up at start. */
+/** File steps of the legacy {@code index.json} migration in {@link Python3ScriptRepository}. */
 final class ScriptFiles {
-
-    private static final Logger logger = LoggerFactory.getLogger(Python3ScriptRepository.class);
 
     private ScriptFiles() {
     }
@@ -57,42 +46,6 @@ final class ScriptFiles {
             while (buf.hasRemaining()) {
                 ch.write(buf);
             }
-        }
-    }
-
-    /**
-     * Removes what a gateway killed part-way through a save left beside the file it was replacing ({@code .<digits>.saving},
-     * see {@link PinnedFolder}), once over an hour old. A folder or file that cannot be read or removed is left.
-     */
-    static void removeOldSaveLeftovers(Path root) {
-        FileTime hourAgo = FileTime.from(Instant.now().minus(Duration.ofHours(1)));
-        try {
-            Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
-                @Override
-                public FileVisitResult visitFile(Path file, BasicFileAttributes a) {
-                    if (file.getFileName().toString().matches("\\.\\d+\\.saving") && a.isRegularFile()
-                            && a.lastModifiedTime().compareTo(hourAgo) < 0) {
-                        try {
-                            Files.deleteIfExists(file);
-                        } catch (IOException e) {
-                            logger.warn("Could not remove the unfinished save {}: {}", file, e.toString());
-                        }
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult visitFileFailed(Path file, IOException e) {
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult postVisitDirectory(Path folder, IOException e) {
-                    return FileVisitResult.CONTINUE;
-                }
-            });
-        } catch (IOException e) {
-            logger.warn("Could not look for unfinished saves under {}: {}", root, e.toString());
         }
     }
 

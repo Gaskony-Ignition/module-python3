@@ -37,11 +37,6 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   named. Packages left installed by a failed `pip check` are listed, and uninstalling the bundle removes them from the list.
 - **Deleting a script succeeds once its `.py` is gone.** A folder that could not be tidied up afterwards reported the delete
   as failed and left the script listed. It is now a warning in the log; a sidecar file that could not be removed is named.
-- **A save no longer truncates the file it replaces.** It writes beside it and moves the new file over it, so a gateway
-  killed part-way keeps the old content. A file that can be written but not replaced (a read-only folder, a file mounted
-  on its own, a group the gateway cannot give the new file) is still written in place. A replaced file keeps its group and
-  permissions; **its owner becomes the gateway's user, and ACLs and other hard links of the old file do not follow it.**
-  What a killed save leaves beside a file is removed at a start more than an hour later.- **A save refused because the folder was swapped no longer writes through a linked script file into the new folder.**
 - **A case-only rename of a script now renames its files on Windows.**
 - **A case-only rename that cannot be fully undone names the file as it was left**, and an unexpected error in the undo no
   longer stops the other names being renamed back.
@@ -53,6 +48,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - **The package catalogue names the wheels that are bundled.** Its wheel lists gave older versions (jedi 0.19.2 and parso
   0.8.5 for the bundled 0.20.1 and 0.8.7, and the same in the web and data science bundles). Each bundle's size is now that
   of the wheels carried for the gateway's platform, read from the files.
+
+### Known limits
+- **If the gateway JVM is killed while a script is being saved, that script's content can be lost**, the same as in 5.0.1.
+  A save writes the file in place.
 
 ### Changed
 - **Test suites only: `Designer2027` and `Vision2027` (GAS-639).** The Designer and Vision client suites now build their

@@ -4,26 +4,20 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFileAttributes;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -49,13 +43,15 @@ final class PinnedFolder implements java.io.Closeable {
     private final Set<String> attempted = new LinkedHashSet<>();
     private final List<String> left = new ArrayList<>();
     private boolean swapped;
+    /** By path only: where each linked file written led, noted while the folder was still the one found. */
+    private final Map<String, Path> linkedTo = new LinkedHashMap<>();
 
-    /** What the test seam is told before a step of replacing a file; it throws as the file system would. */
-    interface ReplaceStep {
-        void at(String step) throws IOException;
+    /** Test seam: runs once a file is open and emptied, before its content is written; it throws as the file system would. */
+    interface Writing {
+        void emptied(String name) throws IOException;
     }
 
-    ReplaceStep replacingForTesting = step -> { };
+    Writing writingForTesting = name -> { };
 
     PinnedFolder(Path dir, boolean withoutHandle, boolean noFileKey) throws IOException {
         this.dir = dir;
@@ -166,182 +162,17 @@ final class PinnedFolder implements java.io.Closeable {
         if (!before.containsKey(name)) {
             before.put(name, read(name));
         }
-        swapIn(name, data);
-        wrote.putIfAbsent(name, data);   // from here the file holds what this save wrote
-    }
-
-    /**
-     * Gives {@code name} its new content whole: written beside it, then moved over it in one step, so a JVM killed part-way
-     * leaves the old content. What could not be written in place (read-only, immutable, not a file) is still refused. Where
-     * the file can be written but not replaced (a read-only folder, a file that is a mount of its own, a group that cannot
-     * be given to the new file) it is written in place.
-     */
-    private void swapIn(String name, byte[] data) throws IOException {
-        BasicFileAttributes there = attributes(name);
-        if (there != null && there.isSymbolicLink()) {
-            if (leadsSomewhere(name)) {
-                swapThroughLink(name, data);
-            } else {
-                writeThroughDanglingLink(name, data);
-            }
-            return;
+        if (sds == null && Files.isSymbolicLink(dir.resolve(name))) {
+            linkedTo.put(name, dir.resolve(Files.readSymbolicLink(dir.resolve(name))));
         }
-        if (there != null) {
-            open(name, Set.of(StandardOpenOption.WRITE)).close();
-        }
-        String temporary = "." + Long.toUnsignedString(System.nanoTime()) + ".saving";
-        boolean written = false;
-        boolean moved = false;
-        try {
-            replacingForTesting.at("temporary");
-            writeTo(temporary, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW));
-            written = true;   // there is room for the content: what fails from here is a refusal
-            if (there != null) {
-                keepGroupAndPermissions(name, temporary);
-            }
-            requireStillHere();
-            replacingForTesting.at("move");
-            if (sds != null) {
-                sds.move(rel(temporary), sds, rel(name));
-            } else {
-                Files.move(dir.resolve(temporary), dir.resolve(name), StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            }
-            moved = true;
-        } catch (FileSystemException e) {
-            if (there == null || !(written || e instanceof AccessDeniedException)) {
-                throw e;
-            }
-            requireStillHere();
-            logger.debug("{} in {} cannot be replaced ({}): writing it in place", name, dir, e.toString());
-            writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING));
-        } finally {
-            if (!moved) {
-                try {
-                    remove(temporary);
-                } catch (IOException e) {
-                    logger.debug("Removing {} in {}: {}", temporary, dir, e.toString());
-                }
-            }
-        }
-    }
-
-    /** Replaces what the link {@code name} leads to; the link stays. */
-    private void swapThroughLink(String name, byte[] data) throws IOException {
-        Path real = dir.resolve(name).toRealPath();   // by path, so checked against where the held folder's link leads
-        try (PinnedFolder beside = new PinnedFolder(real.getParent(), sds == null, noFileKey)) {
-            beside.replacingForTesting = replacingForTesting;
-            String target = real.getFileName().toString();
-            requireSameTarget(name, beside.attributes(target));
-            beside.swapIn(target, data);
-        }
-    }
-
-    /** Refuses a file that is not the one this folder's link leads to: the folder at the path may be another one by now. */
-    private void requireSameTarget(String name, BasicFileAttributes found) throws IOException {
-        requireStillHere();
-        if (found == null || !Objects.equals(followed(name).fileKey(), found.fileKey())) {
-            throw new NoSuchFileException(dir.resolve(name).toString(), null,
-                    "the link at this path is not the one the save found");
-        }
-    }
-
-    /** What the link {@code name} leads to, through this folder. */
-    private BasicFileAttributes followed(String name) throws IOException {
-        return sds != null ? sds.getFileAttributeView(rel(name), BasicFileAttributeView.class).readAttributes()
-                : Files.readAttributes(dir.resolve(name), BasicFileAttributes.class);
-    }
-
-    private boolean leadsSomewhere(String name) throws IOException {
-        try {
-            followed(name);
-            return true;
-        } catch (NoSuchFileException e) {
-            return false;
-        }
-    }
-
-    /** A link to nothing yet: writing through it makes the file. One written part-way is removed again. */
-    private void writeThroughDanglingLink(String name, byte[] data) throws IOException {
-        try {
-            writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE));
-            replacingForTesting.at("through");
-        } catch (IOException | RuntimeException e) {
-            try {
-                removeMade(name);
-            } catch (IOException notRemoved) {
-                wrote.putIfAbsent(name, data);   // so it is not reported as never written, and the undo tries again
-                e.addSuppressed(notRemoved);
-            }
-            throw e;
-        }
-    }
-
-    /** Removes a file the save made; a link it was made through stays. */
-    private void removeMade(String name) throws IOException {
-        BasicFileAttributes there = attributes(name);
-        if (there == null || !there.isSymbolicLink()) {
-            remove(name);
-        } else if (leadsSomewhere(name)) {
-            Path real = dir.resolve(name).toRealPath();
-            requireSameTarget(name, Files.readAttributes(real, BasicFileAttributes.class));
-            Files.delete(real);
-        }
-    }
-
-    /** What is at {@code name}, a link not followed; null when nothing is. */
-    private BasicFileAttributes attributes(String name) throws IOException {
-        try {
-            return sds != null
-                    ? sds.getFileAttributeView(rel(name), BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes()
-                    : Files.readAttributes(dir.resolve(name), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        } catch (NoSuchFileException e) {
-            return null;
-        }
-    }
-
-    private PosixFileAttributeView permissionsView(String name) {
-        return sds != null ? sds.getFileAttributeView(rel(name), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                : Files.getFileAttributeView(dir.resolve(name), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-    }
-
-    /**
-     * The replacement keeps the file's group and permissions, where the file system has them (not Windows). Its owner is
-     * whoever the gateway runs as, and ACLs and other hard links of the old file do not follow it.
-     */
-    private void keepGroupAndPermissions(String from, String to) throws IOException {
-        PosixFileAttributeView old = permissionsView(from);
-        if (old != null) {
-            PosixFileAttributes was = old.readAttributes();
-            PosixFileAttributeView fresh = permissionsView(to);
-            if (!fresh.readAttributes().group().equals(was.group())) {
-                fresh.setGroup(was.group());
-            }
-            fresh.setPermissions(was.permissions());
-        }
-    }
-
-    private void writeTo(String name, byte[] data, Set<? extends java.nio.file.OpenOption> options) throws IOException {
-        try (var ch = open(name, options)) {
+        try (var ch = open(name, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE))) {
+            wrote.putIfAbsent(name, data);   // noted before the old content goes: a failure from here on is undone
+            ch.truncate(0);
+            writingForTesting.emptied(name);
             java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
             while (buf.hasRemaining()) {
                 ch.write(buf);
             }
-            if (ch instanceof java.nio.channels.FileChannel file) {
-                file.force(true);
-            }
-        }
-    }
-
-    private void remove(String name) throws IOException {
-        try {
-            if (sds != null) {
-                sds.deleteFile(rel(name));
-            } else {
-                Files.delete(dir.resolve(name));
-            }
-        } catch (NoSuchFileException e) {
-            // already gone
         }
     }
 
@@ -365,7 +196,10 @@ final class PinnedFolder implements java.io.Closeable {
                 logger.warn("A refused save left {} as written in the folder that was at {} when it wrote them; that folder"
                     + " is no longer there, so they were not undone", wrote.keySet(), dir);
                 swapped = true;
-                left.addAll(wrote.keySet());
+                for (String name : wrote.keySet()) {
+                    // what was written through a link is at its target, wherever the folder has gone
+                    left.add(linkedTo.containsKey(name) ? name + " (a link to " + linkedTo.get(name) + ")" : name);
+                }
                 return false;
             }
             return true;
@@ -376,7 +210,15 @@ final class PinnedFolder implements java.io.Closeable {
             byte[] was = before.get(name);
             try {
                 if (was == null) {
-                    removeMade(name);
+                    try {
+                        if (sds != null) {
+                            sds.deleteFile(rel(name));
+                        } else {
+                            Files.deleteIfExists(dir.resolve(name));
+                        }
+                    } catch (NoSuchFileException e) {
+                        // already gone: that is what a delete is for
+                    }
                 } else {
                     write(name, was);   // a write-back that finds nothing (its folder gone) is not an undo
                 }
