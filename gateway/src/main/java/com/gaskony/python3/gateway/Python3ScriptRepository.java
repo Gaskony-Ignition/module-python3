@@ -340,7 +340,7 @@ public class Python3ScriptRepository {
                     removeSource(source, dir, folder, root);
                 }
             } catch (MovedException e) {
-                reloadFromDisk();
+                reloadAfterSave();
                 throw e;   // the old copy is already gone: the new one must stay
             } catch (IOException | RuntimeException e) {
                 boolean undone = folder == null || folder.restore();
@@ -349,7 +349,7 @@ public class Python3ScriptRepository {
                 String kept = undoCaseRenames(renames, undone && renamedUnder != null && renamedUnder.equals(identityOf(root))
                         && (folder == null || folder.isAt(dir)));
                 if (folder != null || !renames.isEmpty()) {
-                    reloadFromDisk();   // the index shows what is on disk now
+                    reloadAfterSave();   // the index shows what is on disk now
                 }
                 Exception refusal = e instanceof IOException || !undone ? refusalOf(e, folder, undone, dir, root) : e;
                 if (!kept.isEmpty()) {
@@ -397,6 +397,16 @@ public class Python3ScriptRepository {
             throw rootGoneWhileSaving(root);   // the root went after the check: what was saved is no longer listed
         }
         return saved;
+    }
+
+    /** Reloads after a save that failed or moved a script: a failure here must not replace what the caller is told. */
+    private void reloadAfterSave() {
+        try {
+            saveStep("relisting");
+            reloadFromDisk();
+        } catch (RuntimeException e) {
+            logger.warn("Could not list the scripts after a save: {}", e.toString());
+        }
     }
 
     /** What a save that failed at {@code e} tells its caller, given what became of the files it wrote. */
@@ -500,7 +510,7 @@ public class Python3ScriptRepository {
         this.withoutHandleForTesting = without;
     }
 
-    /** Test seam: runs on the saving thread at each step of a save's writes ("halfway" and "merging" within a case-only folder rename, "renamed" after it, "folders", "py", "meta"; for a move "checked" and "moved"; "emptying" before a move or a delete removes an emptied folder). */
+    /** Test seam: runs on the saving thread at each step of a save's writes ("halfway" and "merging" within a case-only folder rename, "renamed" after it, "folders", "py", "meta"; for a move "checked" and "moved"; "emptying" before a move or a delete removes an emptied folder; "deleting" before a delete removes its files; "relisting" before the reload after a failed or moved save; "undoing" before each rename given back, "case-halfway" between the two moves of one that needs them). */
     private volatile java.util.function.Consumer<String> saveStepHook;
 
     void setSaveStepHookForTesting(java.util.function.Consumer<String> hook) {
@@ -637,7 +647,7 @@ public class Python3ScriptRepository {
      * Moves a file to a name that differs only by case; a case-insensitive file system needs a step through a temporary name.
      * Each move is noted in {@code done} as it happens, so a failure between the two leaves nothing unaccounted for.
      */
-    private static void moveCaseOnly(Path from, Path to, List<CaseRename> done) throws IOException {
+    private void moveCaseOnly(Path from, Path to, List<CaseRename> done) throws IOException {
         if (!Files.exists(from) || from.equals(to)) {
             return;
         }
@@ -647,6 +657,7 @@ public class Python3ScriptRepository {
             Path tmp = from.resolveSibling(from.getFileName() + ".renaming");
             Files.move(from, tmp);
             done.add(new CaseRename(from, tmp, false));
+            saveStep("case-halfway");
             Files.move(tmp, to);
             done.set(done.size() - 1, new CaseRename(from, to, false));
         } else {
@@ -707,14 +718,20 @@ public class Python3ScriptRepository {
                 continue;
             }
             if (may) {
+                List<CaseRename> back = new ArrayList<>();
                 try {
+                    saveStep("undoing");
                     if (!Files.exists(r.to())) {
                         throw new NoSuchFileException(r.to().toString());
                     }
-                    moveCaseOnly(r.to(), r.from(), new ArrayList<>());
+                    moveCaseOnly(r.to(), r.from(), back);
                     continue;
-                } catch (IOException e) {
+                } catch (IOException | RuntimeException e) {
+                    // (a folder listing throws UncheckedIOException on a read error: the other renames are still undone)
                     logger.warn("A refused save could not rename {} back to {}: {}", r.to(), was, e.toString());
+                    if (!back.isEmpty()) {
+                        now = back.get(back.size() - 1).to().getFileName().toString();   // stopped on its temporary name
+                    }
                 }
             }
             // a file moved between two merged folders keeps its name: only the folders tell the two apart
@@ -913,10 +930,26 @@ public class Python3ScriptRepository {
             return false;
         }
         Path dir = resolveFolder(script.getFolderPath());
-        Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + PY_EXT));
-        Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + META_EXT));
-        removeEmptyFolders(dir, scriptsDirectory);   // a folder whose last script was deleted goes with it
-        reloadFromDisk();
+        Path meta = dir.resolve(fileBase(script.getName()) + META_EXT);
+        saveStep("deleting");
+        try {
+            Files.deleteIfExists(dir.resolve(fileBase(script.getName()) + PY_EXT));
+            // the .py is the script: once it is gone the script is deleted, whatever else fails
+            try {
+                Files.deleteIfExists(meta);
+            } catch (IOException e) {
+                throw new IOException("The script '" + name + "' was deleted, but " + meta + " could not be removed (" + e
+                    + "): remove it by hand.", e);
+            }
+            try {
+                removeEmptyFolders(dir, scriptsDirectory);   // a folder whose last script was deleted goes with it
+            } catch (IOException | RuntimeException e) {
+                // a folder listing throws UncheckedIOException on a read error
+                logger.warn("Deleted script '{}', but could not tidy up its folder {}: {}", name, dir, e.toString());
+            }
+        } finally {
+            reloadFromDisk();
+        }
         logger.info("Script deleted: {}", name);
         return true;
     }

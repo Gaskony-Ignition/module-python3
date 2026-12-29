@@ -12,7 +12,6 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -193,7 +192,7 @@ public class Python3PackageManager {
 
             // a bundle's size is what the module carries for it on this platform, read from the files, never written down
             String platform = detectPlatform();
-            List<String> bundled = usableWheels(platform);
+            List<String> bundled = forInterpreter(listBundledWheels(platform), pythonBuild());
             for (Map.Entry<String, PackageInfo> entry : packageCatalog.entrySet()) {
                 try {
                     entry.getValue().sizeMb = bundledSizeMb(platform, bundled, entry.getValue().pipPackages);
@@ -289,85 +288,42 @@ public class Python3PackageManager {
             return new InstallResult(true, "Already installed", new ArrayList<>());
         }
 
-        List<String> installedWheels = new ArrayList<>();
-        List<String> installedNames = new ArrayList<>();
-
         try {
-            // v4.3.5 (workflow-8 defect): resolve against what is ACTUALLY bundled
-            // instead of the exact filenames in packages.json. The catalog's wheel
-            // list had drifted from the bundled files (and contained literal
-            // "{platform}" placeholders the runtime never substituted), so every
-            // bundle except jedi failed with "Wheel not found in resources".
-            // The bundled resource directory is now the single source of truth;
-            // anything not bundled for this platform (e.g. numpy on linux, where
-            // binary wheels are not shipped for size) falls back to PyPI — the
-            // same network posture as the Python distribution auto-download.
+            // the bundled files, not the names in packages.json, are what is bundled; the choice is made for each Python,
+            // since what one can use another may not
             String platform = detectPlatform();
-            List<String> bundled = usableWheels(platform);
-            logger.debug("Bundled wheels for {}: {}", platform, bundled);
-
-            // PyPI first: it is what fails on a gateway with no internet, and then nothing has been installed
-            List<String> fromPyPI = new ArrayList<>();
-            for (String pipName : packageInfo.pipPackages) {
-                if (findBundledWheel(bundled, pipName) == null) {
-                    fromPyPI.add(pipName);
+            List<String> pythons = getAllPythonExecutables();
+            BundleResult primary = installBundle(pythons.get(0), pythonBuild(), platform, packageInfo.pipPackages);
+            if (primary.error != null) {
+                if (primary.installed) {
+                    // there, so listed and removable; not a package named as its bundle is (jedi), which would say all of it is
+                    packageInfo.pipPackages.stream().filter(name -> !name.equals(packageName)).forEach(installedPackages::add);
+                    saveInstalledPackages();
+                }
+                return new InstallResult(false, primary.error, new ArrayList<>());
+            }
+            List<String> failedElsewhere = new ArrayList<>();
+            for (String python : pythons.subList(1, pythons.size())) {
+                BundleResult other = installBundle(python, askBuild(python), platform, packageInfo.pipPackages);
+                if (other.error != null) {
+                    logger.warn("Bundle {} into secondary distribution {}: {}", packageName, python, other.error);
+                    failedElsewhere.add(python + ": " + other.error);
                 }
             }
-            for (String pipName : fromPyPI) {
-                logger.info("No bundled {} wheel for {}; installing from PyPI", pipName, platform);
-                InstallResult pypi = pipInstallFromPyPI(pipName);
-                if (!pypi.success) {
-                    return failedPartWay(packageName, "'" + pipName + "' is not bundled for platform '" + platform
-                            + "' and PyPI install failed: " + pypi.message, installedWheels, installedNames);
-                }
-                installedWheels.add(pipName + " (PyPI)");
-                installedNames.add(pipName);
-            }
 
-            for (String pipName : packageInfo.pipPackages) {
-                String wheelName = findBundledWheel(bundled, pipName);
-                if (wheelName == null) {
-                    continue;
-                }
-                Path wheelPath = extractWheel("/python-packages/" + platform + "/" + wheelName);
-                if (wheelPath == null) {
-                    return failedPartWay(packageName, "Wheel not found in resources: " + wheelName,
-                            installedWheels, installedNames);
-                }
-                if (!installWheel(wheelPath)) {
-                    return failedPartWay(packageName, "Failed to install wheel: " + wheelName,
-                            installedWheels, installedNames);
-                }
-                installedWheels.add(wheelName);
-                installedNames.add(pipName);
-            }
-
-            // Mark as installed
             installedPackages.add(packageName);
             saveInstalledPackages();
 
-            String summary = "Successfully installed " + (installedWheels.size() - fromPyPI.size())
-                    + " bundled wheel(s)"
-                    + (fromPyPI.isEmpty() ? "" : " and " + fromPyPI.size() + " package(s) from PyPI");
-            logger.info("Successfully installed package: {} ({})", packageName, summary);
-            return new InstallResult(true, summary, installedWheels);
+            String summary = "Successfully installed " + packageName + " into " + (pythons.size() - failedElsewhere.size())
+                    + " of " + pythons.size() + " Python(s)."
+                    + (failedElsewhere.isEmpty() ? "" : " It could NOT be installed into: " + String.join("; ", failedElsewhere));
+            logger.info(summary);
+            return new InstallResult(true, summary, primary.what);
 
         } catch (Exception e) {
             logger.error("Failed to install package: {}", packageName, e);
-            return failedPartWay(packageName, "Installation failed: " + e.getMessage(), installedWheels, installedNames);
+            return new InstallResult(false, "Installation failed: " + e.getMessage(), new ArrayList<>());
         }
-    }
-
-    /** A bundle that failed: what did install is recorded under its own name, so it is listed and can be removed. */
-    private InstallResult failedPartWay(String bundle, String why, List<String> installedWheels, List<String> names) {
-        if (names.isEmpty()) {
-            return new InstallResult(false, why, installedWheels);
-        }
-        // not a package named as its bundle is (jedi): that record would say the whole bundle is installed
-        names.stream().filter(name -> !name.equals(bundle)).forEach(installedPackages::add);
-        saveInstalledPackages();
-        return new InstallResult(false, why + " Already installed by this attempt: " + String.join(", ", names) + ".",
-                installedWheels);
     }
 
     /**
@@ -525,8 +481,9 @@ public class Python3PackageManager {
                 }
             }
 
-            // Remove from installed set
+            // Remove from installed set, with any of its packages recorded by name (a failed attempt, a PyPI install)
             installedPackages.remove(packageName);
+            installedPackages.removeAll(packageInfo.pipPackages);
             saveInstalledPackages();
 
             logger.info("Successfully uninstalled package: {}", packageName);
@@ -562,44 +519,74 @@ public class Python3PackageManager {
     }
 
     /**
-     * The bundled wheels the module's Python can use: what the installer picks from, and what a bundle's size counts. The
-     * bundled compiled wheels are built for x86-64 Windows and Linux, so any other Python (ARM, macOS) gets only the pure
-     * Python ones, and the rest come from PyPI.
+     * The wheels of {@code wheels} that the Python which answered {@code build} (see {@link #askBuild}) can use: what the
+     * installer takes for that Python, and what a bundle's size counts. A wheel's name ends
+     * {@code -<python tags>-<abi tags>-<platform tags>.whl}; all three must fit. The rest come from PyPI.
      */
-    private List<String> usableWheels(String platform) {
-        return forInterpreter(listBundledWheels(platform), platform, pythonPlatform());
+    static List<String> forInterpreter(List<String> wheels, String build) {
+        // "linux-x86_64 cp311-cp311": the platform, then the python and ABI tags
+        int space = build.indexOf(' ');
+        String[] tags = build.substring(space + 1).split("-");
+        boolean told = space > 0 && tags.length == 2;
+        String platform = told ? build.substring(0, space) : "";
+        String python = told ? tags[0] : "";
+        String abi = told ? tags[1] : "";
+        return wheels.stream().filter(w -> fits(w, platform, python, abi)).collect(java.util.stream.Collectors.toList());
     }
 
-    static List<String> forInterpreter(List<String> wheels, String folder, String pythonPlatform) {
-        if (pythonPlatform.equals(folder.startsWith("windows") ? "win-amd64" : "linux-x86_64")) {
-            return wheels;
+    private static boolean fits(String wheel, String platform, String python, String abi) {
+        String[] parts = wheel.substring(0, wheel.length() - ".whl".length()).split("-");
+        if (parts.length < 5) {
+            return false;
         }
-        return wheels.stream().filter(w -> w.endsWith("-any.whl")).collect(java.util.stream.Collectors.toList());
+        List<String> pythons = List.of(parts[parts.length - 3].split("\\."));
+        List<String> abis = List.of(parts[parts.length - 2].split("\\."));
+        List<String> platforms = List.of(parts[parts.length - 1].split("\\."));
+        if (abis.contains("none") && platforms.contains("any")) {
+            // pure Python: any Python 3, or the very version it names
+            return pythons.contains("py3") || pythons.contains(python.replaceFirst("^cp", "py"));
+        }
+        return pythons.contains(python) && (abis.contains(abi) || abis.contains("none"))
+                && platforms.stream().anyMatch(p -> platform.equals("win-amd64") ? p.equals("win_amd64")
+                        : platform.equals("linux-x86_64") && p.endsWith("_x86_64")
+                                && (p.startsWith("manylinux") || p.startsWith("linux")));
     }
 
-    private String pythonPlatform;
+    /** Single quotes only: Java does not pass double quotes through intact on Windows. */
+    private static final String ASK_BUILD = String.join("\n",
+            "import sys, sysconfig",
+            "name = sys.implementation.name",
+            "tag = ('cp' if name == 'cpython' else name) + '%d%d' % sys.version_info[:2]",
+            "abi = tag + ('t' if sysconfig.get_config_var('Py_GIL_DISABLED') else '')",
+            "print(sysconfig.get_platform(), tag + '-' + abi)");
+
+    private String pythonBuild;
+
+    /** What the primary Python was built for, asked once: see {@link #askBuild}. */
+    synchronized String pythonBuild() {
+        if (pythonBuild == null) {
+            String said = askBuild(pythonExecutable);
+            pythonBuild = said.isEmpty() ? null : said;
+            return said;
+        }
+        return pythonBuild;
+    }
 
     /**
-     * What the Python itself says it was built for, not the JVM's architecture: Windows on ARM runs an x64 Python, which
-     * takes the x64 wheels. Empty when it cannot be asked.
+     * What a Python itself says it was built for, not the JVM's architecture (Windows on ARM runs an x64 Python, which
+     * takes the x64 wheels): its platform, then its python and ABI tags. Empty when it cannot be asked.
      */
-    private synchronized String pythonPlatform() {
-        if (pythonPlatform != null) {
-            return pythonPlatform;
-        }
+    private static String askBuild(String python) {
         try {
-            Process process = new ProcessBuilder(pythonExecutable, "-c", "import sysconfig; print(sysconfig.get_platform())")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Process process = new ProcessBuilder(python, "-c", ASK_BUILD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
             } else if (process.exitValue() == 0) {
-                pythonPlatform = new String(process.getInputStream().readAllBytes(),
-                        java.nio.charset.StandardCharsets.UTF_8).trim();
-                return pythonPlatform;
+                return new String(process.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
             }
-            logger.warn("Could not ask {} its platform: only the pure Python wheels are used", pythonExecutable);
+            logger.warn("Could not ask {} what it was built for: only the pure Python wheels are used", python);
         } catch (IOException e) {
-            logger.warn("Could not ask {} its platform, only the pure Python wheels are used: {}", pythonExecutable, e.toString());
+            logger.warn("Could not ask {} what it was built for, only the pure Python wheels are used: {}", python, e.toString());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -694,80 +681,74 @@ public class Python3PackageManager {
         return null;
     }
 
-    /**
-     * Extract a wheel file from resources to packages directory.
-     *
-     * @param resourcePath Resource path to wheel file
-     * @return Path to extracted wheel, or null if not found
-     */
-    private Path extractWheel(String resourcePath) {
-        try (InputStream is = getClass().getResourceAsStream(resourcePath)) {
-            if (is == null) {
-                logger.error("Wheel not found in resources: {}", resourcePath);
-                return null;
-            }
-
-            String wheelName = resourcePath.substring(resourcePath.lastIndexOf('/') + 1);
-            Path wheelPath = packagesDir.resolve(wheelName);
-
-            Files.copy(is, wheelPath, StandardCopyOption.REPLACE_EXISTING);
-            logger.debug("Extracted wheel to: {}", wheelPath);
-
-            return wheelPath;
-
-        } catch (IOException e) {
-            logger.error("Failed to extract wheel: {}", resourcePath, e);
-            return null;
-        }
+    /** How a bundle went into one Python: {@code error} is null when it worked, {@code installed} false if pip did nothing. */
+    private static final class BundleResult {
+        String error;
+        boolean installed;
+        List<String> what = new ArrayList<>();   // the bundled wheels if it needed no index, else the package names
     }
 
     /**
-     * Install a wheel file using pip, into EVERY installed distribution (v4.5.1).
-     * Overall success is determined solely by the primary distribution; secondary
-     * distributions are best-effort (see {@link #pipInstallFromPyPI(String)}).
-     *
-     * @param wheelPath Path to wheel file
-     * @return True if the PRIMARY distribution install succeeded
+     * Installs a bundle into one Python with a single pip call, so pip resolves every package and dependency together and a
+     * failed one installs nothing: first from the bundled wheels that Python can use, with no index; if that is not enough,
+     * with PyPI as well. Then {@code pip check}.
      */
-    private boolean installWheel(Path wheelPath) {
-        List<String> pythons = getAllPythonExecutables();
-        boolean primarySuccess = runWheelInstall(pythons.get(0), wheelPath);
-
-        for (int i = 1; i < pythons.size(); i++) {
-            String exe = pythons.get(i);
-            boolean secondarySuccess = runWheelInstall(exe, wheelPath);
-            if (secondarySuccess) {
-                logger.info("Installed wheel {} into secondary distribution: {}", wheelPath.getFileName(), exe);
-            } else {
-                logger.warn("Failed to install wheel {} into secondary distribution: {}",
-                        wheelPath.getFileName(), exe);
+    private BundleResult installBundle(String python, String build, String platform, List<String> pipPackages)
+            throws IOException {
+        BundleResult result = new BundleResult();
+        List<String> usable = forInterpreter(listBundledWheels(platform), build);
+        Path links = Files.createTempDirectory(packagesDir, "links-");   // only what this Python can use
+        try {
+            List<String> wheels = new ArrayList<>();
+            List<String> notBundled = new ArrayList<>();
+            for (String pipName : pipPackages) {
+                String wheel = findBundledWheel(usable, pipName);
+                if (wheel == null) {
+                    notBundled.add(pipName);
+                    continue;
+                }
+                try (InputStream in = bundledWheel(platform, wheel).openStream()) {
+                    Files.copy(in, links.resolve(wheel));
+                }
+                wheels.add(wheel);
             }
+            PipResult pip = null;
+            if (notBundled.isEmpty()) {
+                pip = executeProcess(bundleInstall(python, links, pipPackages, "--no-index"), 120);
+                result.what = wheels;
+            }
+            if (pip == null || !pip.success) {
+                pip = executeProcess(bundleInstall(python, links, pipPackages), 600);
+                result.what = pipPackages;
+            }
+            if (!pip.success) {
+                String why = explainPipFailure(pip.message);
+                result.error = notBundled.isEmpty() ? "pip could not install the bundle: " + why
+                        : "'" + String.join("', '", notBundled) + "' is not bundled for this Python (" + platform + ", " + build
+                        + ") and PyPI install failed: " + why;
+                return result;
+            }
+            result.installed = true;
+            PipResult check = executeProcess(List.of(python, "-m", "pip", "check", "--disable-pip-version-check"), 60);
+            if (!check.success) {
+                result.error = "The packages were installed, but pip check reports a conflict: " + check.message;
+            }
+            return result;
+        } finally {
+            for (java.io.File extracted : java.util.Objects.requireNonNullElse(links.toFile().listFiles(), new java.io.File[0])) {
+                Files.deleteIfExists(extracted.toPath());
+            }
+            Files.deleteIfExists(links);
         }
-
-        return primarySuccess;
     }
 
-    /**
-     * Run {@code pip install --no-index --no-deps <wheel>} against a single Python
-     * executable.
-     *
-     * @since v4.5.1
-     */
-    private boolean runWheelInstall(String pythonExe, Path wheelPath) {
-        List<String> command = List.of(
-                pythonExe,
-                "-m", "pip", "install",
-                "--no-index",  // Don't use PyPI
-                "--no-deps",   // Don't install dependencies (we bundle them)
-                wheelPath.toString()
-        );
-        PipResult result = executeProcess(command, 60);
-        if (result.success) {
-            logger.info("Successfully installed wheel: {} ({})", wheelPath.getFileName(), pythonExe);
-        } else {
-            logger.error("pip install failed for wheel {} on {}: {}", wheelPath.getFileName(), pythonExe, result.message);
-        }
-        return result.success;
+    private static List<String> bundleInstall(String python, Path links, List<String> pipPackages, String... options) {
+        List<String> command = new ArrayList<>(List.of(python, "-m", "pip", "install", "--disable-pip-version-check",
+                "--no-input", "--upgrade", "--find-links", links.toString()));
+        command.addAll(List.of(options));
+        command.add("--");
+        command.addAll(pipPackages);
+        return command;
     }
 
     /**

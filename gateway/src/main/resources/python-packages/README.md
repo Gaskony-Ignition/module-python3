@@ -140,9 +140,12 @@ Once wheels are bundled:
 3. Click "Install Selected Packages"
 4. Packages install from bundled wheels (no internet required)
 
-The compiled wheels are built for x86-64 Windows and Linux only. A Python on ARM or macOS takes the pure Python wheels from
-the module and the rest from PyPI, so **ARM needs internet for bundles with compiled wheels** (web, datascience). Only jedi
-installs there with no internet.
+The compiled wheels are built for CPython 3.11 on x86-64 Windows and Linux only. Each installed Python is offered the wheels
+whose Python, ABI and platform tags it can load (any version takes the pure Python ones) and takes the rest from PyPI, in the
+same pip run. So **these need internet for the bundles with compiled wheels** (web, datascience): any other Python version, a
+free-threaded or non-CPython build, any other processor or operating system (ARM, macOS), and data science on Linux, whose
+compiled wheels are not bundled. jedi is pure Python and installs anywhere with no internet. After an install `pip check` runs,
+and a conflict it reports fails the install.
 
 ## Verification
 

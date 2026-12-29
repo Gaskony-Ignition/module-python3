@@ -223,6 +223,9 @@ public class GatewayHook extends AbstractGatewayModuleHook {
                     Python3ProcessPool pool = new Python3ProcessPool(pythonPath, poolSize);
                     localPoolManager.registerPool(version, pool, pythonPath);
                 } catch (IOException e) {
+                    if (stopping) {
+                        break;   // interrupted by the stop, not a fault of this Python
+                    }
                     logger.error("Failed to initialize pool for Python {}: {}", version, e.getMessage());
                     // Continue with other versions
                 }
@@ -308,6 +311,10 @@ public class GatewayHook extends AbstractGatewayModuleHook {
             readinessFuture.complete(null);
 
         } catch (Exception e) {
+            if (stopping) {
+                logger.info("Module stopped during Python start-up: {}", e.toString());
+                return;
+            }
             logger.error("Failed to initialize Python 3 process pool", e);
             logger.error("Options:");
             logger.error("  1. Install Python 3.8+ on this server");
@@ -392,21 +399,7 @@ public class GatewayHook extends AbstractGatewayModuleHook {
     public void shutdown() {
         logger.info("Python 3 Integration module shutdown");
 
-        // v3.13.0: If async init is still running, interrupt it and complete
-        // readinessFuture exceptionally so any waiter wakes up immediately.
-        Thread initThread = initThreadRef.get();
-        if (initThread != null && initThread.isAlive()) {
-            logger.info("Interrupting in-flight Python3-DeferredInit thread");
-            initThread.interrupt();
-            try {
-                initThread.join(2000);
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-            }
-        }
-        if (!readinessFuture.isDone()) {
-            readinessFuture.completeExceptionally(new IllegalStateException("Module shutdown before init completed"));
-        }
+        stopStartUp();
 
         // v4.5.0: stop the script-repository filesystem watcher thread
         if (scriptRepository != null) {
@@ -436,6 +429,29 @@ public class GatewayHook extends AbstractGatewayModuleHook {
         }
 
         logger.info("Python 3 Integration module shutdown complete");
+    }
+
+    /** Set as soon as the module is stopping, before the start-up thread is interrupted. */
+    private volatile boolean stopping;
+
+    /** Ends a start-up still running: what it then throws is the stop, not a failure. */
+    void stopStartUp() {
+        stopping = true;
+        // v3.13.0: If async init is still running, interrupt it and complete
+        // readinessFuture exceptionally so any waiter wakes up immediately.
+        Thread initThread = initThreadRef.get();
+        if (initThread != null && initThread.isAlive()) {
+            logger.info("Interrupting in-flight Python3-DeferredInit thread");
+            initThread.interrupt();
+            try {
+                initThread.join(2000);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        if (!readinessFuture.isDone()) {
+            readinessFuture.completeExceptionally(new IllegalStateException("Module shutdown before init completed"));
+        }
     }
 
     /** Set once the module is stopping: pools the init thread finishes after this are shut down, not used. */

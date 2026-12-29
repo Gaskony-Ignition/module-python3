@@ -10,9 +10,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -153,13 +155,104 @@ final class PinnedFolder implements java.io.Closeable {
         if (!before.containsKey(name)) {
             before.put(name, read(name));
         }
-        try (var ch = open(name, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING))) {
-            wrote.putIfAbsent(name, data);   // opened, so truncated: from here the file has been written to
+        swapIn(name, data);
+        wrote.putIfAbsent(name, data);   // from here the file holds what this save wrote
+    }
+
+    /**
+     * Gives {@code name} its new content whole: written beside it, then moved over it in one step, so a JVM killed part-way
+     * leaves the old content. What could not be written in place (read-only, immutable, not a file) is still refused.
+     */
+    private void swapIn(String name, byte[] data) throws IOException {
+        BasicFileAttributes there = attributes(name);
+        if (there != null && there.isSymbolicLink()) {
+            Path real;
+            try {
+                real = dir.resolve(name).toRealPath();
+            } catch (NoSuchFileException e) {
+                // a link to nothing yet: writing through it makes the file, and there is no content to lose
+                writeTo(name, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE));
+                return;
+            }
+            try (PinnedFolder beside = new PinnedFolder(real.getParent(), sds == null, noFileKey)) {
+                beside.swapIn(real.getFileName().toString(), data);   // the link stays, its target is what is replaced
+            }
+            return;
+        }
+        if (there != null) {
+            open(name, Set.of(StandardOpenOption.WRITE)).close();
+        }
+        String temporary = "." + System.nanoTime() + ".saving";
+        boolean moved = false;
+        try {
+            writeTo(temporary, data, Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW));
+            if (there != null) {
+                keepPermissions(name, temporary);
+            }
+            requireStillHere();
+            if (sds != null) {
+                sds.move(rel(temporary), sds, rel(name));
+            } else {
+                Files.move(dir.resolve(temporary), dir.resolve(name), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            moved = true;
+        } finally {
+            if (!moved) {
+                try {
+                    remove(temporary);
+                } catch (IOException e) {
+                    logger.debug("Removing {} in {}: {}", temporary, dir, e.toString());
+                }
+            }
+        }
+    }
+
+    /** What is at {@code name}, a link not followed; null when nothing is. */
+    private BasicFileAttributes attributes(String name) throws IOException {
+        try {
+            return sds != null
+                    ? sds.getFileAttributeView(rel(name), BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS).readAttributes()
+                    : Files.readAttributes(dir.resolve(name), BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException e) {
+            return null;
+        }
+    }
+
+    private PosixFileAttributeView permissionsView(String name) {
+        return sds != null ? sds.getFileAttributeView(rel(name), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                : Files.getFileAttributeView(dir.resolve(name), PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** The replacement keeps the file's permissions, where the file system has them (not Windows). */
+    private void keepPermissions(String from, String to) throws IOException {
+        PosixFileAttributeView old = permissionsView(from);
+        if (old != null) {
+            permissionsView(to).setPermissions(old.readAttributes().permissions());
+        }
+    }
+
+    private void writeTo(String name, byte[] data, Set<? extends java.nio.file.OpenOption> options) throws IOException {
+        try (var ch = open(name, options)) {
             java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
             while (buf.hasRemaining()) {
                 ch.write(buf);
             }
+            if (ch instanceof java.nio.channels.FileChannel file) {
+                file.force(true);
+            }
+        }
+    }
+
+    private void remove(String name) throws IOException {
+        try {
+            if (sds != null) {
+                sds.deleteFile(rel(name));
+            } else {
+                Files.delete(dir.resolve(name));
+            }
+        } catch (NoSuchFileException e) {
+            // already gone
         }
     }
 

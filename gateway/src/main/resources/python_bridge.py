@@ -55,6 +55,15 @@ JEDI_CACHE_DIR = os.environ.get('PYTHON3_JEDI_CACHE')
 DAMAGED_CACHE_ERRORS = (EOFError, pickle.UnpicklingError, UnicodeDecodeError)
 
 
+class DamagedCacheFile(Exception):
+    """A cache file that would not load and could not be removed by itself."""
+
+
+# What clears the whole cache. A UnicodeDecodeError is only damage when it comes out of a load, where it arrives as
+# DamagedCacheFile; the other two can also come from a parso whose own loading is in use.
+CLEAR_CACHE_ERRORS = (DamagedCacheFile, EOFError, pickle.UnpicklingError)
+
+
 def use_whole_cache_files(shared_folder=None):
     """Make parso save a cache file in one step, and drop only the file that will not load.
 
@@ -72,8 +81,9 @@ def use_whole_cache_files(shared_folder=None):
         print(f"Jedi cache: this parso has no {', '.join(missing)}, so its own cache handling is used", file=sys.stderr)
         return
     load = parso.cache._load_from_file_system
+    parsos_save = parso.cache._save_to_file_system
 
-    def save(hashed_grammar, path, item, cache_path=None):
+    def save_whole(hashed_grammar, path, item, cache_path=None):
         target = parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
         handle, temporary = tempfile.mkstemp(dir=os.path.dirname(target), suffix='.tmp')
         try:
@@ -84,15 +94,28 @@ def use_whole_cache_files(shared_folder=None):
             if os.path.exists(temporary):
                 os.remove(temporary)
 
-    def load_or_drop(hashed_grammar, path, p_time, cache_path=None):
+    def save(*args, **kwargs):
         try:
-            return load(hashed_grammar, path, p_time, cache_path=cache_path)
+            save_whole(*args, **kwargs)
+        except TypeError as e:
+            # parso passes something else now, or its _get_hashed_path takes something else: its own save from here on
+            parso.cache._save_to_file_system = parsos_save
+            print(f"Jedi cache: this parso saves differently ({e}), so its own save is used", file=sys.stderr)
+            parsos_save(*args, **kwargs)
+
+    def cache_file(hashed_grammar, path, p_time, cache_path=None):
+        return parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
+
+    def load_or_drop(*args, **kwargs):
+        try:
+            return load(*args, **kwargs)
         except DAMAGED_CACHE_ERRORS as e:
-            damaged = parso.cache._get_hashed_path(hashed_grammar, path, cache_path=cache_path)
             try:
+                damaged = cache_file(*args, **kwargs)
                 os.remove(damaged)
-            except OSError:
-                raise e  # it cannot be removed: the caller clears the whole cache
+            except (OSError, TypeError):
+                # it cannot be removed, or found: the caller clears the whole cache
+                raise DamagedCacheFile(f"{type(e).__name__}: {e}") from e
             print(f"Jedi cache file removed, it would not load ({type(e).__name__}: {e}): {damaged}", file=sys.stderr)
             return None  # parso parses the source again, and saves it
 
@@ -498,7 +521,7 @@ class PythonBridge:
             use_whole_cache_files(None if JEDI_CACHE_DIR else str(jedi.settings.cache_directory))
             try:
                 completion_list = self._complete(jedi, code, line, column)
-            except DAMAGED_CACHE_ERRORS as e:
+            except CLEAR_CACHE_ERRORS as e:
                 # the last resort, for a damaged file that could not be removed by itself: drop the cache, parse again, once
                 print(f"Jedi cache cleared, a cache file would not load ({type(e).__name__}: {e})", file=sys.stderr)
                 clear_parser_cache(jedi)
@@ -569,8 +592,8 @@ class PythonBridge:
 
                 completion_list.append(completion_item)
 
-            except DAMAGED_CACHE_ERRORS:
-                raise  # a cut-short cache file: the caller clears the cache
+            except CLEAR_CACHE_ERRORS:
+                raise  # a damaged cache file: the caller clears the cache
             except Exception:
                 # Skip this completion if there's an error
                 continue

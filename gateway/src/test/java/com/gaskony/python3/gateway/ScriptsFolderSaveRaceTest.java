@@ -456,6 +456,143 @@ class ScriptsFolderSaveRaceTest {
         assertThat(target.resolve("From").resolve("late.txt")).as("the old folder left, with what was made in it").exists();
     }
 
+    /** GAS-639: a folder that cannot be read once a script's files are deleted does not fail the delete. */
+    @Test
+    void aDeleteWhoseFolderCannotBeListedStillSucceedsAndReloads() throws Exception {
+        repo.saveScript("gone", "result=1", "", "me", "From", "1.0", "");
+        on("emptying", () -> {
+            throw new UncheckedIOException(new IOException("injected read error"));
+        });
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+        try {
+            assertThat(repo.deleteScript("From/gone")).isTrue();
+        } finally {
+            System.setErr(err);
+        }
+        assertThat(target.resolve("From").resolve("gone.py")).doesNotExist();
+        assertThat(repo.exists("From/gone")).as("reloaded").isFalse();
+        assertThat(captured.toString(StandardCharsets.UTF_8)).contains("WARN")
+                .contains("could not tidy up its folder " + target.resolve("From"));
+    }
+
+    /** GAS-639: the same when the emptied folder cannot be removed. */
+    @Test
+    void aDeleteWhoseFolderCannotBeRemovedStillSucceeds() throws Exception {
+        repo.saveScript("gone", "result=1", "", "me", "From", "1.0", "");
+        on("emptying", () -> Files.writeString(target.resolve("From").resolve("late.txt"), "made meanwhile"));
+        assertThat(repo.deleteScript("From/gone")).isTrue();
+        assertThat(repo.exists("From/gone")).as("reloaded").isFalse();
+        assertThat(target.resolve("From").resolve("late.txt")).exists();
+    }
+
+    /** GAS-639: the .py is the script. A sidecar that will not go is named, and the script is deleted. */
+    @Test
+    void aDeleteWhoseSidecarCannotBeRemovedSaysTheScriptIsDeleted() throws Exception {
+        repo.saveScript("gone", "result=1", "", "me", "From", "1.0", "");
+        Path meta = target.resolve("From").resolve("gone.meta.json");
+        on("deleting", () -> {
+            Files.delete(meta);
+            Files.createDirectories(meta.resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.deleteScript("From/gone")).isInstanceOf(IOException.class)
+                .hasMessageContaining("The script 'From/gone' was deleted, but " + meta + " could not be removed");
+        assertThat(target.resolve("From").resolve("gone.py")).doesNotExist();
+        assertThat(repo.exists("From/gone")).as("reloaded").isFalse();
+    }
+
+    /** A .py that will not go is a failed delete, and nothing says otherwise. */
+    @Test
+    void aDeleteWhosePyCannotBeRemovedFails() throws Exception {
+        repo.saveScript("kept", "result=1", "", "me", "", "1.0", "");
+        on("deleting", () -> {
+            Files.delete(target.resolve("kept.py"));
+            Files.createDirectories(target.resolve("kept.py").resolve("in-the-way"));
+        });
+        assertThatThrownBy(() -> repo.deleteScript("kept")).isInstanceOf(IOException.class)
+                .hasMessageNotContaining("was deleted");
+        assertThat(target.resolve("kept.meta.json")).exists();
+    }
+
+    /** GAS-639: a runtime throw while giving one name back leaves the others still given back, and the first error told. */
+    @Test
+    void aRuntimeThrowWhileUndoingACaseRenameUndoesTheRest() throws Exception {
+        repo.saveScript("report", "result='old'", "", "me", "alpha", "1.0", "");
+        int[] undoing = new int[1];
+        repo.setSaveStepHookForTesting(step -> {
+            if (step.equals("py")) {
+                throw new IllegalStateException("the save failed here");
+            }
+            if (step.equals("undoing") && undoing[0]++ == 0) {
+                throw new UncheckedIOException(new IOException("injected read error"));
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("Report", "result='new'", "", "me", "Alpha", "2.0", "", "alpha/report"))
+                .hasMessageContaining("the save failed here")
+                .hasMessageContaining("The case change was not all undone: Report.meta.json was not renamed back to report.meta.json.");
+        assertThat(entries(target)).containsExactly("alpha");
+        assertThat(entries(target.resolve("alpha"))).containsExactly("Report.meta.json", "report.py");
+        assertThat(repo.loadScriptByPath("alpha/report").getCode()).as("reloaded").isEqualTo("result='old'");
+    }
+
+    /** GAS-639: a failure listing the scripts after a move does not replace the message saying it moved. */
+    @Test
+    void aFailedReloadDoesNotReplaceTheMovedMessage() throws Exception {
+        repo.saveScript("mover", "result=1", "", "me", "From", "1.0", "");
+        repo.setSaveStepHookForTesting(step -> {
+            try {
+                if (step.equals("checked")) {
+                    Files.delete(target.resolve("From").resolve("mover.meta.json"));
+                    Files.createDirectories(target.resolve("From").resolve("mover.meta.json").resolve("in-the-way"));
+                } else if (step.equals("relisting")) {
+                    throw new IllegalStateException("injected while listing");
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        assertThatThrownBy(() -> repo.saveScript("mover", "result=1", "", "me", "To", "1.0", "", "From/mover"))
+                .isInstanceOf(IOException.class).hasMessageContaining("The script was moved from 'From/mover'");
+    }
+
+    /** GAS-639: a file is replaced whole, never emptied and rewritten: what was there stays readable until the new one is. */
+    @Test
+    void aSaveReplacesTheFileAndNeverTruncatesIt() throws Exception {
+        for (boolean withoutHandle : new boolean[] {false, true}) {
+            repo.setWithoutHandleForTesting(withoutHandle);
+            String name = "whole" + withoutHandle;
+            repo.saveScript(name, "result='old'", "", "me", "", "1.0", "");
+            Path py = target.resolve(name + ".py");
+            Files.setPosixFilePermissions(py, java.nio.file.attribute.PosixFilePermissions.fromString("rw-r-----"));
+            Path before = Files.createLink(dir.resolve(name + ".before"), py);
+            repo.saveScript(name, "result='new'", "", "me", "", "2.0", "");
+            assertThat(py).hasContent("result='new'");
+            assertThat(before).as("the old file, untouched").hasContent("result='old'");
+            assertThat(java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(py)))
+                    .isEqualTo("rw-r-----");
+            assertThat(entries(target)).noneMatch(n -> n.endsWith(".saving"));
+        }
+    }
+
+    /** A script file that is a link stays one, and its target gets the new content, whole. */
+    @Test
+    void aLinkedScriptFileStaysALinkAndItsTargetIsReplaced() throws Exception {
+        for (boolean withoutHandle : new boolean[] {false, true}) {
+            repo.setWithoutHandleForTesting(withoutHandle);
+            String name = "linked" + withoutHandle;
+            repo.saveScript(name, "result='old'", "", "me", "", "1.0", "");
+            Path elsewhere = Files.createDirectories(dir.resolve("elsewhere" + withoutHandle)).resolve("real.py");
+            Files.move(target.resolve(name + ".py"), elsewhere);
+            Files.createSymbolicLink(target.resolve(name + ".py"), elsewhere);
+            Path before = Files.createLink(dir.resolve(name + ".before"), elsewhere);
+            repo.saveScript(name, "result='new'", "", "me", "", "2.0", "");
+            assertThat(target.resolve(name + ".py")).isSymbolicLink();
+            assertThat(elsewhere).hasContent("result='new'");
+            assertThat(before).hasContent("result='old'");
+        }
+    }
+
     /** GAS-639: a runtime throw once the old .py is gone (a listing's read error) never undoes the new copy. */
     @Test
     void aRuntimeThrowWhileRemovingTheOldFolderKeepsTheNewCopy() throws Exception {

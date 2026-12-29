@@ -55,7 +55,7 @@ comma-separated list) runs some files; `TEST_PATTERN=<regex>` some tests. A gate
 
 Exit code: 0 all passed and none skipped, 1 a test failed, 3 all that ran passed but some were skipped.
 
-Counts: Live 114 tests (main gateway 106, offline 3, download 5). Unit 753. Web 53. Rig 12. Designer 21. Vision 3.
+Counts: Live 116 tests (main gateway 106, offline 3, download 7). Unit 770. Web 53. Rig 12. Designer 21. Vision 3.
 
 The main suite **fails, not skips**, on a machine with no network and no host Python (the gateway then has no Python at all). `tests/suites-download/` runs on a third gateway with no Python configured, so the module downloads its own at first start and then restarts; it needs the network and fails without it. A release run needs the network (containers reaching github.com and pypi.org, or `PY3_RIG_PROXY`). Without it the tests listed above are skipped, exit code is 3, and what they check is unverified.
 
@@ -75,7 +75,7 @@ skipped and reported.
 with code 3 (not 0). On a gateway that cannot reach the internet these are not run, so these actions are unverified:
 `GET /packages/search-pypi` and `GET /packages/pypi-info/{name}`; `POST /distributions/install` and `/distributions/uninstall`
 (including the new pool starting at once, a script choosing its Python, the default staying put); Web page: PyPI search box,
-Python Versions install and uninstall; and the restart test in `tests/suites-download/` (it fails, not skips, without the network).
+Python Versions install and uninstall; and the restart and bundle tests in `tests/suites-download/` (they fail, not skip, without the network).
 
 The gateway's decision on who may use the module RPC (`Python3RpcHandler`) is exercised live for an administrator's Designer
 session by the Designer suite, and for an administrator's Vision client session by the Vision suite. A refused session (a
@@ -83,7 +83,7 @@ Designer or Vision user with no author role, or a client session with no signed-
 only, with the session supplied. The Vision suite checks live that a client that has not signed in, or has signed out, has no
 session the RPC route accepts.
 
-Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart with the module's own downloaded Python) and `tests/suites-offline/`
+Live suites: `tests/suites/` (project scripts, REST, permissions, web page), `tests/suites-download/` (restart and the bundled wheels, with the module's own downloaded Pythons) and `tests/suites-offline/`
 (first hour with no Python and no network). `tests/fixtures/project.js` builds the Ignition project the scripts run
 in: a Perspective page with one button per function, a gateway timer script, a tag-change script and a Vision client startup script.
 
@@ -163,7 +163,7 @@ the legacy `index.json` migration and the completion cache. A covered row names 
 | GET /api/v1/scripts/available | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
 | GET /api/v1/packages/catalog | Gateway REST | `tests/suites/rest.test.js`; `tests/package-catalog.test.js` (its wheel list against the bundled files) | Live, Live2027, Rig |
 | GET /api/v1/packages/status | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
-| POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels) | Live, Live2027 |
+| POST /api/v1/packages/install/:name | Gateway REST | `tests/suites/rest.test.js` (bundled wheels); `tests/suites-download/download-packages.test.js` (data science with `pip check`; `web` into a 3.12 default and a second 3.11); `PackageBundleInstallTest` | Live, Live2027, Unit |
 | POST /api/v1/packages/uninstall/:name | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
 | POST /api/v1/packages/verify | Gateway REST | `tests/suites/rest.test.js` | Live, Live2027 |
 | GET /api/v1/packages/search-pypi | Gateway REST | `tests/suites/rest.test.js` (real pypi.org, needs network) | Live, Live2027 |

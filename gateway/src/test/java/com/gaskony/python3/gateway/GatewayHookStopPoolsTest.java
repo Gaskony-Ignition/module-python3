@@ -85,6 +85,23 @@ class GatewayHookStopPoolsTest {
                 .doesNotContain("ERROR");
     }
 
+    /** A start-up interrupted by the stop throws from wherever it was: that is the stop, not a failure. */
+    @Test
+    void aStartUpBrokenByTheStopIsNotLoggedAsAFailure() {
+        GatewayHook hook = new GatewayHook();   // with nothing set up, so the start-up throws at its first step
+        PrintStream err = System.err;
+        ByteArrayOutputStream captured = new ByteArrayOutputStream();
+        try {
+            hook.stopStartUp();
+            System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
+            hook.runDeferredInit();
+        } finally {
+            System.setErr(err);
+        }
+        assertThat(captured.toString(StandardCharsets.UTF_8)).contains("Module stopped during Python start-up")
+                .doesNotContain("ERROR");
+    }
+
     private static PoolManager managerOf(Python3ProcessPool pool) {
         PoolManager manager = new PoolManager("3");
         manager.registerPool("3", pool, "python3");

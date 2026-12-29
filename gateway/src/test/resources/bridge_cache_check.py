@@ -1,5 +1,5 @@
 """Runs the real bridge's Jedi cache handling: a writer killed while saving, a damaged cache file, one that cannot be
-removed, another parso, and the folder shared when there is no slot folder.
+removed, an unrelated decoding error, another parso, and the folder shared when there is no slot folder.
 
 Usage: bridge_cache_check.py <folder holding jedi and parso> <python_bridge.py> <empty work folder>
 Exit 0 when all hold; otherwise it says what failed.
@@ -143,6 +143,61 @@ parso.load_grammar().parse(path=%r, cache=True, cache_path=Path(%r))
 ''' % (planted, cache))
 if 'MemoryError' not in short.stderr or not pickles(planted) or identity(pickles(planted)[0]) != kept_planted:
     sys.exit('a good cache file was dropped when memory ran out: ' + short.stderr)
+
+# a decoding error that does not come from loading a cache file: nothing is cleared, and nothing is tried twice
+unrelated = with_bridge('''
+calls = []
+def bad(self, *args):
+    calls.append(1)
+    raise UnicodeDecodeError('utf-8', b'\\xff', 0, 1, 'not from the cache')
+bridge.PythonBridge._complete = bad
+answer = bridge.PythonBridge().get_completions(%r, 2, %d)
+print(json.dumps([len(calls), answer['success']]))
+''' % (request('planted')['code'], request('planted')['column']))
+if unrelated.returncode != 0 or unrelated.stdout.strip().split('\n')[-1] != '[1, false]' or not os.path.exists(marker):
+    sys.exit('an unrelated decoding error was treated as cache damage: ' + unrelated.stdout + unrelated.stderr)
+
+
+def changed_parso(label, changes):
+    """A copy of parso with its cache module edited, and the environment that uses it."""
+    other = os.path.join(work, label)
+    shutil.copytree(os.path.join(site, 'parso'), os.path.join(other, 'parso'), ignore=shutil.ignore_patterns('__pycache__'))
+    source = os.path.join(other, 'parso', 'cache.py')
+    with open(source, encoding='utf-8') as f:
+        text = f.read()
+    for old, new in changes:
+        if old not in text:
+            sys.exit('parso no longer has the text to change: ' + old)
+        text = text.replace(old, new)
+    with open(source, 'w', encoding='utf-8') as f:
+        f.write(text)
+    return dict(ENV, PYTHONPATH=os.pathsep.join([other, site, work]))
+
+
+# a parso that calls its private functions differently: its own save, and completions still come back
+for label, changes in (
+        ('sigpath', (('def _get_hashed_path(hashed_grammar, path, cache_path=None):\n'
+                      '    directory = _get_cache_directory_path(cache_path=cache_path)',
+                      'def _get_hashed_path(hashed_grammar, path, folder=None):\n'
+                      '    directory = _get_cache_directory_path(cache_path=folder)'),
+                     ('_get_hashed_path(hashed_grammar, path, cache_path=cache_path)',
+                      '_get_hashed_path(hashed_grammar, path, folder=cache_path)'))),
+        ('sigsave', (('def _save_to_file_system(hashed_grammar, path, item, cache_path=None):',
+                      'def _save_to_file_system(hashed_grammar, path, item, kind, cache_path=None):'),
+                     ('_save_to_file_system(hashed_grammar, path, item, cache_path=cache_path)\n        except',
+                      "_save_to_file_system(hashed_grammar, path, item, 'x', cache_path=cache_path)\n        except")))):
+    changed = changed_parso(label, changes)
+    fresh_module = module(label)
+    said = complete(label, env=changed)
+    if 'this parso saves differently' not in said or len(pickles(fresh_module)) != 1:
+        sys.exit('the parso with a changed signature (' + label + ') was not saved by its own save: ' + said)
+    if label == 'sigpath':
+        # and a damaged file it cannot be asked for: the whole cache goes
+        os.truncate(pickles(fresh_module)[0], 0)
+        said = complete(label, env=changed)
+        if 'Jedi cache cleared' not in said:
+            sys.exit('a damaged file under a changed parso was not cleared: ' + said)
+        open(marker, 'w').close()
 
 # a parso that names a private function differently: its own cache handling, and completions still come back
 for old_name in ('_get_hashed_path', '_load_from_file_system', '_save_to_file_system'):

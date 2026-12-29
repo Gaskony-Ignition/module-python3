@@ -118,6 +118,8 @@ class Python3PackageManagerTest {
     @Test
     void theCatalogueSizesAreThoseOfTheBundledWheels(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
             throws Exception {
+        // the Python the compiled wheels are built for, whichever one this machine has
+        var manager = managerFor(tmp, "linux-x86_64 cp311-cp311");
         java.util.Map<String, Long> bytes = new java.util.HashMap<>();
         try (var wheels = java.nio.file.Files.list(
                 java.nio.file.Path.of("src/main/resources/python-packages/linux-x64"))) {
@@ -126,7 +128,7 @@ class Python3PackageManagerTest {
                 bytes.put(name, java.nio.file.Files.size(wheel));
             }
         }
-        var catalogue = new Python3PackageManager(tmp, "python3").getPackageCatalog();
+        var catalogue = manager.getPackageCatalog();
         assertThat(catalogue).containsKeys("jedi", "web", "datascience");
         for (var bundle : catalogue.values()) {
             long total = bundle.pipPackages.stream()
@@ -155,66 +157,46 @@ class Python3PackageManagerTest {
     void onlyAnX64PythonOfTheSameSystemTakesTheCompiledWheels() {
         java.util.List<String> wheels = java.util.List.of("idna-3.20-py3-none-any.whl",
                 "charset_normalizer-3.5.3-cp311-cp311-manylinux2014_x86_64.whl");
-        assertThat(Python3PackageManager.forInterpreter(wheels, "linux-x64", "linux-x86_64")).isEqualTo(wheels);
-        assertThat(Python3PackageManager.forInterpreter(wheels, "windows-x64", "win-amd64")).isEqualTo(wheels);
-        for (String other : java.util.List.of("linux-aarch64", "macosx-14.0-arm64", "macosx-10.9-x86_64", "")) {
-            assertThat(Python3PackageManager.forInterpreter(wheels, "linux-x64", other)).as(other)
+        assertThat(Python3PackageManager.forInterpreter(wheels, "linux-x86_64 cp311-cp311")).isEqualTo(wheels);
+        java.util.List<String> windows = java.util.List.of(wheels.get(0),
+                "charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl");
+        assertThat(Python3PackageManager.forInterpreter(windows, "win-amd64 cp311-cp311")).isEqualTo(windows);
+        for (String other : java.util.List.of("linux-aarch64", "macosx-14.0-arm64", "macosx-10.9-x86_64", "win-amd64")) {
+            assertThat(Python3PackageManager.forInterpreter(wheels, other + " cp311-cp311")).as(other)
                     .containsExactly(wheels.get(0));
         }
-        assertThat(Python3PackageManager.forInterpreter(wheels, "windows-x64", "win-arm64")).containsExactly(wheels.get(0));
+        assertThat(Python3PackageManager.forInterpreter(windows, "win-arm64 cp311-cp311")).containsExactly(wheels.get(0));
+        // a Python that could not be asked: the wheels that run anywhere
+        assertThat(Python3PackageManager.forInterpreter(wheels, "")).containsExactly(wheels.get(0));
     }
 
-    /** A manager whose Python says it was built for {@code platform}; pip is recorded, and fails for a matching word. */
-    private static Python3PackageManager managerFor(java.nio.file.Path tmp, String platform, String failing,
-            java.util.List<String> pip) throws Exception {
+    /** A compiled wheel needs the Python and ABI it was built for; a pure one runs on any. */
+    @Test
+    void aCompiledWheelNeedsItsOwnPythonVersionAndAbi() {
+        java.util.List<String> wheels = java.util.List.of("idna-3.20-py3-none-any.whl",
+                "charset_normalizer-3.5.3-cp311-cp311-manylinux2014_x86_64.whl");
+        assertThat(Python3PackageManager.forInterpreter(wheels, "linux-x86_64 cp311-cp311")).isEqualTo(wheels);
+        // another version, a free-threaded build of the same one, another implementation
+        for (String tags : java.util.List.of("cp312-cp312", "cp311-cp311t", "cp31-cp31", "pypy311-pypy311")) {
+            assertThat(Python3PackageManager.forInterpreter(wheels, "linux-x86_64 " + tags)).as(tags)
+                    .containsExactly(wheels.get(0));
+        }
+    }
+
+    /** The question asked of a real Python: a mistake in it would quietly leave every compiled wheel out. */
+    @Test
+    void aRealPythonSaysWhatItWasBuiltFor(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        Process version = new ProcessBuilder("python3", "-c", "import sys; print('cp%d%d' % sys.version_info[:2])").start();
+        String tag = new String(version.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        assertThat(new Python3PackageManager(tmp, "python3").pythonBuild()).isEqualTo("linux-x86_64 " + tag + "-" + tag);
+    }
+
+    /** A manager whose Python says it was built for {@code build}. */
+    private static Python3PackageManager managerFor(java.nio.file.Path tmp, String build) throws Exception {
         java.nio.file.Path python = tmp.resolve("python");
-        java.nio.file.Files.writeString(python, "#!/bin/sh\necho " + platform + "\n");
+        java.nio.file.Files.writeString(python, "#!/bin/sh\necho " + build + "\n");
         assertThat(python.toFile().setExecutable(true)).isTrue();
-        return new Python3PackageManager(tmp.resolve("data"), python.toString()) {
-            @Override
-            PipResult executeProcess(java.util.List<String> command, long timeoutSeconds) {
-                String last = command.get(command.size() - 1);
-                String what = last.substring(last.lastIndexOf('/') + 1);
-                pip.add(what);
-                boolean fails = failing != null && what.startsWith(failing);
-                return new PipResult(!fails, fails ? "no network" : "OK");
-            }
-        };
-    }
-
-    /** The installer picks from the usable wheels: an ARM Python is never handed an x86-64 one. */
-    @Test
-    void anArmPythonInstallsThePureWheelsAndTheRestFromPyPI(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
-            throws Exception {
-        java.util.List<String> pip = new java.util.ArrayList<>();
-        var result = managerFor(tmp, "linux-aarch64", null, pip).installPackage("web");
-        assertThat(result.success).as(result.message).isTrue();
-        assertThat(pip).contains("charset-normalizer").noneMatch(p -> p.contains("x86_64"));
-        assertThat(pip).filteredOn(p -> p.endsWith(".whl")).hasSize(4).allMatch(p -> p.endsWith("-any.whl"));
-    }
-
-    @Test
-    void anOfflineArmInstallLeavesNothingInstalled(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
-            throws Exception {
-        java.util.List<String> pip = new java.util.ArrayList<>();
-        var manager = managerFor(tmp, "linux-aarch64", "charset-normalizer", pip);
-        var result = manager.installPackage("web");
-        assertThat(result.success).isFalse();
-        assertThat(result.message).contains("PyPI install failed").doesNotContain("Already installed");
-        assertThat(pip).containsExactly("charset-normalizer");
-        assertThat(manager.getInstalledPackages()).isEmpty();
-    }
-
-    @Test
-    void whatABundleInstalledBeforeItFailedIsRecorded(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp)
-            throws Exception {
-        java.util.List<String> pip = new java.util.ArrayList<>();
-        var manager = managerFor(tmp, "linux-x86_64", "urllib3", pip);
-        var result = manager.installPackage("web");
-        assertThat(result.success).isFalse();
-        assertThat(result.message).contains("Failed to install wheel: urllib3").contains("Already installed by this attempt: requests.");
-        assertThat(manager.getInstalledPackages()).containsExactly("requests");
-        assertThat(manager.isInstalled("web")).isFalse();
+        return new Python3PackageManager(tmp.resolve("data"), python.toString());
     }
 
     /** In the module the wheels are entries of a jar. */
