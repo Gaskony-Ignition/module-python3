@@ -13,6 +13,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
   dependencies it now requires newer (`brace-expansion`, `@isaacs/nonrecursive-glob-match`). Development only; the built
   web page is byte-identical.
 
+### Fixed
+- Unit test only: the read-only-folder save test can now fail when the tests run as root.
+
 ## [5.0.2] - 29/12/2026
 ### Fixed
 - **A failed save says what happened to each file (GAS-639).** A file the save could not open was reported as "left as
