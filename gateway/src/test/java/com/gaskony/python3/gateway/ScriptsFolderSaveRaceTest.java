@@ -1,5 +1,6 @@
 package com.gaskony.python3.gateway;
 
+import com.inductiveautomation.ignition.common.gson.JsonParser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -574,6 +575,9 @@ class ScriptsFolderSaveRaceTest {
         }
         assertThat(folder.resolve("kept.py")).hasContent("result='new'");
         assertThat(entries(folder)).containsExactlyInAnyOrder("kept.py", "kept.meta.json");
+        String meta = Files.readString(folder.resolve("kept.meta.json"));
+        assertThat(JsonParser.parseString(meta).getAsJsonObject().get("version").getAsString())
+                .as("the metadata was written").isEqualTo("2.0");
         assertThat(Files.getLastModifiedTime(folder)).as("nothing made, removed or renamed in the folder").isEqualTo(longAgo);
     }
 
