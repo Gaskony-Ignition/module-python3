@@ -9,14 +9,14 @@ response body).
 | Suite | Command |
 | --- | --- |
 | Live | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/run.js` |
-| Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/run.js` |
+| Live2027 | `cd tests && npm ci && npx playwright install chromium && cd .. && export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 node tests/run.js` |
 | Unit | `./gradlew --no-daemon test --rerun-tasks` |
 | Web | `cd web-ui && npm test` |
 | Rig | `node --test tests/rig.fingerprint.test.js tests/rig.tmp.test.js tests/package-catalog.test.js` |
 | Designer | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/designer.js` |
 | Vision | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts).modl && test -f "$PY3_MODL" && node tests/vision.js` |
-| Designer2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/designer.js` |
-| Vision2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/vision.js` |
+| Designer2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 node tests/designer.js` |
+| Vision2027 | `export PY3_MODL=build/Python3-$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)-ignition2027.modl && test -f "$PY3_MODL" && IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 node tests/vision.js` |
 
 Live, Designer and Vision, and their 2027 rows, install the signed module in `build/` (the release run, see below), so a pass is a pass on the file that ships; each command names the one signed file for the version in `build.gradle.kts` (`Python3-<version>.modl`; Live2027, Designer2027 and Vision2027 `Python3-<version>-ignition2027.modl`), so an older version's file, the 2027 file and the `.unsigned.modl` twin left in `build/` are never picked, and `test -f` makes the command exit non-zero before anything runs when that file is not there. For a quick run on an unsigned build, leave `PY3_MODL` out after `./gradlew assemble`; that run is not recorded.
 
@@ -29,8 +29,9 @@ Web: Vitest for the gateway page; needs Node. Rig: the release rig's certificate
 container, signed in to a throwaway gateway and driven by X input (see below); needs Docker, Node 22, a JDK 17+, Xvfb, xdotool, xclip,
 wmctrl and openbox.
 
-Live2027 is the same run as Live on Ignition 2027.2.0-beta4 (Java 25) with the 2027 file. Ignition 2027 is a beta
-(pre-release) from Inductive Automation; the 2027 file is tested on 2027.2.0-beta4 only. The same code builds one file per Ignition
+Live2027 is the same run as Live on Ignition 2027.2.0-beta5 (Java 25) with the 2027 file. Ignition 2027 is a beta
+(pre-release) from Inductive Automation. The 5.0.2 code passed the three 2027 suites and the refusal check on 2027.2.0-beta5; the
+released 5.0.2 2027 file itself was run on 2027.2.0-beta4. The same code builds one file per Ignition
 version: `./gradlew assemble` makes `Python3-<version>.modl` (requires 8.3.0) and `./gradlew assemble -Ptarget2027` makes
 `Python3-<version>-ignition2027.modl` (requires 2027.2.0; `-Ptarget2027=false` makes the 8.3 file). The two differ only in
 `module.xml`'s `requiredIgnitionVersion`. `IGNITION_IMAGE` names the gateway image (unset: `inductiveautomation/ignition:8.3.10`); a
@@ -39,12 +40,12 @@ it is about to install (`PY3_MODL` too) and stops if it is not the image's major
 on the gateway's Modules page (`/app/platform/system/modules` on both) and stops unless it says `ACTIVE`. Every action below marked
 Live runs in Live2027 as well.
 
-Designer2027 and Vision2027 are `tests/designer.js` and `tests/vision.js`, the same checks, on 2027.2.0-beta4 with the 2027
+Designer2027 and Vision2027 are `tests/designer.js` and `tests/vision.js`, the same checks, on 2027.2.0-beta5 with the 2027
 file: the Designer and Vision client container is built from the image `IGNITION_IMAGE` names (`py3-designer:<tag>`), so its
 launch client and Java runtime are that gateway's. Vision2027 needs a JDK 25 or later on the PATH (the gateway's jars, which
 `tests/vision-rpc` is built against, are Java 25 class files).
 
-`node tests/refusal.js` installs the 2027 file on 8.3.10, and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4 node tests/refusal.js`
+`node tests/refusal.js` installs the 2027 file on 8.3.10, and `IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5 node tests/refusal.js`
 the 8.3 file on 2027 (`PY3_MODL` for a signed file, which must be the other version's). Each passes (exit 0) only if the module is not
 running (its route answers 404 and its Modules row is not `ACTIVE`) and the gateway's log says `Module "Python 3 Integration" requires
 Ignition ... is not compatible with Ignition ...`.

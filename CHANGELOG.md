@@ -18,6 +18,9 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 ### Fixed
 - Unit test only: the read-only-folder save test can now fail when the tests run as root.
 
+### Changed
+- README and testing guide: the Ignition 2027 suite commands use 2027.2.0-beta5, on which the 5.0.2 code passed them.
+
 ## [5.0.2] - 29/12/2026
 ### Fixed
 - **A failed save says what happened to each file (GAS-639).** A file the save could not open was reported as "left as
