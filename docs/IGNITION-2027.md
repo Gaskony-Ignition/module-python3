@@ -50,4 +50,5 @@ Suite commands pick their file by its exact name, built from `version = "..."` i
 - Vision button and window scripts, and a Vision user without an author role (on 8.3 too; `docs/TESTING.md`).
 - Trusting the signed 2027 file by hand, through Quarantined Modules: the rig writes `certFingerprint` into `modules.json`
   instead (`docs/modules-cloud-signing-and-2027-install.md` in the workspace says how to do it by hand).
-- ARM, Windows, and any 2027 beta after beta4. The final 2027 release may need a rebuild.
+- ARM, Windows, and any 2027 beta after beta5. The findings here were made on beta4; the 5.0.2 code has since passed the 2027
+  suites and the refusal check on beta5 (`docs/TESTING.md`). The final 2027 release may need a rebuild.

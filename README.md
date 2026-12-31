@@ -90,8 +90,8 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history.
 Download `Python3-<version>.modl` from [Releases](https://github.com/Gaskony-Ignition/module-python3/releases) and install it
 under **Platform → System → Modules**. That file is for Ignition 8.3; `Python3-<version>-ignition2027.modl` is for Ignition 2027
 (same code), when a release carries it, or build it with `./gradlew assemble -Ptarget2027`. Ignition 2027 is a beta (pre-release) from
-Inductive Automation: the 2027 file is tested on 2027.2.0-beta4 only (gateway, Designer and Vision client), and may need rebuilding for the final 2027
-release. A gateway refuses the other version's file. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
+Inductive Automation: the released 5.0.2 file was tested on 2027.2.0-beta4, and the same module code on 2027.2.0-beta5 (gateway, Designer and Vision
+client). It may need rebuilding for the final 2027 release. A gateway refuses the other version's file. Then, from gateway Jython (a tag event, a Perspective event script, the Designer
 Script Console):
 
 ```python
@@ -121,7 +121,7 @@ scripts without touching a project. Start with [docs/INSTALL.md](docs/INSTALL.md
 ```
 
 The live suites start a throwaway Ignition 8.3 gateway in Docker (a 2027 one with
-`IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta4`, which installs the 2027 file), install the module, and drive it with a real
+`IGNITION_IMAGE=inductiveautomation/ignition:2027.2.0-beta5`, which installs the 2027 file), install the module, and drive it with a real
 browser; `node tests/designer.js` drives the real Designer in a container. [docs/TESTING.md](docs/TESTING.md) says what
 they cover and what is not covered.
 

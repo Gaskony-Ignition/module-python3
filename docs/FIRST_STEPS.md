@@ -39,7 +39,7 @@ result = args[0] + args[1]
 ```
 
 The same `system.python3.*` functions are available in the Designer's Script Console and in Vision client scripts;
-there each call runs on the gateway. Both are tested on 8.3.10 and 2027.2.0-beta4: the Designer suite runs the functions in the real Designer's Script Console, the Vision suite runs them from the startup script of a real Vision client (not from a button or window script), and the gateway's access rules also have unit tests ([TESTING.md](TESTING.md)). The rules: in the Designer any Designer session may call them; in a Vision client `exec`, `eval` and `callModule` need an author role (`ignition.python3.roles.client.exec`) and `callScript` needs only a signed-in user (`ignition.python3.roles.client.script`). See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
+there each call runs on the gateway. Both are tested on 8.3.10 and 2027.2.0-beta4, and the 5.0.2 code on 2027.2.0-beta5: the Designer suite runs the functions in the real Designer's Script Console, the Vision suite runs them from the startup script of a real Vision client (not from a button or window script), and the gateway's access rules also have unit tests ([TESTING.md](TESTING.md)). The rules: in the Designer any Designer session may call them; in a Vision client `exec`, `eval` and `callModule` need an author role (`ignition.python3.roles.client.exec`) and `callScript` needs only a signed-in user (`ignition.python3.roles.client.script`). See [SCRIPT_FUNCTIONS.md](SCRIPT_FUNCTIONS.md).
 
 **Never put text a user typed into `exec` or `eval`.** Write a script, and pass the user's input to `callScript` as an
 argument. See [SECURITY.md](../SECURITY.md).
