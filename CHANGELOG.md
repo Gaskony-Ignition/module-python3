@@ -12,6 +12,8 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 - Web UI build tooling: `minimatch` 11.0.12 to 11.0.31 in `web-ui/package-lock.json` (GHSA-p9q2-3w37-w9wr), with the two
   dependencies it now requires newer (`brace-expansion`, `@isaacs/nonrecursive-glob-match`). Development only; the built
   web page is byte-identical.
+- Web UI build tooling: `rimraf` 6.1.4 to 6.1.7 and `glob` 14.0.6 to 15.0.20 (GHSA-c2rc-mfgr-7g6v, GHSA-hp5p-9wvv-f553,
+  GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3). Development only; lockfile change.
 
 ### Fixed
 - Unit test only: the read-only-folder save test can now fail when the tests run as root.
