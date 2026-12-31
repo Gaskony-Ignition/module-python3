@@ -8,6 +8,10 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 ---
 
 ## [Unreleased]
+### Security
+- Web UI build tooling: `minimatch` 11.0.12 to 11.0.31 in `web-ui/package-lock.json` (GHSA-p9q2-3w37-w9wr), with the two
+  dependencies it now requires newer (`brace-expansion`, `@isaacs/nonrecursive-glob-match`). Development only; the built
+  web page is byte-identical.
 
 ## [5.0.2] - 29/12/2026
 ### Fixed
