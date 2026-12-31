@@ -20,6 +20,7 @@ All notable changes to the Python 3 Integration module for Ignition 8.3+.
 
 ### Changed
 - README and testing guide: the Ignition 2027 suite commands use 2027.2.0-beta5, on which the 5.0.2 code passed them.
+  First steps and the Ignition 2027 notes say the same.
 
 ## [5.0.2] - 29/12/2026
 ### Fixed
